@@ -545,6 +545,18 @@ QJSValue AppScriptObject::readTextFile(QString fileName)
     return source;
 }
 
+QJSValue AppScriptObject::readBinaryFile(QString fileName)
+{
+    if (fileName.isEmpty())
+        return { };
+
+    fileName = toNativeCanonicalAbsoluteFilePath(fileName);
+    auto binary = QByteArray{ };
+    if (!Singletons::fileCache().getBinary(fileName, &binary))
+        return QJSValue::UndefinedValue;
+    return QJSValue(jsEngine().toManagedValue(binary));
+}
+
 QJSValue AppScriptObject::enumerateCameras()
 {
 #if defined(MULTIMEDIA_ENABLED)

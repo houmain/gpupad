@@ -129,6 +129,25 @@ QJSValue ItemScriptObject::openEditor()
     return mAppScriptObject.openItemEditor(QJSValue(mItemId));
 }
 
+QJSValue ItemScriptObject::getData()
+{
+    const auto item = mAppScriptObject.threadSessionModel().findItem(mItemId);
+    if (!item) {
+        mAppScriptObject.throwJsError("Invalid item");
+        return QJSValue::UndefinedValue;
+    }
+
+    switch (item->type) {
+    case Item::Type::Buffer:
+    case Item::Type::Texture:
+        return mAppScriptObject.getItemData(QJSValue(mItemId));
+    default:
+        mAppScriptObject.throwJsError(
+            "cannot get data of " + getItemTypeName(item->type));
+        return QJSValue::UndefinedValue;
+    }
+}
+
 void ItemScriptObject::setData(QJSValue data)
 {
     const auto item = mAppScriptObject.threadSessionModel().findItem(mItemId);
@@ -162,6 +181,25 @@ void ItemScriptObject::setSource(QJSValue source)
     default:
         return mAppScriptObject.throwJsError(
             "cannot set source of " + getItemTypeName(item->type));
+    }
+}
+
+QJSValue ItemScriptObject::getSource()
+{
+    const auto item = mAppScriptObject.threadSessionModel().findItem(mItemId);
+    if (!item) {
+        mAppScriptObject.throwJsError("Invalid item");
+        return QJSValue::UndefinedValue;
+    }
+
+    switch (item->type) {
+    case Item::Type::Script:
+    case Item::Type::Shader:
+        return mAppScriptObject.getItemSource(QJSValue(mItemId));
+    default:
+        mAppScriptObject.throwJsError(
+            "cannot get source of " + getItemTypeName(item->type));
+        return QJSValue::UndefinedValue;
     }
 }
 

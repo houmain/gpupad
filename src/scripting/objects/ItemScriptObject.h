@@ -35,7 +35,9 @@ public:
     Q_INVOKABLE void remove();
 
     Q_INVOKABLE QJSValue openEditor();
+    Q_INVOKABLE QJSValue getData();
     Q_INVOKABLE void setData(QJSValue data);
+    Q_INVOKABLE QJSValue getSource();
     Q_INVOKABLE void setSource(QJSValue source);
     Q_INVOKABLE quint64 getDeviceHandle();
     Q_INVOKABLE QJSValue processShader(QString processType);

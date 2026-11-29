@@ -83,6 +83,7 @@ public:
     Q_INVOKABLE QJSValue writeBinaryFile(QString fileName, QByteArray binary);
     Q_INVOKABLE QJSValue appendBinaryFile(QString fileName, QByteArray binary);
     Q_INVOKABLE QJSValue readTextFile(QString fileName);
+    Q_INVOKABLE QJSValue readBinaryFile(QString fileName);
     Q_INVOKABLE QJSValue enumerateCameras();
     Q_INVOKABLE QJSValue createSessionRenderer(QVariantMap options);
     Q_INVOKABLE QJSValue createMediaEncoder(QVariantMap options);
@@ -167,8 +168,10 @@ private:
     void setBufferData(QJSValue itemIdent, QJSValue data);
     void setBlockData(QJSValue itemIdent, QJSValue data);
     void setTextureData(QJSValue itemIdent, QJSValue data);
+    QJSValue getItemData(QJSValue itemIdent);
     void setScriptSource(QJSValue itemIdent, QJSValue data);
     void setShaderSource(QJSValue itemIdent, QJSValue data);
+    QJSValue getItemSource(QJSValue itemIdent);
     quint64 getTextureHandle(QJSValue itemIdent);
     quint64 getBufferHandle(QJSValue itemIdent);
     QJSValue processItemShader(QJSValue itemIdent, QString processType);

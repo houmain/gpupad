@@ -52,6 +52,7 @@ File paths returned by GPUpad are absolute native paths. Relative paths used by 
 - `openFileDialog(pattern: String = ""): String?` - Opens a file picker and returns the selected absolute filename or `undefined` when canceled.
 - `saveFileDialog(pattern: String = ""): String?` - Opens a save picker and returns the selected absolute filename or `undefined` when canceled.
 - `readTextFile(fileName: String): String?` - UTF-8 text, or `undefined` when the file cannot be read.
+- `readBinaryFile(fileName: String): BinaryData?` - Cached binary contents, including unsaved editor or scripted changes, or `undefined` when the file cannot be read.
 - `writeTextFile(fileName: String, text: String): Boolean` - Atomically writes UTF-8 text.
 - `appendTextFile(fileName: String, text: String): Boolean` - Appends UTF-8 text.
 - `writeBinaryFile(fileName: String, data: BinaryData): Boolean` - Atomically writes bytes such as the result of `processShader(..., "spirvBinary")`.
@@ -200,17 +201,19 @@ An Item is a mutable live view of one session item. Its data properties match [s
 - `clear(): void` - Removes this Item's children.
 - `remove(): void` - Removes this Item from its parent.
 - `openEditor(): Editor?` - Opens the backing file of a Buffer, Texture, Shader, or Script. An untitled backing file is created when needed.
+- `getSource(): String?` - Cached source of a Shader or Script, including unsaved editor or scripted changes, or `undefined` when it cannot be read.
 - `setSource(source: String): void` - Replaces the cached source of a Shader or Script and creates an untitled backing file when needed.
 - `processShader(processType: ShaderProcessType): String | BinaryData | undefined` - Processes a Shader using its Session language, stage, compiler, and Program context.
 - `getDeviceHandle(): Number` - Raw backend handle for a Buffer or Texture during rendered session evaluation, or `0` when unavailable.
 
-### Data upload
+### Data access and upload
 
+- `getData(): [Number | String]?` - Reads the cached backing data of a Buffer or Texture as a flat component array, including unsaved editor or scripted changes. It does not initiate GPU readback. Returns `undefined` when no backing data is available. Packed and compressed Texture formats cannot be returned this way; use `app.readBinaryFile(texture.fileName)` for their encoded backing files.
 - `setData(data: [Number] | LibraryArray): void` - Uploads data to a Buffer, Block, or Texture according to its declared layout.
 
-For a Buffer, the first Block's Fields define conversion and row layout. The entire backing file is replaced; `rowCount` is updated when the Buffer has exactly one Block. For a Block, its own Fields define the layout, its `rowCount` is updated, and the resulting bytes replace the range beginning at its evaluated `offset`. Field padding bytes are zero. Input is a flat component array; only complete rows are written. JavaScript values for `Int64` and `Uint64` Fields are decimal strings to avoid Number precision loss.
+For a Buffer, `getData` and `setData` use the first Block's Fields for conversion and row layout. `getData` ignores an incomplete final row. `setData` replaces the entire backing file; `rowCount` is updated when the Buffer has exactly one Block. For a Block, `setData` uses its own Fields, updates its `rowCount`, and replaces the range beginning at its evaluated `offset`. Field padding is omitted when reading and written as zero. Values are flat component arrays. JavaScript values for `Int64` and `Uint64` Fields are decimal strings to avoid Number precision loss.
 
-For a Texture, input is a flat, interleaved component array in format order (`R`, `RG`, `RGB`, or `RGBA`) for the base mip level. Supported uploads are 8- and 16-bit UNorm/SNorm, 8-/16-/32-bit integer, and 16-/32-bit floating-point R/RG/RGB/RGBA formats. UNorm values use `[0, 1]`, SNorm values use `[-1, 1]`, and integer/float formats use their direct numeric values.
+For a Texture, data is a flat, interleaved component array in format order (`R`, `RG`, `RGB`, or `RGBA`) for the base mip level, layer 0, and cube face 0. Supported formats are 8- and 16-bit UNorm/SNorm, 8-/16-/32-bit integer, and 16-/32-bit floating-point R/RG/RGB/RGBA formats. UNorm values use `[0, 1]`, SNorm values use `[-1, 1]`, and integer/float formats use their direct numeric values.
 
 ## Editor
 
