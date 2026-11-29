@@ -1,8 +1,6 @@
 
 
-app.loadLibrary("gl-matrix.js")
-const vec3 = glMatrix.vec3
-const mat4 = glMatrix.mat4
+const { vec3, mat4 } = app.loadLibrary("gl-matrix.js")
 
 function modelMatrix(time) {
   const m = mat4.create()

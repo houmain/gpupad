@@ -1,8 +1,5 @@
 
-app.loadLibrary("gl-matrix.js")
-const vec3 = glMatrix.vec3
-const vec4 = glMatrix.vec4
-const mat4 = glMatrix.mat4
+const { vec3, vec4 } = app.loadLibrary("gl-matrix.js")
 
 function RandomPercent() {
     const ret = (Math.random() * 10000) - 5000;

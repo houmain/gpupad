@@ -171,13 +171,14 @@ QJSValue ScriptEngine::getGlobal(const QString &name)
 }
 
 QJSValue ScriptEngine::call(QJSValue &callable, const QJSValueList &args,
-    ItemId itemId)
+    ItemId itemId, bool reportError)
 {
     Q_ASSERT(QThread::currentThread() == thread());
     const auto guardRunning = registerRunning();
     const auto guardConsole = mConsoleScriptObject->setItemId(itemId);
     const auto result = callable.call(args);
-    outputError(result, itemId);
+    if (reportError)
+        outputError(result, itemId);
     return result;
 }
 
@@ -191,7 +192,7 @@ void ScriptEngine::validateScript(const QString &script,
 }
 
 QJSValue ScriptEngine::evaluateScript(const QString &script,
-    const QString &fileName, ItemId itemId)
+    const QString &fileName, ItemId itemId, bool reportError)
 {
     Q_ASSERT(QThread::currentThread() == thread());
     Q_ASSERT(isNativeCanonicalFilePath(fileName));
@@ -200,7 +201,8 @@ QJSValue ScriptEngine::evaluateScript(const QString &script,
         mConsoleScriptObject->setLocation(itemId, fileName);
     const auto guardItem = mAppScriptObject->setCurrentItemId(itemId);
     const auto result = mJsEngine->evaluate(script, fileName);
-    outputError(result, itemId);
+    if (reportError)
+        outputError(result, itemId);
     return result;
 }
 

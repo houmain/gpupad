@@ -35,7 +35,7 @@ public:
     void setGlobal(const QString &name, const ScriptValueList &values);
     void validateScript(const QString &script, const QString &fileName);
     QJSValue evaluateScript(const QString &script, const QString &fileName,
-        ItemId itemId = {});
+        ItemId itemId = {}, bool reportError = true);
     ScriptValueList evaluateValues(const QString &valueExpression,
         ItemId itemId);
     ScriptValueList evaluateValues(const QStringList &valueExpressions,
@@ -54,7 +54,8 @@ public:
 
     void setGlobal(const QString &name, QJSValue value);
     QJSValue getGlobal(const QString &name);
-    QJSValue call(QJSValue &callable, const QJSValueList &args, ItemId itemId);
+    QJSValue call(QJSValue &callable, const QJSValueList &args, ItemId itemId,
+        bool reportError = true);
 
     template <typename T>
     QJSValue toJsValue(const T &value)

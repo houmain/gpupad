@@ -141,6 +141,8 @@ private:
     QJSValue tryGetEditorObject(const QString &fileName);
     QJSValue getEditorObject(const QString &fileName);
     QJSValue showFileDialog(QString pattern, FileDialog::Options options);
+    QJSValue loadJsLibrary(QString fileName, QList<QDir> libDirs);
+    QJSValue loadNativeLibrary(QString fileName, QList<QDir> libDirs);
 
     // session
     bool isSessionAvailable() const;

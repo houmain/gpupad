@@ -384,38 +384,73 @@ QJSValue AppScriptObject::loadLibrary(QString fileName)
     libDirs += mBasePath;
     libDirs += getApplicationDirectories(LibrariesDir);
 
+    auto library = QJSValue();
     if (FileDialog::getFileExtension(fileName) == "js") {
-        for (const auto &dir : std::as_const(libDirs))
-            if (dir.exists(fileName)) {
-                const auto filePath =
-                    toNativeCanonicalFilePath(dir.filePath(fileName));
-                auto source = QString();
-                if (Singletons::fileCache().getSource(filePath, &source)) {
-                    engine().evaluateScript(source, filePath, mCurrentItemId);
-                    // script does not return anything for now
-                    const auto libraryObject = jsEngine().newObject();
-                    mLoadedLibraries[fileName] = libraryObject;
-                    return libraryObject;
-                }
-            }
+        library = loadJsLibrary(fileName, libDirs);
     } else {
         // search folders also in actions
         const auto actionDirs = getApplicationDirectories(ActionsDir);
         for (const auto &dir : actionDirs)
             libDirs += dir.filePath(fileName);
 
-        auto searchPaths = QStringList();
-        for (const auto &dir : std::as_const(libDirs))
-            searchPaths += dir.path();
-        auto library = std::make_unique<LibraryScriptObject>();
-        if (library->load(&jsEngine(), fileName, searchPaths)) {
-            const auto libraryObject = jsEngine().newQObject(library.release());
-            mLoadedLibraries[fileName] = libraryObject;
-            return libraryObject;
-        }
+        library = loadNativeLibrary(fileName, libDirs);
     }
-    throwJsError("Loading library '" + fileName + "' failed");
-    return { };
+    mLoadedLibraries[fileName] = library;
+
+    if (library.isUndefined())
+        throwJsError("Loading library '" + fileName + "' failed");
+
+    return library;
+}
+
+QJSValue AppScriptObject::loadJsLibrary(QString fileName, QList<QDir> libDirs)
+{
+    for (const auto &dir : std::as_const(libDirs))
+        if (dir.exists(fileName)) {
+            const auto filePath =
+                toNativeCanonicalFilePath(dir.filePath(fileName));
+            auto source = QString();
+            if (Singletons::fileCache().getSource(filePath, &source)) {
+                const auto wrapperSource =
+                    "(function(module, exports, require) {" + source + "\n})";
+                auto wrapper = engine().evaluateScript(wrapperSource, filePath,
+                    mCurrentItemId, false);
+                if (wrapper.isError()) {
+                    jsEngine().throwError(wrapper);
+                    return QJSValue::UndefinedValue;
+                }
+
+                auto exports = jsEngine().newObject();
+                auto module = jsEngine().newObject();
+                module.setProperty("exports", exports);
+                auto require = jsEngine().evaluate(
+                    "(function(name) { throw new Error(\"CommonJS "
+                    "dependency '\" + name + \"' is not supported by "
+                    "app.loadLibrary\") })");
+                auto result = engine().call(wrapper,
+                    { module, exports, require }, mCurrentItemId, false);
+                if (result.isError()) {
+                    jsEngine().throwError(result);
+                    return QJSValue::UndefinedValue;
+                }
+                return module.property("exports");
+            }
+        }
+    return QJSValue::UndefinedValue;
+}
+
+QJSValue AppScriptObject::loadNativeLibrary(QString fileName,
+    QList<QDir> libDirs)
+{
+    auto searchPaths = QStringList();
+    for (const auto &dir : std::as_const(libDirs))
+        searchPaths += dir.path();
+
+    auto library = std::make_unique<LibraryScriptObject>();
+    if (library->load(&jsEngine(), fileName, searchPaths))
+        return jsEngine().newQObject(library.release());
+
+    return QJSValue::UndefinedValue;
 }
 
 void AppScriptObject::evaluateScript(QString fileName)

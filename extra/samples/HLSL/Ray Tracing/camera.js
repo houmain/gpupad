@@ -1,7 +1,5 @@
 
-app.loadLibrary("gl-matrix.js")
-const vec3 = glMatrix.vec3
-const mat4 = glMatrix.mat4
+const { vec3, mat4 } = app.loadLibrary("gl-matrix.js")
 
 const fovy = 20 * 3.14 / 180
 const aspect = 1280 / 720
