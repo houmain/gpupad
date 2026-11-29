@@ -1,6 +1,8 @@
 # Scripting reference
 
-Session Scripts and Binding Expressions share one persistent JavaScript state. Scripts run in session-tree order before the GPU Call sequence, so globals created by one Script are available to later Scripts and Expressions. The global objects are `app` and `console`.
+Session Scripts and Binding Expressions share one JavaScript state. A reset evaluation creates a fresh state; later non-reset evaluations reuse it. Ordinary Scripts and Uniform Binding Expressions run in session-tree order before the GPU Call sequence, so an expression may only use globals created by ordinary tree items that precede it. Uniform Bindings inside active ShaderTable Records are evaluated afterward: they may use globals established by ordinary items but do not create or replace globals themselves. The global objects are `app` and `console`.
+
+Top-level `var`, `let`, `const`, and function declarations in Session Scripts remain available to later code evaluated in the same state according to normal JavaScript rules. Redeclaring a top-level `let` or `const` before the next reset is an error. Function scopes are useful for Scripts intended to run repeatedly without retaining or redeclaring their local names. JavaScript libraries loaded through `loadLibrary` use the isolated CommonJS scope described below instead.
 
 File paths returned by GPUpad are absolute native paths. Relative paths used by `openEditor`, file enumeration, and `loadLibrary` are resolved against the script engine's base directory; for a session Script this is normally the session directory.
 
@@ -16,7 +18,7 @@ File paths returned by GPUpad are absolute native paths. Relative paths used by 
 - `loadSession(fileName: String): void` - Pauses evaluation, closes editors, clears the current Session, and loads `fileName`.
 - `saveSession(fileName: String): void` - Saves the current Session to `fileName` and makes it the active Session file.
 - `closeSession(): void` - Clears the current Session and invalidates existing Item trackers and wrappers.
-- `messages: [Message]` - Snapshot of application messages. Each Message has a process-wide monotonically increasing `id: Number`, `severity: "INFO|WARNING|ERROR"`, and `text: String`, with optional `fileName: String`, `line: Number`, and `itemId: Number`. IDs let clients distinguish new messages when comparing snapshots.
+- `messages: [Message]` - Current snapshot of application diagnostics, not an append-only log. Each Message has a process-wide monotonically increasing `id: Number`, `severity: "INFO|WARNING|ERROR"`, and `text: String`, with optional `fileName: String`, `line: Number`, and `itemId: Number`. A message remains while its evaluator, compiler, or resource retains it and may disappear when that producer is reset, recompiled, replaced, or removed. IDs are not reused during the process lifetime, so clients can compare snapshots without mistaking an older diagnostic for a new one.
 
 ### Evaluation and time
 
@@ -70,9 +72,15 @@ File paths returned by GPUpad are absolute native paths. Relative paths used by 
 - `"json"` - Reflection data as a JSON string.
 - `"programBinary"` - OpenGL program binary representation; available only where an OpenGL program can be linked.
 
-### Native libraries
+### Libraries
 
-- `loadLibrary(fileName: String): Library` - Loads each library once. A `.js` library is evaluated in the persistent state and currently returns an empty object; a native reflected library returns an object whose properties are callable exported functions. Search starts in the script base directory and application library directories. Loading failure throws.
+- `loadLibrary(fileName: String): Library` - Loads each library once per JavaScript state and returns its exports. A `.js` library runs in an isolated CommonJS function scope with `module`, `exports`, and `require` parameters; `module.exports` is returned and no export is installed as a global automatically. `exports.name = value` and `module.exports = value` are supported. `require(name)` throws because dependent CommonJS modules are not resolved. A native reflected library returns an object whose properties are callable exported functions. Search starts in the script base directory and application library directories. Loading or evaluation failure throws.
+
+For example, consume the bundled gl-matrix exports explicitly:
+
+```js
+const { mat4, vec3 } = app.loadLibrary("gl-matrix.js")
+```
 
 A reflected native Library exposes each exported function as a JavaScript function. Primitive values convert to Boolean or Number, character arrays convert to String, and numeric arrays accept JavaScript arrays and return a `LibraryArray` with `length` and `toArray()`. A `LibraryArray` can be passed directly to `Item.setData`. Opaque results can only be passed to parameters of the matching native type.
 

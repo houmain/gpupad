@@ -79,13 +79,13 @@ Only these parent-child combinations are valid:
 
 ## Evaluation
 
-Evaluation traverses the item tree from top to bottom and executes Calls in that order. Items that produce resources or data therefore precede the Calls that consume them.
+Evaluation traverses the item tree from top to bottom and executes Calls in that order. Items that produce resources or data therefore precede the Calls that consume them. Calls may share Programs, Targets, Streams, Buffers, and Textures by referencing the same Item IDs; later Calls observe earlier writes in tree order. GPUpad inserts the required GPU resource transitions and memory barriers between Calls.
 
-Scripts and Uniform Binding Expressions are evaluated once per Session evaluation, in tree order, before the Call command sequence. They share persistent JavaScript state, so Scripts and Uniform Bindings can define globals used by later Expressions. A scalar property uses the first numeric result. Uniform Expressions may return scalars or nested arrays; arrays are recursively flattened before being passed to the shader.
+Ordinary Scripts and Uniform Binding Expressions present when evaluation begins are evaluated once in tree order before the Call command sequence. They share JavaScript state, so a Binding Expression may only reference globals defined by ordinary Scripts and Bindings that precede it. Uniform Bindings inserted into a dynamic Group by a Script are evaluated later, while the command sequence is built. Uniform Bindings inside active ShaderTable Records are evaluated after the ordinary items and may use globals established by them, but record-local names are not written back as globals. A scalar property uses the first numeric result. Uniform Expressions may return scalars or nested arrays; arrays are recursively flattened before being passed to the shader.
 
 `Component` and non-inline `Group` items open binding scopes. A Binding applies to subsequent Calls in the current scope, and a later Binding with the same name replaces it. Bindings inside a ShaderTable `Record` are local to that Record and do not change ordinary binding state. Item scopes are binding and resource scopes, not JavaScript scopes.
 
-Resource references resolve to compatible items in enclosing scopes or earlier items in the current scope. Contents of a non-inline Group are hidden from the parent scope, while contents of an inline Group are visible to following items there. Later siblings are not visible. GPUpad inserts the required GPU resource transitions and memory barriers between Calls; the file does not describe barriers explicitly.
+Resource references resolve to compatible items in enclosing scopes or earlier items in the current scope. Contents of a non-inline Group are hidden from the parent scope, while contents of an inline Group are visible to following items there. Later siblings are not visible.
 
 ## Item types
 
@@ -257,7 +257,7 @@ A ShaderTable contains exactly one RayGeneration Record. Miss and Hit Records ea
 
 ### Record
 
-A Record is one shader-table entry. Its child Bindings are local resources for that entry and do not change the surrounding binding scope.
+A Record is one shader-table entry. Its child Bindings are local resources used only by that ray-tracing entry and do not change the surrounding binding scope.
 
 - `recordType: RecordType = RayGeneration` - Selects the entry kind and therefore which Shader IDs apply.
 - `shaderId: Shader-ID` - Required for `RayGeneration` and `Miss`; references a Shader of the corresponding stage in the ShaderTable's Program.
@@ -272,7 +272,7 @@ A Record is one shader-table entry. Its child Bindings are local resources for t
 
 ### Binding
 
-A Binding assigns a value or resource to a shader name. Before each Call, GPUpad combines the Bindings active at that tree position; a later Binding with the same name replaces an earlier one in the same scope.
+A Binding assigns a value or resource to a shader name. Before each Call, GPUpad combines the Bindings active at that tree position; a later Binding with the same name replaces an earlier one in the same scope. A Binding whose name and resource class are not reflected by a Call's Program is ignored for that Call without a warning and remains active for subsequent Calls. A reflected shader resource without a matching active Binding produces a diagnostic.
 
 - `name: String` - Must exactly match the reflected shader uniform, resource, or subroutine name.
 - `bindingType: BindingType = Uniform`

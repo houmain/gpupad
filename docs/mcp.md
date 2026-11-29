@@ -30,13 +30,13 @@ The bridge exposes these tools:
 - `list({})` - Lists running instances and reports which one is selected.
 - `status({instanceId?: String})` - Reports an instance's process, mode, readiness, and loaded session. When omitted, `instanceId` refers to the selected instance.
 - `select({instanceId: String})` - Selects the target used by subsequent evaluations.
-- `launch({arguments?: String[]})` - Launches and instance with the arguments and automatically selects the new instance.
+- `launch({arguments?: String[]})` - Launches an instance with the arguments and automatically selects the new instance.
 - `close({instanceId?: String})` - Closes an instance, or the selected instance when omitted. Closing a windowed instance uses the normal unsaved-changes prompt; canceling that prompt leaves the instance running and selected.
 - `eval({code: String})` - Evaluates JavaScript in the selected instance's persistent scripting state on the main thread.
 
 When no instance has been selected, `eval` and `status` automatically select the only running instance. They return an ambiguity error when multiple instances are available.
 
-`launch` generates an instance ID and automatically prepends `--instance <id>` to the supplied arguments. The call returns after the new instance has registered and is ready; failed launches preserve the previous selection. Headless instances keep running when launched by the `--instance` argument is passed.
+`launch` generates an instance ID and automatically prepends `--instance <id>` to the supplied arguments. The call returns after the new instance has registered and is ready; failed launches preserve the previous selection. Headless instances keep running when the `--instance` argument is passed.
 
 `close` requests a clean shutdown through the instance connection. It does not terminate the process by PID. Successfully closing the selected instance clears the selection.
 
@@ -48,16 +48,17 @@ For example, this launches a persistent windowless instance with a session alrea
 }
 ```
 
-`eval` code has access to `app`, the current Session, editors, files, shader processing, and the other objects described in the [scripting reference](scripting-reference.md). Session Item types and properties are described in the [session item reference](session-reference.md).
+`eval` code has access to `app`, the current Session, editors, files, shader processing, and the other objects described in the [scripting reference](scripting-reference.md). Session Item types and properties are described in the [session item reference](session-reference.md). Successive `eval` calls share one persistent main-thread JavaScript state for the lifetime of the instance. This state is separate from the state in which Session Scripts and Binding Expressions run: declarations made by `eval` are not visible to them, and their declarations are not visible to `eval`. Put rendering helpers in a Script Item when Expressions need to use them.
 
 An evaluation can inspect state:
 
 ```javascript
 ({
-  renderer: app.session.renderer,
-  itemCount: app.session.findItems(() => true).length
+  session: app.session
 })
 ```
+
+The returned Session includes the live in-memory Item tree. `item.properties()` describes the properties supported by an Item type, while `item.getSource()` and `item.getData()` read live cached Shader/Script and Buffer/Texture contents. Inspect these APIs instead of reading backing files directly: unsaved editor and scripted changes may make files on disk stale.
 
 It can also modify the live session:
 
