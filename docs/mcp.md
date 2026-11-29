@@ -21,7 +21,7 @@ Configure the MCP client to launch GPUpad with `--mcp` as its first argument:
 }
 ```
 
-The MCP process is a broker. It discovers running GPUpad instances, can launch new ones, and routes evaluations to the selected instance. 
+The MCP process is a broker. It discovers running GPUpad instances, can launch new ones, and routes evaluations to the selected instance. The broker remains running, even with no GPUpad instances, until the MCP client disconnects. Disconnect the MCP client before rebuilding the GPUpad binary, because a running broker may keep the executable locked.
 
 ## Tools
 
