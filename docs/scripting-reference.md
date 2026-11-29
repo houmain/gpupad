@@ -16,7 +16,7 @@ File paths returned by GPUpad are absolute native paths. Relative paths used by 
 - `loadSession(fileName: String): void` - Pauses evaluation, closes editors, clears the current Session, and loads `fileName`.
 - `saveSession(fileName: String): void` - Saves the current Session to `fileName` and makes it the active Session file.
 - `closeSession(): void` - Clears the current Session and invalidates existing Item trackers and wrappers.
-- `messages: [Message]` - Snapshot of application messages. Each Message has `severity: "INFO|WARNING|ERROR"` and `text: String`, with optional `fileName: String`, `line: Number`, and `itemId: Number`.
+- `messages: [Message]` - Snapshot of application messages. Each Message has a process-wide monotonically increasing `id: Number`, `severity: "INFO|WARNING|ERROR"`, and `text: String`, with optional `fileName: String`, `line: Number`, and `itemId: Number`. IDs let clients distinguish new messages when comparing snapshots.
 
 ### Evaluation and time
 

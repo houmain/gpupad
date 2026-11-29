@@ -307,6 +307,7 @@ QJsonArray AppScriptObject::messages() const
     auto result = QJsonArray();
     for (const auto &message : MessageList::getMessagesSnapshot()) {
         auto object = QJsonObject{ };
+        object["id"] = static_cast<qint64>(message.id);
         object["severity"] = getMessageSeverityText(message);
         object["text"] = getMessageText(message);
         if (!message.fileName.isEmpty())

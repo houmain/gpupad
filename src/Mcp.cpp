@@ -192,6 +192,7 @@ namespace {
             if (index++ < first)
                 continue;
             result.append(QJsonObject{
+                { "id", static_cast<qint64>(message->id) },
                 { "severity", getMessageSeverityText(*message) },
                 { "text", getMessageText(*message) },
                 { "fileName", message->fileName },
