@@ -6,6 +6,19 @@ const manifest = {
 
 const session = app.session
 
+function makeVertexData(values, components, padding) {
+  const source = new Float32Array(values.toArray())
+  if (!padding)
+    return source
+
+  const rowCount = source.length / components
+  const result = new Float32Array(rowCount * (components + padding))
+  for (let row = 0; row < rowCount; ++row)
+    result.set(source.subarray(row * components, (row + 1) * components),
+      row * (components + padding))
+  return result
+}
+
 class Script {
   constructor() {
     this.library = app.loadLibrary("GenerateMesh")
@@ -146,7 +159,7 @@ class Script {
 
       this.vertices.items[2].padding = padding * 4
       this.vertices.rowCount = vertices.length / components
-      this.vertices.setData(vertices)
+      this.vertices.setData(makeVertexData(vertices, components, padding))
 
       if (!this.indices)
         this.indices = this.buffer.insert({
@@ -164,7 +177,7 @@ class Script {
       const indices = lib.getIndices(geometry)
       this.indices.offset = this.vertices.rowCount * (components + padding) * 4
       this.indices.rowCount = indices.length / 3
-      this.indices.setData(indices)
+      this.indices.setData(new Uint32Array(indices.toArray()))
     }
     else {
       const vertices = lib.getVerticesUnweld(geometry)
@@ -173,7 +186,7 @@ class Script {
 
       this.vertices.items[2].padding = this.settings.vertexPadding * 4
       this.vertices.rowCount = vertices.length / components
-      this.vertices.setData(vertices)
+      this.vertices.setData(makeVertexData(vertices, components, padding))
 
       if (this.indices) {
         this.indices.remove()

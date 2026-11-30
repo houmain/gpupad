@@ -21,6 +21,7 @@
 #include <QSaveFile>
 #include <QQmlEngine>
 #include <atomic>
+#include <cmath>
 
 namespace {
     bool writeFile(QString fileName, const QByteArray &data,
@@ -555,16 +556,58 @@ QJSValue AppScriptObject::appendTextFile(QString fileName, QString string)
         QFile::WriteOnly | QFile::Append | QFile::Text);
 }
 
-QJSValue AppScriptObject::writeBinaryFile(QString fileName, QByteArray binary)
+bool AppScriptObject::getBinaryData(
+    const QJSValue &data, QByteArray *binary)
 {
-    if (binary.isNull())
+    auto variant = data.toVariant();
+    if (variant.metaType() == QMetaType::fromType<QByteArray>()) {
+        *binary = variant.toByteArray();
+        return true;
+    }
+
+    variant = data.property("buffer").toVariant();
+    if (variant.metaType() != QMetaType::fromType<QByteArray>())
+        return false;
+
+    const auto storage = variant.toByteArray();
+    const auto offsetValue = data.property("byteOffset");
+    const auto sizeValue = data.property("byteLength");
+    if (!offsetValue.isNumber() || !sizeValue.isNumber())
+        return false;
+
+    const auto offsetNumber = offsetValue.toNumber();
+    const auto sizeNumber = sizeValue.toNumber();
+    if (offsetNumber < 0 || sizeNumber < 0
+        || std::floor(offsetNumber) != offsetNumber
+        || std::floor(sizeNumber) != sizeNumber
+        || offsetNumber > static_cast<double>(storage.size()))
+        return false;
+
+    const auto offset = static_cast<qsizetype>(offsetNumber);
+    if (sizeNumber > static_cast<double>(storage.size() - offset))
+        return false;
+
+    *binary = storage.mid(offset, static_cast<qsizetype>(sizeNumber));
+    return true;
+}
+
+QJSValue AppScriptObject::makeBinaryData(const QByteArray &binary)
+{
+    return QJSValue(jsEngine().toManagedValue(binary));
+}
+
+QJSValue AppScriptObject::writeBinaryFile(QString fileName, QJSValue data)
+{
+    auto binary = QByteArray();
+    if (!getBinaryData(data, &binary))
         return false;
     return writeFile(fileName, binary, QFile::WriteOnly);
 }
 
-QJSValue AppScriptObject::appendBinaryFile(QString fileName, QByteArray binary)
+QJSValue AppScriptObject::appendBinaryFile(QString fileName, QJSValue data)
 {
-    if (binary.isNull())
+    auto binary = QByteArray();
+    if (!getBinaryData(data, &binary))
         return false;
     return writeFile(fileName, binary, QFile::WriteOnly | QFile::Append);
 }
@@ -590,7 +633,7 @@ QJSValue AppScriptObject::readBinaryFile(QString fileName)
     auto binary = QByteArray{ };
     if (!Singletons::fileCache().getBinary(fileName, &binary))
         return QJSValue::UndefinedValue;
-    return QJSValue(jsEngine().toManagedValue(binary));
+    return makeBinaryData(binary);
 }
 
 QJSValue AppScriptObject::enumerateCameras()

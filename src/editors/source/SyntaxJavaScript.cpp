@@ -26,7 +26,8 @@ namespace js {
             "TypeError", "URIError", "Number", "Math", "Date", "String",
             "RegExp", "Array", "Int8Array", "Uint8Array", "Uint8ClampedArray",
             "Int16Array", "Uint16Array", "Int32Array", "Uint32Array",
-            "Float32Array", "Float64Array", "Map", "Set", "WeakMap", "WeakSet",
+            "Int64", "Uint64", "Int64Array", "Uint64Array", "Float32Array",
+            "Float64Array", "Map", "Set", "WeakMap", "WeakSet",
             "ArrayBuffer", "SharedArrayBuffer", "Atomics", "DataView", "JSON",
             "console", "app" };
     }

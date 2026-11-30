@@ -28,7 +28,7 @@ function LoadParticles(particles, offset, center, velocity, spread, numParticles
 
 // Disk Galaxy Formation
 const spread = 400.0
-const data = []
+const data = new Float32Array(ParticleCount * 8)
 LoadParticles(data, 0,
     vec3.fromValues(spread * 0.5, 0, 0),
     vec4.fromValues(0, 0, -20, 1 / 100000000),
@@ -42,7 +42,7 @@ LoadParticles(data, ParticleCount / 2 * 8,
 app.session.getItem("BufferR").setData(data);
 app.session.getItem("BufferW").setData(data);
 
-const colors = []
+const colors = new Float32Array(ParticleCount * 4)
 for (let i = 0, offset = 0; i < ParticleCount; i++) {
     colors[offset++] = 1.0;
     colors[offset++] = 1.0;

@@ -1,5 +1,152 @@
 
 (function() {
+  var two32 = 0x100000000
+  var nativeLittleEndian = (function() {
+    var buffer = new ArrayBuffer(4)
+    new Uint32Array(buffer)[0] = 0x01020304
+    return new Uint8Array(buffer)[0] === 4
+  })()
+
+  function word(value, name) {
+    if (typeof value !== 'number' || !isFinite(value)
+        || Math.floor(value) !== value || value < 0 || value >= two32)
+      throw new RangeError(name + ' must be an unsigned 32-bit integer')
+    return value >>> 0
+  }
+
+  function scalarWords(value, typeName) {
+    if (value && value._gpupad64Type === typeName)
+      return { low: word(value.low, 'low'), high: word(value.high, 'high') }
+    throw new TypeError(typeName + ' value expected')
+  }
+
+  function defineScalar(name) {
+    function Scalar(low, high) {
+      if (!(this instanceof Scalar))
+        return new Scalar(low, high)
+      Object.defineProperties(this, {
+        low: { value: word(low === undefined ? 0 : low, 'low'),
+          enumerable: true },
+        high: { value: word(high === undefined ? 0 : high, 'high'),
+          enumerable: true }
+      })
+    }
+    Object.defineProperty(Scalar.prototype, '_gpupad64Type', {
+      value: name
+    })
+    return Scalar
+  }
+
+  var Int64 = defineScalar('Int64')
+  var Uint64 = defineScalar('Uint64')
+
+  function arrayIndex(index, length) {
+    if (typeof index !== 'number' || Math.floor(index) !== index
+        || index < 0 || index >= length)
+      throw new RangeError('array index out of range')
+    return index
+  }
+
+  function defineArray(name, Scalar) {
+    function Array64(source, byteOffset, length) {
+      if (!(this instanceof Array64))
+        return new Array64(source, byteOffset, length)
+
+      var buffer
+      var offset = byteOffset === undefined ? 0 : Number(byteOffset)
+      var count
+      var values = null
+      if (typeof source === 'number' || source === undefined) {
+        count = source === undefined ? 0 : Number(source)
+        if (!isFinite(count) || Math.floor(count) !== count || count < 0)
+          throw new RangeError('invalid ' + name + ' length')
+        buffer = new ArrayBuffer(count * 8)
+        offset = 0
+      } else if (source instanceof ArrayBuffer) {
+        buffer = source
+        if (!isFinite(offset) || Math.floor(offset) !== offset
+            || offset < 0 || offset % 8 !== 0)
+          throw new RangeError('byteOffset must be a multiple of 8')
+        var available = buffer.byteLength - offset
+        if (available < 0)
+          throw new RangeError('byteOffset is outside the buffer')
+        if (length === undefined) {
+          if (available % 8 !== 0)
+            throw new RangeError('buffer range is not a multiple of 8')
+          count = available / 8
+        } else {
+          count = Number(length)
+          if (!isFinite(count) || Math.floor(count) !== count || count < 0
+              || count * 8 > available)
+            throw new RangeError('invalid ' + name + ' length')
+        }
+      } else if (source && typeof source.length === 'number') {
+        count = Number(source.length)
+        if (!isFinite(count) || Math.floor(count) !== count || count < 0)
+          throw new RangeError('invalid ' + name + ' source length')
+        buffer = new ArrayBuffer(count * 8)
+        offset = 0
+        values = source
+      } else {
+        throw new TypeError('length, ArrayBuffer, or array-like object expected')
+      }
+
+      Object.defineProperties(this, {
+        buffer: { value: buffer, enumerable: true },
+        byteOffset: { value: offset, enumerable: true },
+        byteLength: { value: count * 8, enumerable: true },
+        length: { value: count, enumerable: true },
+        _view: { value: new DataView(buffer, offset, count * 8) }
+      })
+      if (values)
+        for (var i = 0; i < count; ++i)
+          this.set(i, typeof values.get === 'function'
+            ? values.get(i) : values[i])
+    }
+    Object.defineProperty(Array64.prototype, '_gpupad64ArrayType', {
+      value: name
+    })
+    Array64.prototype.get = function(index) {
+      index = arrayIndex(index, this.length)
+      var offset = index * 8
+      var low = this._view.getUint32(offset, nativeLittleEndian)
+      var high = this._view.getUint32(offset + 4, nativeLittleEndian)
+      return new Scalar(low, high)
+    }
+    Array64.prototype.set = function(index, value) {
+      index = arrayIndex(index, this.length)
+      var words = scalarWords(value, Scalar === Int64 ? 'Int64' : 'Uint64')
+      var offset = index * 8
+      this._view.setUint32(offset, words.low, nativeLittleEndian)
+      this._view.setUint32(offset + 4, words.high, nativeLittleEndian)
+    }
+    Array64.prototype.subarray = function(begin, end) {
+      begin = begin === undefined ? 0 : Number(begin)
+      end = end === undefined ? this.length : Number(end)
+      if (begin < 0) begin = Math.max(this.length + begin, 0)
+      else begin = Math.min(begin, this.length)
+      if (end < 0) end = Math.max(this.length + end, 0)
+      else end = Math.min(end, this.length)
+      begin = Math.floor(begin)
+      end = Math.max(begin, Math.floor(end))
+      return new Array64(this.buffer, this.byteOffset + begin * 8, end - begin)
+    }
+    Array64.prototype.toArray = function() {
+      var result = new Array(this.length)
+      for (var i = 0; i < this.length; ++i)
+        result[i] = this.get(i)
+      return result
+    }
+    Object.defineProperty(Array64, 'BYTES_PER_ELEMENT', { value: 8 })
+    Object.defineProperty(Array64.prototype, 'BYTES_PER_ELEMENT', { value: 8 })
+    return Array64
+  }
+
+  this.Int64 = Int64
+  this.Uint64 = Uint64
+  this.Int64Array = defineArray('Int64Array', Int64)
+  this.Uint64Array = defineArray('Uint64Array', Uint64)
+
   function output(level) {
     return function() {
        var text = ''

@@ -3,7 +3,7 @@ function random(min, max) {
   return Math.random() * (max - min) + min
 }
 
-let particles = new Array(ParticlesCount * 12)
+let particles = new Float32Array(ParticlesCount * 12)
 for (let i = 0, p = 0; i < ParticlesCount; ++i) {
   // position
   particles[p++] = random(-16, 16)

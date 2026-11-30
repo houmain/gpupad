@@ -130,6 +130,7 @@ set(SOURCES
   src/render/Reflection_Builder.cpp
   src/render/Reflection_JSON.cpp
   src/scripting/ScriptEngine.cpp
+  src/scripting/ScriptValue64.cpp
   src/scripting/ScriptEngine.js
   src/scripting/ScriptSession.cpp
   src/scripting/ScriptTimeout.cpp

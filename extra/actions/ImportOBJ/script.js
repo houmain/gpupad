@@ -114,7 +114,7 @@ class Script {
           }
         ]
       })
-      block.setData(vertices)
+      block.setData(new Float32Array(vertices.toArray()))
 
       let offset = vertices.length * 4
       for (let i = 0; i < shapeCount; ++i) {
@@ -133,7 +133,7 @@ class Script {
             }
           ]
         })
-        block.setData(indices)
+        block.setData(new Uint32Array(indices.toArray()))
         offset += indices.length * 4
       }
     }
@@ -165,7 +165,7 @@ class Script {
             }
           ]
         })
-        block.setData(vertices)
+        block.setData(new Float32Array(vertices.toArray()))
         offset += vertices.length * 8
       }
     }

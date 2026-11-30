@@ -51,6 +51,23 @@ function Dielectric(refractionIndex, textureId = -1) {
   return [0.7, 0.7, 1.0, 1, textureId, 0.0, refractionIndex, 2]
 }
 
+function packMaterials(materials) {
+  const data = new ArrayBuffer(materials.length * 32)
+  const floats = new Float32Array(data)
+  const ints = new Int32Array(data)
+  const uints = new Uint32Array(data)
+  for (let row = 0; row < materials.length; ++row) {
+    const offset = row * 8
+    const material = materials[row]
+    floats.set(material.slice(0, 4), offset)
+    ints[offset + 4] = material[4]
+    floats[offset + 5] = material[5]
+    floats[offset + 6] = material[6]
+    uints[offset + 7] = material[7]
+  }
+  return data
+}
+
 let materials = [
   Lambertian([1.0, 1.0, 1.0], 0),
   Dielectric(1.5),
@@ -58,8 +75,7 @@ let materials = [
   Metallic([0.7, 0.6, 0.5], 0.0),
 ]
 
-materials = [].concat.apply([], materials)
-session.getItem("Materials").setData(materials)
+session.getItem("Materials").setData(packMaterials(materials))
 
 session.getItem("Bindings/Materials").blockId = session.getItem("Materials/Material").id
 session.getItem("Bindings/Vertices").blockId = vertices.id

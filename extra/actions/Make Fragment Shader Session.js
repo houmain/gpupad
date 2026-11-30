@@ -55,24 +55,26 @@ for (let uniform of reflection.uniforms || []) {
     uniform.type.match(/^[ui]?image/)) {
     bindingType = (uniform.type.match(/^[ui]?sampler/) ?
       "Sampler" : "Image");
-    textureId = session.insert({
+    const texture = session.insert({
       type: "Texture",
       name: `Texture ${uniform.name}`,
       width: 10,
       height: 10,
       format: "RGBA8_UNorm",
-    }).id;
+    })
+    textureId = texture.id
 
-    const data = []
+    const data = new Uint8Array(10 * 10 * 4)
+    let offset = 0
     for (let y = 0; y < 10; ++y)
       for (let x = 0; x < 10; ++x) {
-        const c = (x + y) % 2;
-        data.push(c);
-        data.push(c);
-        data.push(c);
-        data.push(1);
+        const c = ((x + y) % 2) * 255
+        data[offset++] = c
+        data[offset++] = c
+        data[offset++] = c
+        data[offset++] = 255
       }
-    textureId.setData(data);
+    texture.setData(data)
   }
   else if (uniform.name.match(/time/) &&
     uniform.type == 'float') {

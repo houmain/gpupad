@@ -1,4 +1,5 @@
 #include "ItemScriptObject.h"
+#include "scripting/ScriptValue64.h"
 #include "AppScriptObject.h"
 #include "session/SessionModel.h"
 #include <QJSEngine>
@@ -203,22 +204,28 @@ QJSValue ItemScriptObject::getSource()
     }
 }
 
-quint64 ItemScriptObject::getDeviceHandle()
+QJSValue ItemScriptObject::getDeviceHandle()
 {
     const auto item = mAppScriptObject.threadSessionModel().findItem(mItemId);
     if (!item)
-        return 0;
+        return makeScriptValue64(mAppScriptObject.jsEngine(), 0,
+            ScriptValue64Type::Uint64);
 
+    auto handle = quint64{};
     switch (item->type) {
     case Item::Type::Buffer:
-        return mAppScriptObject.getBufferHandle(QJSValue(mItemId));
+        handle = mAppScriptObject.getBufferHandle(QJSValue(mItemId));
+        break;
     case Item::Type::Texture:
-        return mAppScriptObject.getTextureHandle(QJSValue(mItemId));
+        handle = mAppScriptObject.getTextureHandle(QJSValue(mItemId));
+        break;
     default:
         mAppScriptObject.throwJsError(
             "cannot obtain device handle of " + getItemTypeName(item->type));
-        return 0;
+        return QJSValue::UndefinedValue;
     }
+    return makeScriptValue64(mAppScriptObject.jsEngine(), handle,
+        ScriptValue64Type::Uint64);
 }
 
 QJSValue ItemScriptObject::processShader(QString processType)

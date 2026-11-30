@@ -1,6 +1,8 @@
 
 #include "LibraryScriptObject.h"
+#include "scripting/ScriptValue64.h"
 #include <QJSEngine>
+#include <limits>
 
 #define DLLREFLECT_IMPORT_IMPLEMENTATION
 #include "dllreflect/include/dllreflect.h"
@@ -85,13 +87,6 @@ QJSValue LibraryScriptObject_Array::toArray() const
         break;                                                     \
     }
 
-#define ADD_WRAP(TYPE, T, DEST)                                    \
-    case TYPE: {                                                   \
-        const auto begin = static_cast<const T *>(mArgument.data); \
-        for (auto i = 0u; i < mArgument.count; ++i)                \
-            result.setProperty(i, static_cast<DEST>(begin[i]));    \
-        break;                                                     \
-    }
         ADD(dllreflect::Type::Bool, bool)
         ADD(dllreflect::Type::Char, char)
         ADD(dllreflect::Type::Int8, int8_t)
@@ -100,13 +95,23 @@ QJSValue LibraryScriptObject_Array::toArray() const
         ADD(dllreflect::Type::UInt16, uint16_t)
         ADD(dllreflect::Type::Int32, int32_t)
         ADD(dllreflect::Type::UInt32, uint32_t)
-        // TODO: QJSValue does not have a qlonglong constructor, yet?
-        ADD_WRAP(dllreflect::Type::Int64, int64_t, int)
-        ADD_WRAP(dllreflect::Type::UInt64, uint64_t, uint)
+    case dllreflect::Type::Int64: {
+        const auto begin = static_cast<const int64_t *>(mArgument.data);
+        for (auto i = 0u; i < mArgument.count; ++i)
+            result.setProperty(i, makeScriptValue64(*mJsEngine,
+                static_cast<quint64>(begin[i]), ScriptValue64Type::Int64));
+        break;
+    }
+    case dllreflect::Type::UInt64: {
+        const auto begin = static_cast<const uint64_t *>(mArgument.data);
+        for (auto i = 0u; i < mArgument.count; ++i)
+            result.setProperty(i, makeScriptValue64(*mJsEngine, begin[i],
+                ScriptValue64Type::Uint64));
+        break;
+    }
         ADD(dllreflect::Type::Float, float)
         ADD(dllreflect::Type::Double, double)
 #undef ADD
-#undef ADD_WRAP
     case dllreflect::Type::Void: break;
     }
     return result;
@@ -124,31 +129,103 @@ LibraryScriptObject_Callable::LibraryScriptObject_Callable(QJSEngine *engine,
 
 LibraryScriptObject_Callable::~LibraryScriptObject_Callable() = default;
 
-QJSValue LibraryScriptObject_Callable::call(int index, QVariantList arguments)
+QJSValue LibraryScriptObject_Callable::call(int index, QJSValue arguments)
 {
     const auto &interface = mLibrary->get_interface();
     if (index < 0 || index >= static_cast<int>(interface.function_count))
         return {};
 
     const auto &function = interface.functions[index];
-    if (arguments.size() != function.argument_count) {
+    const auto argumentCount = arguments.property("length").toInt();
+    if (!arguments.isArray()
+        || argumentCount != static_cast<int>(function.argument_count)) {
         mEngine->throwError(QStringLiteral(
             "invalid argument count to '%1' (%2 provided, %3 expected)")
                                 .arg(function.name)
-                                .arg(arguments.size())
+                                .arg(argumentCount)
                                 .arg(function.argument_count));
         return {};
     }
 
     const auto getArgument = [&](size_t index, dllreflect::Argument &argument) {
+        const auto value = arguments.property(static_cast<quint32>(index));
+        const auto conversionFailed = [&]() {
+            mEngine->throwError(
+                QStringLiteral("conversion of '%1' %2. argument failed")
+                    .arg(function.name)
+                    .arg(index + 1));
+            return false;
+        };
         if (argument.type & dllreflect::TypeFlags::array) {
             const auto baseType = base(argument.type);
             if (baseType == dllreflect::Type::Char) {
-                copyString(argument, arguments[index].toString());
+                copyString(argument, value.toString());
                 return true;
             }
 
-            const auto list = arguments[index].toList();
+            if (baseType == dllreflect::Type::Int64
+                || baseType == dllreflect::Type::UInt64) {
+                const auto scriptType = baseType == dllreflect::Type::Int64
+                    ? ScriptValue64Type::Int64
+                    : ScriptValue64Type::Uint64;
+                auto bytes = QByteArray{};
+                if (getScriptValue64ArrayBytes(value, scriptType, &bytes)) {
+                    argument.count = static_cast<uint64_t>(bytes.size() / 8);
+                    if (scriptType == ScriptValue64Type::Int64) {
+                        argument.data = new int64_t[argument.count];
+                        argument.free = [](void *data) {
+                            delete[] static_cast<int64_t *>(data);
+                        };
+                    } else {
+                        argument.data = new uint64_t[argument.count];
+                        argument.free = [](void *data) {
+                            delete[] static_cast<uint64_t *>(data);
+                        };
+                    }
+                    std::memcpy(
+                        argument.data, bytes.constData(), bytes.size());
+                    return true;
+                }
+
+                if (!value.isArray())
+                    return conversionFailed();
+                argument.count = value.property("length").toUInt();
+                if (scriptType == ScriptValue64Type::Int64) {
+                    auto data = new int64_t[argument.count];
+                    for (auto i = 0u; i < argument.count; ++i) {
+                        auto bits = quint64{};
+                        if (!getScriptValue64Bits(
+                                value.property(static_cast<quint32>(i)),
+                                scriptType, &bits)) {
+                            delete[] data;
+                            argument.count = 0;
+                            return conversionFailed();
+                        }
+                        std::memcpy(&data[i], &bits, sizeof(bits));
+                    }
+                    argument.data = data;
+                    argument.free = [](void *data) {
+                        delete[] static_cast<int64_t *>(data);
+                    };
+                } else {
+                    auto data = new uint64_t[argument.count];
+                    for (auto i = 0u; i < argument.count; ++i)
+                        if (!getScriptValue64Bits(
+                                value.property(static_cast<quint32>(i)),
+                                scriptType, &data[i])) {
+                            delete[] data;
+                            argument.count = 0;
+                            return conversionFailed();
+                        }
+                    argument.data = data;
+                    argument.free = [](void *data) {
+                        delete[] static_cast<uint64_t *>(data);
+                    };
+                }
+                return true;
+            }
+
+            const auto list = value.toVariant().toList();
             argument.count = list.size();
 
             switch (baseType) {
@@ -169,8 +246,6 @@ QJSValue LibraryScriptObject_Callable::call(int index, QVariantList arguments)
                 ADD(dllreflect::Type::UInt16, uint16_t, toUInt)
                 ADD(dllreflect::Type::Int32, int32_t, toInt)
                 ADD(dllreflect::Type::UInt32, uint32_t, toUInt)
-                ADD(dllreflect::Type::Int64, int64_t, toLongLong)
-                ADD(dllreflect::Type::UInt64, uint64_t, toULongLong)
                 ADD(dllreflect::Type::Float, float, toFloat)
                 ADD(dllreflect::Type::Double, double, toDouble)
 #undef ADD
@@ -180,24 +255,21 @@ QJSValue LibraryScriptObject_Callable::call(int index, QVariantList arguments)
         }
 
         if (argument.type & dllreflect::TypeFlags::opaque) {
-            auto opaque = qvariant_cast<Opaque *>(arguments[index]);
+            auto opaque = qvariant_cast<Opaque *>(value.toVariant());
             if (opaque && opaque->checkType(argument.type)) {
                 argument = opaque->argument();
                 argument.free = nullptr;
                 return true;
             }
-            mEngine->throwError(
-                QStringLiteral("conversion of '%1' %2. argument failed")
-                    .arg(function.name)
-                    .arg(index + 1));
-            return false;
+            return conversionFailed();
         }
 
         auto ok = false;
+        const auto variant = value.toVariant();
         switch (argument.type) {
 #define ADD(TYPE, T, GET)                                        \
     case TYPE: {                                                 \
-        writeValue<T>(argument.data, arguments[index].GET(&ok)); \
+        writeValue<T>(argument.data, variant.GET(&ok));          \
         break;                                                   \
     }
             ADD(dllreflect::Type::Bool, bool, toUInt)
@@ -208,19 +280,23 @@ QJSValue LibraryScriptObject_Callable::call(int index, QVariantList arguments)
             ADD(dllreflect::Type::UInt16, uint16_t, toUInt)
             ADD(dllreflect::Type::Int32, int32_t, toInt)
             ADD(dllreflect::Type::UInt32, uint32_t, toUInt)
-            ADD(dllreflect::Type::Int64, int64_t, toLongLong)
-            ADD(dllreflect::Type::UInt64, uint64_t, toULongLong)
+        case dllreflect::Type::Int64:
+        case dllreflect::Type::UInt64: {
+            auto bits = quint64{};
+            const auto scriptType = argument.type == dllreflect::Type::Int64
+                ? ScriptValue64Type::Int64
+                : ScriptValue64Type::Uint64;
+            ok = getScriptValue64Bits(value, scriptType, &bits);
+            if (ok)
+                std::memcpy(argument.data, &bits, sizeof(bits));
+            break;
+        }
             ADD(dllreflect::Type::Float, float, toFloat)
             ADD(dllreflect::Type::Double, double, toDouble)
 #undef ADD
         case dllreflect::Type::Void: break;
         }
-        if (!ok)
-            mEngine->throwError(
-                QStringLiteral("conversion of '%1' %2. argument failed")
-                    .arg(function.name)
-                    .arg(index + 1));
-        return ok;
+        return ok ? true : conversionFailed();
     };
 
     auto result = QJSValue{};
@@ -231,6 +307,21 @@ QJSValue LibraryScriptObject_Callable::call(int index, QVariantList arguments)
             if (baseType == dllreflect::Type::Char) {
                 result = copyString(argument);
                 return result.isString();
+            }
+            if (baseType == dllreflect::Type::Int64
+                || baseType == dllreflect::Type::UInt64) {
+                if (argument.count
+                    > static_cast<uint64_t>(
+                        std::numeric_limits<qsizetype>::max() / 8))
+                    return false;
+                const auto bytes = QByteArray(
+                    static_cast<const char *>(argument.data),
+                    static_cast<qsizetype>(argument.count * 8));
+                result = makeScriptValue64Array(*mEngine, bytes,
+                    baseType == dllreflect::Type::Int64
+                        ? ScriptValue64Type::Int64
+                        : ScriptValue64Type::Uint64);
+                return !result.isError();
             }
             result = mEngine->newQObject(
                 new Array(mEngine, mLibrary, std::exchange(argument, {})));
@@ -253,14 +344,6 @@ QJSValue LibraryScriptObject_Callable::call(int index, QVariantList arguments)
         break;                                                     \
     }
 
-#define ADD_CHECKED(TYPE, T, DEST)                                 \
-    case TYPE: {                                                   \
-        const auto value = *static_cast<const T *>(argument.data); \
-        const auto dest = static_cast<DEST>(value);                \
-        ok = (value == dest);                                      \
-        result = QJSValue(dest);                                   \
-        break;                                                     \
-    }
             ADD(dllreflect::Type::Bool, bool)
             ADD(dllreflect::Type::Char, char)
             ADD(dllreflect::Type::Int8, int8_t)
@@ -269,13 +352,22 @@ QJSValue LibraryScriptObject_Callable::call(int index, QVariantList arguments)
             ADD(dllreflect::Type::UInt16, uint16_t)
             ADD(dllreflect::Type::Int32, int32_t)
             ADD(dllreflect::Type::UInt32, uint32_t)
-            // TODO: QJSValue does not have a qlonglong constructor, yet?
-            ADD_CHECKED(dllreflect::Type::Int64, int64_t, int)
-            ADD_CHECKED(dllreflect::Type::UInt64, uint64_t, uint)
+        case dllreflect::Type::Int64:
+            result = makeScriptValue64(*mEngine,
+                static_cast<quint64>(
+                    *static_cast<const int64_t *>(argument.data)),
+                ScriptValue64Type::Int64);
+            ok = !result.isError();
+            break;
+        case dllreflect::Type::UInt64:
+            result = makeScriptValue64(*mEngine,
+                *static_cast<const uint64_t *>(argument.data),
+                ScriptValue64Type::Uint64);
+            ok = !result.isError();
+            break;
             ADD(dllreflect::Type::Float, float)
             ADD(dllreflect::Type::Double, double)
 #undef ADD
-#undef ADD_CHECKED
 
         case dllreflect::Type::Void: ok = true; break;
         }
@@ -285,7 +377,13 @@ QJSValue LibraryScriptObject_Callable::call(int index, QVariantList arguments)
                     .arg(function.name));
         return ok;
     };
-    if (!dllreflect::call(function, getArgument, writeResult))
+    auto callBuffer = dllreflect::CallBuffer{};
+    const auto succeeded =
+        dllreflect::call(function, getArgument, writeResult, &callBuffer);
+    for (auto &argument : callBuffer.args)
+        if (argument.free)
+            argument.free(argument.data);
+    if (!succeeded)
         return {};
     return result;
 }

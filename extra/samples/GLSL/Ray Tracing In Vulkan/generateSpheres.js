@@ -29,6 +29,19 @@ function DiffuseLight(diffuse) {
 	return [diffuse[0], diffuse[1], diffuse[2], 1, 0.0, 0.0, 4];
 }
 
+function packMaterials(materials) {
+	const data = new ArrayBuffer(materials.length * 32);
+	const floats = new Float32Array(data);
+	const uints = new Uint32Array(data);
+	for (let row = 0; row < materials.length; ++row) {
+		const offset = row * 8;
+		const material = materials[row];
+		floats.set(material.slice(0, 6), offset);
+		uints[offset + 6] = material[6];
+	}
+	return data;
+}
+
 
 let spheres = [];
 let materials = [];
@@ -85,14 +98,13 @@ for (let s of spheres) {
 	aabbs.push([x - rad, y - rad, z - rad, x + rad, y + rad, z + rad])
 }
 
-// convert to single array
+// convert homogeneous records to single arrays
 spheres = [].concat.apply([], spheres)
-materials = [].concat.apply([], materials)
 aabbs = [].concat.apply([], aabbs)
 
-app.session.getItem("Materials").setData(materials)
-app.session.getItem("Spheres").setData(spheres)
-app.session.getItem("AABBs").setData(aabbs)
+app.session.getItem("Materials").setData(packMaterials(materials))
+app.session.getItem("Spheres").setData(new Float32Array(spheres))
+app.session.getItem("AABBs").setData(new Float32Array(aabbs))
 
 totalSamples = 0
 

@@ -6,428 +6,15 @@
 #include "editors/EditorManager.h"
 #include "editors/source/SourceEditor.h"
 #include "session/SessionModel.h"
-#include "LibraryScriptObject.h"
 #include "../IScriptRenderSession.h"
 #include "render/ProcessSource.h"
 #include <QApplication>
-#include <QFloat16>
 #include <QJSEngine>
 #include <QTextStream>
-#include <limits>
 #include <cstring>
-#include <type_traits>
 #include <utility>
 
-namespace {
-    struct Int64
-    {
-        int64_t v;
-        Int64(const QString &string) { v = string.toLongLong(); }
-    };
 
-    struct Uint64
-    {
-        uint64_t v;
-        Uint64(const QString &string) { v = string.toULongLong(); }
-    };
-
-    QByteArray toByteArray(const QJSValue &data, const Block &block)
-    {
-        auto elementTypes = std::vector<Field::DataType>();
-        auto padding = std::vector<int>();
-        for (auto item : block.items) {
-            auto column = static_cast<const Field *>(item);
-            for (auto i = 0; i < column->count; ++i) {
-                elementTypes.push_back(column->dataType);
-                padding.push_back(0);
-            }
-            if (column->padding) {
-                if (padding.empty())
-                    return { };
-                padding.back() += column->padding;
-            }
-        }
-        if (elementTypes.empty())
-            return { };
-
-        auto bytes = QByteArray();
-        if (auto array = qobject_cast<const LibraryScriptObject_Array *>(
-                data.toQObject())) {
-
-            const auto rowCount = array->length() / elementTypes.size();
-            bytes.resize(getBlockStride(block) * rowCount);
-
-            const auto writeRows = [&](const auto *values) {
-                auto pos = bytes.data();
-                const auto write = [&](auto v) {
-                    std::memcpy(pos, &v, sizeof(v));
-                    pos += sizeof(v);
-                };
-                auto index = 0u;
-                for (auto i = 0u; i < rowCount; ++i) {
-                    for (auto j = 0u; j < elementTypes.size(); ++j, ++index) {
-                        const auto value = values[index];
-                        switch (elementTypes[j]) {
-#define ADD(TYPE, T)                  \
-    case TYPE: {                      \
-        write(static_cast<T>(value)); \
-    } break;
-                            ADD(Field::DataType::Int8, int8_t)
-                            ADD(Field::DataType::Uint8, uint8_t)
-                            ADD(Field::DataType::Int16, int16_t)
-                            ADD(Field::DataType::Uint16, uint16_t)
-                            ADD(Field::DataType::Int32, int32_t)
-                            ADD(Field::DataType::Uint32, uint32_t)
-                            ADD(Field::DataType::Int64, int64_t)
-                            ADD(Field::DataType::Uint64, uint64_t)
-                            ADD(Field::DataType::Float, float)
-                            ADD(Field::DataType::Double, double)
-#undef ADD
-                        }
-                        for (auto i = 0; i < padding[j]; ++i)
-                            write(uint8_t{ 0 });
-                    }
-                }
-            };
-
-            switch (array->type()) {
-#define ADD(TYPE, T)                 \
-    case TYPE: {                     \
-        writeRows(array->data<T>()); \
-    } break;
-                ADD(dllreflect::Type::Bool, bool)
-                ADD(dllreflect::Type::Char, char)
-                ADD(dllreflect::Type::Int8, int8_t)
-                ADD(dllreflect::Type::UInt8, uint8_t)
-                ADD(dllreflect::Type::Int16, int16_t)
-                ADD(dllreflect::Type::UInt16, uint16_t)
-                ADD(dllreflect::Type::Int32, int32_t)
-                ADD(dllreflect::Type::UInt32, uint32_t)
-                ADD(dllreflect::Type::Int64, int64_t)
-                ADD(dllreflect::Type::UInt64, uint64_t)
-                ADD(dllreflect::Type::Float, float)
-                ADD(dllreflect::Type::Double, double)
-#undef ADD
-            case dllreflect::Type::Void: break;
-            }
-        } else if (data.isArray()) {
-            // there does not seems to be a way to access e.g. Float32Array directly...
-            const auto rowCount = data.property("length").toInt()
-                / elementTypes.size();
-            bytes.resize(getBlockStride(block) * rowCount);
-
-            auto pos = bytes.data();
-            const auto write = [&](auto v) {
-                std::memcpy(pos, &v, sizeof(v));
-                pos += sizeof(v);
-            };
-
-            auto index = 0u;
-            for (auto i = 0u; i < rowCount; ++i) {
-                for (auto j = 0u; j < elementTypes.size(); ++j, ++index) {
-                    const auto value = data.property(index);
-                    switch (elementTypes[j]) {
-#define ADD(TYPE, T, GET)                   \
-    case TYPE: {                            \
-        write(static_cast<T>(value.GET())); \
-    } break;
-                        ADD(Field::DataType::Int8, int8_t, toInt)
-                        ADD(Field::DataType::Uint8, uint8_t, toUInt)
-                        ADD(Field::DataType::Int16, int16_t, toInt)
-                        ADD(Field::DataType::Uint16, uint16_t, toUInt)
-                        ADD(Field::DataType::Int32, int32_t, toInt)
-                        ADD(Field::DataType::Uint32, uint32_t, toUInt)
-                        ADD(Field::DataType::Int64, Int64, toString)
-                        ADD(Field::DataType::Uint64, Uint64, toString)
-                        ADD(Field::DataType::Float, float, toNumber)
-                        ADD(Field::DataType::Double, double, toNumber)
-#undef ADD
-                    }
-                    for (auto i = 0; i < padding[j]; ++i)
-                        write(uint8_t{ 0 });
-                }
-            }
-        }
-        return bytes;
-    } // namespace
-
-    template <typename T>
-    T readValue(const char *data)
-    {
-        auto value = T{ };
-        std::memcpy(&value, data, sizeof(value));
-        return value;
-    }
-
-    QJSValue fromByteArray(
-        QJSEngine &engine, const QByteArray &bytes, const Block &block)
-    {
-        const auto stride = getBlockStride(block);
-        if (stride <= 0)
-            return QJSValue::UndefinedValue;
-
-        auto componentCount = 0;
-        for (const auto item : block.items)
-            componentCount += static_cast<const Field *>(item)->count;
-        const auto rowCount = bytes.size() / stride;
-        const auto valueCount = static_cast<quint64>(rowCount)
-            * static_cast<quint64>(componentCount);
-        if (valueCount > std::numeric_limits<quint32>::max())
-            return QJSValue::UndefinedValue;
-
-        auto result = engine.newArray(static_cast<quint32>(valueCount));
-        auto resultIndex = quint32{ };
-        for (auto row = 0; row < rowCount; ++row) {
-            const auto *pos = bytes.constData() + row * stride;
-            for (const auto item : block.items) {
-                const auto &field = *static_cast<const Field *>(item);
-                for (auto component = 0; component < field.count;
-                     ++component) {
-                    switch (field.dataType) {
-#define ADD(TYPE, T)                                                   \
-    case TYPE:                                                         \
-        result.setProperty(resultIndex++,                              \
-            static_cast<double>(readValue<T>(pos)));                   \
-        pos += sizeof(T);                                              \
-        break
-                        ADD(Field::DataType::Int8, int8_t);
-                        ADD(Field::DataType::Uint8, uint8_t);
-                        ADD(Field::DataType::Int16, int16_t);
-                        ADD(Field::DataType::Uint16, uint16_t);
-                        ADD(Field::DataType::Int32, int32_t);
-                        ADD(Field::DataType::Uint32, uint32_t);
-                        ADD(Field::DataType::Float, float);
-                        ADD(Field::DataType::Double, double);
-#undef ADD
-                    case Field::DataType::Int64:
-                        result.setProperty(resultIndex++,
-                            QString::number(readValue<int64_t>(pos)));
-                        pos += sizeof(int64_t);
-                        break;
-                    case Field::DataType::Uint64:
-                        result.setProperty(resultIndex++,
-                            QString::number(readValue<uint64_t>(pos)));
-                        pos += sizeof(uint64_t);
-                        break;
-                    }
-                }
-                pos += field.padding;
-            }
-        }
-        return result;
-    }
-
-    template <typename T>
-    double normalize(T value)
-    {
-        if constexpr (std::is_signed_v<T>) {
-            return std::max(static_cast<double>(value)
-                    / static_cast<double>(std::numeric_limits<T>::max()),
-                -1.0);
-        } else {
-            return static_cast<double>(value)
-                / static_cast<double>(std::numeric_limits<T>::max());
-        }
-    }
-
-    QJSValue fromTextureData(QJSEngine &engine, const TextureData &texture)
-    {
-        const auto dataType = getTextureDataType(texture.format());
-        if (dataType == TextureDataType::Packed
-            || dataType == TextureDataType::Compressed)
-            return QJSValue::UndefinedValue;
-
-        const auto componentCount = getTextureComponentCount(texture.format());
-        const auto valueCount = static_cast<quint64>(texture.width())
-            * static_cast<quint64>(texture.height())
-            * static_cast<quint64>(texture.depth())
-            * static_cast<quint64>(componentCount);
-        if (valueCount > std::numeric_limits<quint32>::max())
-            return QJSValue::UndefinedValue;
-
-        const auto normalized =
-            (getTextureSampleType(texture.format())
-                == TextureSampleType::Normalized
-                || getTextureSampleType(texture.format())
-                    == TextureSampleType::Normalized_sRGB);
-        const auto *base = reinterpret_cast<const char *>(
-            texture.getData(0, 0, 0));
-        if (!base)
-            return QJSValue::UndefinedValue;
-
-        auto result = engine.newArray(static_cast<quint32>(valueCount));
-        auto resultIndex = quint32{ };
-        for (auto z = 0; z < texture.depth(); ++z)
-            for (auto y = 0; y < texture.height(); ++y) {
-                auto pos = base
-                    + (z * texture.height() + y)
-                        * texture.getLevelStride(0);
-                for (auto x = 0;
-                     x < texture.width() * componentCount; ++x) {
-                    switch (dataType) {
-#define ADD(TYPE, T)                                                   \
-    case TYPE: {                                                       \
-        const auto value = readValue<T>(pos);                          \
-        result.setProperty(resultIndex++,                              \
-            normalized ? normalize(value) : static_cast<double>(value)); \
-        pos += sizeof(T);                                              \
-    } break
-                        ADD(TextureDataType::Int8, int8_t);
-                        ADD(TextureDataType::Int16, int16_t);
-                        ADD(TextureDataType::Int32, int32_t);
-                        ADD(TextureDataType::Uint8, uint8_t);
-                        ADD(TextureDataType::Uint16, uint16_t);
-                        ADD(TextureDataType::Uint32, uint32_t);
-#undef ADD
-                    case TextureDataType::Float16: {
-                        const auto value = readValue<qfloat16>(pos);
-                        result.setProperty(
-                            resultIndex++, static_cast<double>(value));
-                        pos += sizeof(qfloat16);
-                    } break;
-                    case TextureDataType::Float32: {
-                        const auto value = readValue<float>(pos);
-                        result.setProperty(
-                            resultIndex++, static_cast<double>(value));
-                        pos += sizeof(float);
-                    } break;
-                    case TextureDataType::Packed:
-                    case TextureDataType::Compressed: Q_UNREACHABLE();
-                    }
-                }
-            }
-        return result;
-    }
-
-    template <typename T>
-    T denormalize(double number)
-    {
-        if (number < 0)
-            return static_cast<T>(
-                std::min(-number, 1.0) * std::numeric_limits<T>::min());
-        return static_cast<T>(
-            std::min(number, 1.0) * std::numeric_limits<T>::max());
-    }
-
-    TextureData toTextureData(const QJSValue &data, const Texture &texture)
-    {
-        auto textureData = TextureData();
-        if (!textureData.create(texture.target, texture.format,
-                texture.width.toInt(), texture.height.toInt(),
-                texture.depth.toInt(), texture.layers.toInt()))
-            return { };
-
-        const auto components = getTextureComponentCount(texture.format);
-        auto base = textureData.getWriteonlyData(0, 0, 0);
-        if (!base)
-            return { };
-        auto dataIndex = 0;
-        for (auto z = 0; z < textureData.depth(); ++z)
-            for (auto y = 0; y < textureData.height(); ++y) {
-                auto pos = base
-                    + (z * textureData.height() + y)
-                        * textureData.getLevelStride(0);
-                const auto write = [&](auto v) {
-                    std::memcpy(pos, &v, sizeof(v));
-                    pos += sizeof(v);
-                };
-                for (auto x = 0;
-                     x < textureData.width() * components;
-                     ++x, ++dataIndex) {
-                    const auto value = data.property(dataIndex);
-                    switch (textureData.format()) {
-            case Texture::Format::R8_UNorm:
-            case Texture::Format::RG8_UNorm:
-            case Texture::Format::RGB8_UNorm:
-            case Texture::Format::RGBA8_UNorm:
-                write(denormalize<uint8_t>(value.toNumber()));
-                break;
-
-            case Texture::Format::R8U:
-            case Texture::Format::RG8U:
-            case Texture::Format::RGB8U:
-            case Texture::Format::RGBA8U:
-                write(static_cast<uint8_t>(value.toUInt()));
-                break;
-
-            case Texture::Format::R16_UNorm:
-            case Texture::Format::RG16_UNorm:
-            case Texture::Format::RGB16_UNorm:
-            case Texture::Format::RGBA16_UNorm:
-                write(denormalize<uint16_t>(value.toNumber()));
-                break;
-
-            case Texture::Format::R16U:
-            case Texture::Format::RG16U:
-            case Texture::Format::RGB16U:
-            case Texture::Format::RGBA16U:
-                write(static_cast<uint16_t>(value.toUInt()));
-                break;
-
-            case Texture::Format::R32U:
-            case Texture::Format::RG32U:
-            case Texture::Format::RGB32U:
-            case Texture::Format::RGBA32U:
-                write(static_cast<uint32_t>(value.toUInt()));
-                break;
-
-            case Texture::Format::R8_SNorm:
-            case Texture::Format::RG8_SNorm:
-            case Texture::Format::RGB8_SNorm:
-            case Texture::Format::RGBA8_SNorm:
-                write(denormalize<uint8_t>(value.toNumber()));
-                break;
-
-            case Texture::Format::R8I:
-            case Texture::Format::RG8I:
-            case Texture::Format::RGB8I:
-            case Texture::Format::RGBA8I:
-                write(static_cast<int8_t>(value.toInt()));
-                break;
-
-            case Texture::Format::R16_SNorm:
-            case Texture::Format::RG16_SNorm:
-            case Texture::Format::RGB16_SNorm:
-            case Texture::Format::RGBA16_SNorm:
-                write(denormalize<int16_t>(value.toNumber()));
-                break;
-
-            case Texture::Format::R16I:
-            case Texture::Format::RG16I:
-            case Texture::Format::RGB16I:
-            case Texture::Format::RGBA16I:
-                write(static_cast<int16_t>(value.toInt()));
-                break;
-
-            case Texture::Format::R32I:
-            case Texture::Format::RG32I:
-            case Texture::Format::RGB32I:
-            case Texture::Format::RGBA32I:
-                write(static_cast<int32_t>(value.toInt()));
-                break;
-
-            case Texture::Format::R16F:
-            case Texture::Format::RG16F:
-            case Texture::Format::RGB16F:
-            case Texture::Format::RGBA16F:
-                write(static_cast<qfloat16>(value.toNumber()));
-                break;
-
-            case Texture::Format::R32F:
-            case Texture::Format::RG32F:
-            case Texture::Format::RGB32F:
-            case Texture::Format::RGBA32F:
-                write(static_cast<float>(value.toNumber()));
-                break;
-
-                    default: return { };
-                    }
-                }
-            }
-        return textureData;
-    }
-
-} // namespace
 
 bool AppScriptObject::isSessionAvailable() const
 {
@@ -1073,22 +660,26 @@ void AppScriptObject::setBufferData(QJSValue itemIdent, QJSValue data)
     if (!buffer)
         return throwJsError("Invalid Buffer item");
 
-    if (buffer->items.empty() || buffer->items[0]->items.empty())
-        return throwJsError("Buffer structure not defined");
+    auto bufferData = QByteArray();
+    if (!getBinaryData(data, &bufferData))
+        return throwJsError("ArrayBuffer or typed array expected");
 
-    const auto block = castItem<Block>(buffer->items[0]);
-
-    const auto bufferData = toByteArray(data, *block);
-    if (bufferData.isNull())
-        return throwJsError("Invalid data");
-
-    const auto rowCount = bufferData.size() / getBlockStride(*block);
+    auto rowCount = -1;
+    if (buffer->items.size() == 1) {
+        const auto block = castItem<Block>(buffer->items[0]);
+        const auto stride = getBlockStride(*block);
+        if (stride <= 0)
+            return throwJsError("Buffer structure not defined");
+        if (bufferData.size() % stride)
+            return throwJsError("Data size is not a multiple of Buffer stride");
+        rowCount = bufferData.size() / stride;
+    }
 
     withSessionModel([bufferId = buffer->id, bufferData, rowCount,
                          fileName = QString(),
                          cacheUpdated = false](SessionModel &session) mutable {
         if (auto buffer = session.findItem<Buffer>(bufferId)) {
-            if (buffer->items.size() == 1) {
+            if (rowCount >= 0 && buffer->items.size() == 1) {
                 const auto block = castItem<Block>(buffer->items[0]);
                 session.setField(block, SessionModel::BlockRowCount, rowCount);
             }
@@ -1106,11 +697,16 @@ void AppScriptObject::setBlockData(QJSValue itemIdent, QJSValue data)
     if (!block)
         return throwJsError("Invalid Block item");
 
-    const auto bufferData = toByteArray(data, *block);
-    if (bufferData.isNull())
-        return throwJsError("Invalid data");
+    auto bufferData = QByteArray();
+    if (!getBinaryData(data, &bufferData))
+        return throwJsError("ArrayBuffer or typed array expected");
 
-    const auto rowCount = bufferData.size() / getBlockStride(*block);
+    const auto stride = getBlockStride(*block);
+    if (stride <= 0)
+        return throwJsError("Block structure not defined");
+    if (bufferData.size() % stride)
+        return throwJsError("Data size is not a multiple of Block stride");
+    const auto rowCount = bufferData.size() / stride;
 
     withSessionModel([blockId = block->id, bufferData, rowCount,
                          fileName = QString()](SessionModel &session) mutable {
@@ -1135,9 +731,25 @@ void AppScriptObject::setTextureData(QJSValue itemIdent, QJSValue data)
     if (!texture)
         return throwJsError("Invalid Texture item");
 
-    auto textureData = toTextureData(data, *texture);
-    if (textureData.isNull())
-        return throwJsError("Invalid data");
+    auto bytes = QByteArray();
+    if (!getBinaryData(data, &bytes))
+        return throwJsError("ArrayBuffer or typed array expected");
+
+    auto textureData = TextureData();
+    if (!textureData.create(texture->target, texture->format,
+            texture->width.toInt(), texture->height.toInt(),
+            texture->depth.toInt(), texture->layers.toInt()))
+        return throwJsError("Cannot create Texture data");
+
+    const auto dataSize = textureData.getLevelSize(0);
+    if (bytes.size() != dataSize)
+        return throwJsError(QString("Texture data size is %1 bytes; expected %2")
+                                .arg(bytes.size())
+                                .arg(dataSize));
+    auto destination = textureData.getWriteonlyData(0, 0, 0);
+    if (!destination)
+        return throwJsError("Cannot access Texture data");
+    std::memcpy(destination, bytes.constData(), static_cast<size_t>(dataSize));
 
     withSessionModel([textureId = texture->id, textureData,
                          fileName = QString(),
@@ -1160,21 +772,10 @@ QJSValue AppScriptObject::getItemData(QJSValue itemIdent)
     }
 
     if (const auto buffer = castItem<Buffer>(item)) {
-        if (buffer->items.empty() || buffer->items[0]->items.empty()) {
-            throwJsError("Buffer structure not defined");
-            return QJSValue::UndefinedValue;
-        }
-
         auto bytes = QByteArray{ };
         if (!Singletons::fileCache().getBinary(buffer->fileName, &bytes))
             return QJSValue::UndefinedValue;
-        auto result = fromByteArray(jsEngine(), bytes,
-            *static_cast<const Block *>(buffer->items[0]));
-        if (result.isUndefined() && !bytes.isEmpty()) {
-            throwJsError("Buffer data is too large");
-            return QJSValue::UndefinedValue;
-        }
-        return result;
+        return makeBinaryData(bytes);
     }
 
     if (const auto texture = castItem<Texture>(item)) {
@@ -1184,13 +785,12 @@ QJSValue AppScriptObject::getItemData(QJSValue itemIdent)
             QSize(texture->width.toInt(), texture->height.toInt()) };
         if (!Singletons::fileCache().getTexture(source, &data))
             return QJSValue::UndefinedValue;
-        auto result = fromTextureData(jsEngine(), data);
-        if (result.isUndefined() && !data.isNull()) {
-            throwJsError(
-                "Texture format cannot be represented as numeric data");
+        const auto dataSize = data.getLevelSize(0);
+        const auto textureBytes = data.getData(0, 0, 0);
+        if (!textureBytes || dataSize < 0)
             return QJSValue::UndefinedValue;
-        }
-        return result;
+        return makeBinaryData(QByteArray(
+            reinterpret_cast<const char *>(textureBytes), dataSize));
     }
 
     throwJsError(

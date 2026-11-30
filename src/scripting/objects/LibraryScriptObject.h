@@ -61,7 +61,7 @@ public:
         QObject *parent = nullptr);
     ~LibraryScriptObject_Callable();
 
-    Q_INVOKABLE QJSValue call(int index, QVariantList arguments);
+    Q_INVOKABLE QJSValue call(int index, QJSValue arguments);
 
 private:
     QJSEngine *mEngine{};

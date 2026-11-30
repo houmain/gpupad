@@ -80,8 +80,8 @@ public:
     Q_INVOKABLE bool makeDirectory(QString path);
     Q_INVOKABLE QJSValue writeTextFile(QString fileName, QString string);
     Q_INVOKABLE QJSValue appendTextFile(QString fileName, QString string);
-    Q_INVOKABLE QJSValue writeBinaryFile(QString fileName, QByteArray binary);
-    Q_INVOKABLE QJSValue appendBinaryFile(QString fileName, QByteArray binary);
+    Q_INVOKABLE QJSValue writeBinaryFile(QString fileName, QJSValue data);
+    Q_INVOKABLE QJSValue appendBinaryFile(QString fileName, QJSValue data);
     Q_INVOKABLE QJSValue readTextFile(QString fileName);
     Q_INVOKABLE QJSValue readBinaryFile(QString fileName);
     Q_INVOKABLE QJSValue enumerateCameras();
@@ -143,6 +143,8 @@ private:
     QJSValue showFileDialog(QString pattern, FileDialog::Options options);
     QJSValue loadJsLibrary(QString fileName, QList<QDir> libDirs);
     QJSValue loadNativeLibrary(QString fileName, QList<QDir> libDirs);
+    bool getBinaryData(const QJSValue &data, QByteArray *binary);
+    QJSValue makeBinaryData(const QByteArray &binary);
 
     // session
     bool isSessionAvailable() const;

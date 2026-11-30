@@ -6,6 +6,8 @@ Top-level `var`, `let`, `const`, and function declarations in Session Scripts re
 
 File paths returned by GPUpad are absolute native paths. Relative paths used by `openEditor`, file enumeration, and `loadLibrary` are resolved against the script engine's base directory; for a session Script this is normally the session directory.
 
+GPUpad provides `Int64` and `Uint64` scalar values since ECMAScript `BigInt` types are not available. Construct one from two unsigned 32-bit words `(low, high)`; omitted words default to zero. The read-only `low` and `high` properties expose those words. `Int64Array` and `Uint64Array` are array views for those values. Construct one from an element count, an `ArrayBuffer` with optional `byteOffset` and `length`, or an array-like collection of matching scalar values. Each element occupies eight bytes in native byte order. The views expose their `ArrayBuffer` as `buffer`, along with `byteOffset`, `byteLength`, `length`, and `BYTES_PER_ELEMENT`, and provide `get(index)`, `set(index, value)`, `subarray(begin, end)`, and `toArray()`. They are not native ECMAScript typed arrays, so elements are accessed with `get` and `set`, not bracket indexing.
+
 `console.log`, `console.warn`, and `console.error` join their arguments with spaces and create GPUpad info, warning, and error messages. Plain JavaScript objects are formatted as JSON.
 
 ## App
@@ -54,12 +56,12 @@ File paths returned by GPUpad are absolute native paths. Relative paths used by 
 - `openFileDialog(pattern: String = ""): String?` - Opens a file picker and returns the selected absolute filename or `undefined` when canceled.
 - `saveFileDialog(pattern: String = ""): String?` - Opens a save picker and returns the selected absolute filename or `undefined` when canceled.
 - `readTextFile(fileName: String): String?` - UTF-8 text, or `undefined` when the file cannot be read.
-- `readBinaryFile(fileName: String): BinaryData?` - Cached binary contents, including unsaved editor or scripted changes, or `undefined` when the file cannot be read.
+- `readBinaryFile(fileName: String): ArrayBuffer?` - Cached binary contents, including unsaved editor or scripted changes, or `undefined` when the file cannot be read.
 - `writeTextFile(fileName: String, text: String): Boolean` - Atomically writes UTF-8 text.
 - `appendTextFile(fileName: String, text: String): Boolean` - Appends UTF-8 text.
-- `writeBinaryFile(fileName: String, data: BinaryData): Boolean` - Atomically writes bytes such as the result of `processShader(..., "spirvBinary")`.
-- `appendBinaryFile(fileName: String, data: BinaryData): Boolean` - Appends bytes.
-- `processShader(fileName: String, processType: ShaderProcessType): String | BinaryData | undefined` - Processes the source type associated with an open source editor. An unavailable operation or empty output returns `undefined`. A Shader Item also provides `shader.processShader(processType)` without requiring an open editor.
+- `writeBinaryFile(fileName: String, data: ArrayBuffer): Boolean` - Atomically writes bytes such as the result of `processShader(..., "spirvBinary")`. An ArrayBuffer view uses its `byteOffset` and `byteLength`.
+- `appendBinaryFile(fileName: String, data: ArrayBuffer): Boolean` - Appends bytes. An ArrayBuffer view uses its `byteOffset` and `byteLength`.
+- `processShader(fileName: String, processType: ShaderProcessType): String | ArrayBuffer | undefined` - Processes the source type associated with an open source editor. An unavailable operation or empty output returns `undefined`. A Shader Item also provides `shader.processShader(processType)` without requiring an open editor.
 
 **ShaderProcessType:**
 
@@ -67,7 +69,7 @@ File paths returned by GPUpad are absolute native paths. Relative paths used by 
 - `"glsl"` - Generated GLSL source.
 - `"hlsl"` - Generated HLSL source.
 - `"spirv"` - SPIR-V disassembly.
-- `"spirvBinary"` - SPIR-V bytes as `BinaryData`.
+- `"spirvBinary"` - SPIR-V bytes as an `ArrayBuffer`.
 - `"ast"` - glslang abstract syntax tree text.
 - `"json"` - Reflection data as a JSON string.
 - `"programBinary"` - OpenGL program binary representation; available only where an OpenGL program can be linked.
@@ -82,7 +84,7 @@ For example, consume the bundled gl-matrix exports explicitly:
 const { mat4, vec3 } = app.loadLibrary("gl-matrix.js")
 ```
 
-A reflected native Library exposes each exported function as a JavaScript function. Primitive values convert to Boolean or Number, character arrays convert to String, and numeric arrays accept JavaScript arrays and return a `LibraryArray` with `length` and `toArray()`. A `LibraryArray` can be passed directly to `Item.setData`. Opaque results can only be passed to parameters of the matching native type.
+A reflected native Library exposes each exported function as a JavaScript function. Primitive values convert to Boolean or Number except that 64-bit integers use `Int64` or `Uint64`. Character arrays convert to String. Other numeric arrays accept JavaScript arrays and return a `LibraryArray` with `length` and `toArray()`; convert one to the matching typed array before passing it to `Item.setData`, for example `new Float32Array(values.toArray())`. Native 64-bit integer arrays instead accept and return `Int64Array` or `Uint64Array`; ordinary JavaScript input arrays of matching scalar values are also accepted. Opaque results can only be passed to parameters of the matching native type.
 
 <details>
 <summary>Support functionality for advanced actions</summary>
@@ -150,7 +152,7 @@ At least one of video or audio must be enabled. `textureId` must identify an exi
 **MediaFrame:**
 
 - `image: Image` - Captured video image, or a null image for audio-only output.
-- `audioSamples: BinaryData` - Interleaved stereo `Float32` samples.
+- `audioSamples: ArrayBuffer` - Interleaved stereo `Float32` samples.
 - `videoStartTime: Number`
 - `videoEndTime: Number`
 - `audioStartTime: Number`
@@ -211,17 +213,28 @@ An Item is a mutable live view of one session item. Its data properties match [s
 - `openEditor(): Editor?` - Opens the backing file of a Buffer, Texture, Shader, or Script. An untitled backing file is created when needed.
 - `getSource(): String?` - Cached source of a Shader or Script, including unsaved editor or scripted changes, or `undefined` when it cannot be read.
 - `setSource(source: String): void` - Replaces the cached source of a Shader or Script and creates an untitled backing file when needed.
-- `processShader(processType: ShaderProcessType): String | BinaryData | undefined` - Processes a Shader using its Session language, stage, compiler, and Program context.
-- `getDeviceHandle(): Number` - Raw backend handle for a Buffer or Texture during rendered session evaluation, or `0` when unavailable.
+- `processShader(processType: ShaderProcessType): String | ArrayBuffer | undefined` - Processes a Shader using its Session language, stage, compiler, and Program context.
+- `getDeviceHandle(): Uint64` - Raw backend handle for a Buffer or Texture during rendered session evaluation, or `new Uint64(0, 0)` when unavailable.
 
 ### Data access and upload
 
-- `getData(): [Number | String]?` - Reads the cached backing data of a Buffer or Texture as a flat component array, including unsaved editor or scripted changes. It does not initiate GPU readback. Returns `undefined` when no backing data is available. Packed and compressed Texture formats cannot be returned this way; use `app.readBinaryFile(texture.fileName)` for their encoded backing files.
-- `setData(data: [Number] | LibraryArray): void` - Uploads data to a Buffer, Block, or Texture according to its declared layout.
+- `getData(): ArrayBuffer?` - Reads the cached backing bytes of a Buffer or the base mip level of a Texture, including unsaved editor or scripted changes. It does not initiate GPU readback. Returns `undefined` when no backing data is available.
+- `setData(data: ArrayBuffer): void` - Copies the supplied bytes into a Buffer, Block, or Texture. Typed-array and `DataView` inputs use the view's byte range.
 
-For a Buffer, `getData` and `setData` use the first Block's Fields for conversion and row layout. `getData` ignores an incomplete final row. `setData` replaces the entire backing file; `rowCount` is updated when the Buffer has exactly one Block. For a Block, `setData` uses its own Fields, updates its `rowCount`, and replaces the range beginning at its evaluated `offset`. Field padding is omitted when reading and written as zero. Values are flat component arrays. JavaScript values for `Int64` and `Uint64` Fields are decimal strings to avoid Number precision loss.
+For a Buffer, `getData` returns the complete backing file without converting Field values or removing padding. `setData` replaces the complete backing file. When the Buffer has exactly one Block, its byte length must be a multiple of that Block's stride and its `rowCount` is updated. For a Block, the byte length must be a multiple of its stride; `setData` updates `rowCount` and replaces the byte range beginning at the Block's evaluated `offset`.
 
-For a Texture, data is a flat, interleaved component array in format order (`R`, `RG`, `RGB`, or `RGBA`) for the base mip level, layer 0, and cube face 0. Supported formats are 8- and 16-bit UNorm/SNorm, 8-/16-/32-bit integer, and 16-/32-bit floating-point R/RG/RGB/RGBA formats. UNorm values use `[0, 1]`, SNorm values use `[-1, 1]`, and integer/float formats use their direct numeric values.
+For a Texture, the bytes are the complete base mip level in its native Texture format and storage layout, including row padding, array layers, cube faces, and depth slices. `setData` requires exactly that byte count. Values are not normalized or converted: for example, an `RGBA8_UNorm` Texture uses four raw bytes per texel, while an `RGBA32F` Texture uses a `Float32Array` view. Encoded source-file bytes such as PNG or DDS headers are not included; use `app.readBinaryFile(texture.fileName)` to read the encoded backing file.
+
+Use typed views and Field offsets to access Buffer values. Mixed layouts can use several views over the same data or a `DataView`:
+
+```js
+const data = buffer.getData()
+const position = new Float32Array(data, 0, 3)
+const flags = new Uint32Array(data, 12, 1)
+position[0] = 1.0
+flags[0] = 2
+buffer.setData(data)
+```
 
 ## Editor
 
@@ -265,5 +278,3 @@ Reading keyboard state marks the Script as dependent on keyboard changes.
 - A path string passed to `Item.trackItems` finds the initial Item but is not matched correctly on later changes; numeric IDs, Item objects, and predicates continue to track correctly.
 - `Texture.setData` converts `width`, `height`, `depth`, and `layers` as literal integers rather than evaluating their Expressions. It writes only layer 0 / cube face 0, leaving other array layers or faces unpopulated.
 - `Texture.setData` converts all 8-bit SNorm formats through an unsigned 8-bit path, so negative normalized values are incorrect.
-- `Item.getDeviceHandle()` exposes a 64-bit handle as a JavaScript Number, which can lose integer precision above `2^53 - 1`.
-- Native LibraryArray conversion narrows 64-bit integer elements to 32 bits, and scalar 64-bit results outside the 32-bit range fail conversion.
