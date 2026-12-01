@@ -21,7 +21,7 @@ Configure the MCP client to launch GPUpad with `--mcp` as its first argument:
 }
 ```
 
-The MCP process is a broker. It discovers running GPUpad instances, can launch new ones, and routes evaluations to the selected instance. The broker remains running, even with no GPUpad instances, until the MCP client disconnects. Disconnect the MCP client before rebuilding the GPUpad binary, because a running broker may keep the executable locked.
+The MCP process is a broker. It discovers running GPUpad instances, can launch new ones, and routes evaluations to the selected instance. The broker remains running, even with no GPUpad instances, until the MCP client disconnects or calls `shutdown`. Clients should call `shutdown` when they finish GPUpad work and before rebuilding the GPUpad binary, because a running broker may keep the executable locked.
 
 ## Tools
 
@@ -33,6 +33,7 @@ The bridge exposes these tools:
 - `launch({arguments?: String[]})` - Launches an instance with the arguments and automatically selects the new instance.
 - `close({instanceId?: String})` - Closes an instance, or the selected instance when omitted. Closing a windowed instance uses the normal unsaved-changes prompt; canceling that prompt leaves the instance running and selected.
 - `eval({code: String})` - Evaluates JavaScript in the selected instance's persistent scripting state on the main thread.
+- `shutdown({})` - Returns a successful response and then exits the MCP broker. It does not close running GPUpad instances.
 
 When no instance has been selected, `eval` and `status` automatically select the only running instance. They return an ambiguity error when multiple instances are available.
 
@@ -155,7 +156,7 @@ Only one JSON value can be returned by an evaluation, but it can contain nested 
 
 ## Manual check
 
-An MCP client's tool inspector should show all five tools and all four resources. The protocol can also be checked directly by sending one JSON-RPC request to the MCP process. For example, PowerShell can list the tools with:
+An MCP client's tool inspector should show all six tools and all four resources. The protocol can also be checked directly by sending one JSON-RPC request to the MCP process. For example, PowerShell can list the tools with:
 
 ```powershell
 '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' | & 'C:\path\to\gpupad.exe' --mcp

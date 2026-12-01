@@ -371,6 +371,7 @@ namespace {
         QLocalSocket socket;
         QString socketInstanceId;
         QString selectedInstanceId;
+        bool shutdownRequested{};
     };
 
     QJsonObject instanceStatus(const QString &instanceId,
@@ -478,7 +479,8 @@ namespace {
                         "Read gpupad://mcp for bridge behavior, "
                         "gpupad://scripting-reference and "
                         "gpupad://session-reference for the API, and "
-                        "gpupad://headless for session validation." },
+                        "gpupad://headless for session validation. "
+                        "Call shutdown when finished with GPUpad." },
                 });
         }
 
@@ -662,6 +664,14 @@ namespace {
                                         { "additionalProperties", false },
                                     } },
                             },
+                            QJsonObject{
+                                { "name", "shutdown" },
+                                { "description",
+                                    "Shut down this MCP broker after returning "
+                                    "the response. Running GPUpad instances are "
+                                    "not closed." },
+                                { "inputSchema", emptySchema },
+                            },
                         } },
                 });
         }
@@ -669,6 +679,11 @@ namespace {
         if (method == "tools/call") {
             const auto name = params.value("name").toString();
             const auto arguments = params.value("arguments").toObject();
+
+            if (name == "shutdown") {
+                state.shutdownRequested = true;
+                return toolResult(id, "GPUpad MCP broker is shutting down");
+            }
 
             if (name == "list")
                 return toolResult(id,
@@ -1050,6 +1065,8 @@ int runMcp(int argc, char *argv[])
         if (!request.contains("id"))
             continue;
         writeStdout(handleMcpRequest(request, state));
+        if (state.shutdownRequested)
+            break;
     }
     return 0;
 }
