@@ -180,6 +180,31 @@ A Field describes one typed element within every row of a Block. Field order def
 
 **DataType:** `"Int8|Int16|Int32|Int64|Uint8|Uint16|Uint32|Uint64|Float|Double"` - Byte sizes are 1 for `Int8`/`Uint8`, 2 for `Int16`/`Uint16`, 4 for `Int32`/`Uint32`/`Float`, and 8 for `Int64`/`Uint64`/`Double`.
 
+For example, this GLSL `std430` record contains an array and has 12 bytes of tail padding because its alignment is 16 bytes:
+
+```glsl
+struct Particle {
+  vec4 position;
+  vec2 texCoords[2];
+  uint kind;
+};
+```
+
+The corresponding GPUpad Block has a 48-byte stride. A Field may represent either a vector or the consecutive scalar components of an array; GPUpad records only the byte layout.
+
+```json
+{
+  "type": "Block",
+  "name": "Particles",
+  "rowCount": "1000",
+  "items": [
+    { "type": "Field", "name": "position", "dataType": "Float", "count": 4 },
+    { "type": "Field", "name": "texCoords", "dataType": "Float", "count": 4 },
+    { "type": "Field", "name": "kind", "dataType": "Uint32", "padding": 12 }
+  ]
+}
+```
+
 ### Texture
 
 A Texture is an image resource used as sampled data, storage, a render attachment, or a copy/clear destination. It can be loaded, streamed from media, filled by a Script, or produced by GPU Calls.
@@ -458,7 +483,7 @@ Indirect command data must be produced before the Call. Its Block offset must sa
 
 ### Script
 
-A Script executes a JavaScript file in the persistent session state. Scripts run in tree order before GPU Calls and can define globals for later Scripts and Expressions, populate dynamic Groups, and upload Buffer or Texture data. Binding/resource scopes do not create JavaScript scopes.
+A Script executes a JavaScript file in its own scope within the persistent session state. Scripts run in tree order before GPU Calls and can define globals for later Scripts and Expressions, populate dynamic Groups, and upload Buffer or Texture data. Binding/resource scopes do not create JavaScript scopes. For details see [scripting-reference.md](scripting-reference.md).
 
 - `fileName: String` - JavaScript source file.
 - `executeOn: ExecuteOn = ManualEvaluation` - Evaluation classes in which the Script runs.

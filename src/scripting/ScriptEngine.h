@@ -36,6 +36,8 @@ public:
     void validateScript(const QString &script, const QString &fileName);
     QJSValue evaluateScript(const QString &script, const QString &fileName,
         ItemId itemId = {}, bool reportError = true);
+    QJSValue evaluateSessionScript(const QString &script,
+        const QString &fileName, ItemId itemId = {}, bool reportError = true);
     ScriptValueList evaluateValues(const QString &valueExpression,
         ItemId itemId);
     ScriptValueList evaluateValues(const QStringList &valueExpressions,

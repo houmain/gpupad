@@ -125,3 +125,8 @@ function invert(matrix) {
   mat4.invert(out, matrix)
   return out;
 }
+
+this.updateOrbitCamera = updateOrbitCamera
+this.perspective = perspective
+this.multiply = multiply
+this.invert = invert

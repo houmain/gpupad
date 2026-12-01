@@ -109,3 +109,6 @@ function updateOrbitCamera() {
 function perspective(fovy, aspect, near, far) {
   return mat4.perspective(mat4.create(), fovy, aspect, near, far)
 }
+
+this.updateOrbitCamera = updateOrbitCamera
+this.perspective = perspective

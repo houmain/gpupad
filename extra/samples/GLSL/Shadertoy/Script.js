@@ -1,2 +1,2 @@
 
-target = app.session.getItem("TargetTexture").openEditor()
+this.target = app.session.getItem("TargetTexture").openEditor()

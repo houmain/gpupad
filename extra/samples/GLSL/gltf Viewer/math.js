@@ -19,3 +19,7 @@ function viewProjectionMatrix(time) {
   mat4.translate(m, m, vec3.fromValues(0, 0, -3.5))
   return m
 }
+
+this.modelMatrix = modelMatrix
+this.normalMatrix = normalMatrix
+this.viewProjectionMatrix = viewProjectionMatrix

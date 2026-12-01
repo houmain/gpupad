@@ -1,153 +1,44 @@
-
-function rotateX(t) {
-  var s = Math.sin(t);
-  var c = Math.cos(t);
-  return [
-    1, 0, 0, 0,
-    0, c,-s, 0,
-    0, s, c, 0,
-    0, 0, 0, 1
-  ];
-}
-
-function rotateY(t) {
-  var s = Math.sin(t);
-  var c = Math.cos(t);
-  return [
-    c, 0,-s, 0,
-    0, 1, 0, 0,
-    s, 0, c, 0,
-    0, 0, 0, 1
-  ];
-}
-
-function rotateZ(t) {
-  var s = Math.sin(t);
-  var c = Math.cos(t);
-  return [
-    c,-s, 0, 0,
-    s, c, 0, 0,
-    0, 0, 1, 0,
-    0, 0, 0, 1
-  ];
-}
+const { mat4 } = app.loadLibrary("gl-matrix.js")
 
 function translation(x, y, z) {
-  return [
-    1, 0, 0, 0,
-    0, 1, 0, 0,
-    0, 0, 1, 0,
-    x, y, z, 1
-  ];
-}
-
-function scale(x, y, z) {
-  y = y || x;
-  z = z || x;
-  return [
-    x, 0, 0, 0,
-    0, y, 0, 0,
-    0, 0, z, 0,
-    0, 0, 0, 1
-  ];
+  return mat4.fromTranslation(mat4.create(), [x, y, z])
 }
 
 function perspective(fovy, aspect, near, far) {
-  var y = 1 / Math.tan(fovy / 2 * Math.PI / 180);
-  var x = y / aspect;
-  var c = far / (near - far);
-  var d = near * far / (near - far);
-  return [
-    x, 0, 0, 0,
-    0, y, 0, 0,
-    0, 0, c,-1,
-    0, 0, d, 0
-  ];
+  return mat4.perspectiveZO(
+    mat4.create(), fovy * Math.PI / 180, aspect, near, far)
 }
 
 function ortho(left, right, bottom, top, near, far) {
-  var x = 2 / (right - left);
-	var y = 2 / (top - bottom);
-	var c = 1 / (near - far);
-	var d = -(right + left) / (right - left);
-	var e = -(top + bottom) / (top - bottom);
-	var f = near / (near - far);
-  return [
-    x, 0, 0, 0,
-    0, y, 0, 0,
-    0, 0, c, 0,
-    d, e, f, 1
-  ];
-}
-
-function dot(a, b) {
-  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-}
-
-function cross(a, b) {
-  return [
-    a[1] * b[2] - b[1] * a[2],
-  	a[2] * b[0] - b[2] * a[0],
-  	a[0] * b[1] - b[0] * a[1]
-  ];
-}
-
-function sub(a, b) {
-  return [
-    a[0] - b[0],
-    a[1] - b[1],
-    a[2] - b[2]
-  ];
-}
-
-function normalize(v) {
-  var d = 1.0 / Math.sqrt(dot(v, v));
-  return [
-    v[0] * d,
-    v[1] * d,
-    v[2] * d
-  ];
-}
-
-function transpose(a) {
-  var b = [];
-  for (var i = 0; i < 4; i++)
-    for (var j = 0; j < 4; j++)
-      b[i * 4 + j] = a[j * 4 + i];
-  return b;
+  return mat4.orthoZO(
+    mat4.create(), left, right, bottom, top, near, far)
 }
 
 function lookat(eye, center, up) {
-  var f = normalize(sub(center, eye));
-  var s = normalize(cross(f, up));
-  var u = cross(s, f);
-  return [
-    s[0], u[0], -f[0], 0,
-    s[1], u[1], -f[1], 0,
-    s[2], u[2], -f[2], 0,
-    -dot(s, eye), -dot(u, eye), dot(f, eye), 1,
-  ];
+  return mat4.lookAt(mat4.create(), eye, center, up)
 }
 
-function multiply(a, b) {
-  var c = [];
-  for (var i = 0; i < 4; i++)
-    for (var j = 0; j < 4; j++) {
-      var t = 0;
-      for (var k = 0; k < 4; k++)
-        t += a[i * 4 + k] * b[k * 4 + j];
-      c[i * 4 + j] = t;
-    }
-  return c;
+function multiply(...matrices) {
+  let result = matrices[0]
+  for (let i = 1; i < matrices.length; ++i)
+    result = mat4.multiply(mat4.create(), matrices[i], result)
+  return result
 }
-
 
 function modelMatrix(time) {
-  return multiply(
-    rotateX(-3.141516 / 2),
-    rotateY(time));
+  const rotationX = mat4.fromXRotation(mat4.create(), -Math.PI / 2)
+  const rotationY = mat4.fromYRotation(mat4.create(), time)
+  return multiply(rotationX, rotationY)
 }
 
 function normalMatrix(time) {
   return modelMatrix(time)
 }
+
+this.translation = translation
+this.perspective = perspective
+this.ortho = ortho
+this.lookat = lookat
+this.multiply = multiply
+this.modelMatrix = modelMatrix
+this.normalMatrix = normalMatrix

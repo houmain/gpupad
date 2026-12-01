@@ -13,15 +13,23 @@ eye[0] = Math.cos(angle) * -radius
 eye[2] = Math.sin(angle) * radius
 center[1] = app.mouse.coord[1] * -2
 
-view = mat4.lookAt(mat4.create(), eye, center, up)
-projection = mat4.perspective(mat4.create(), fovy, aspect, 0.1, 10000.0)
+const view = mat4.lookAt(mat4.create(), eye, center, up)
+const projection = mat4.perspective(mat4.create(), fovy, aspect, 0.1, 10000.0)
 
-viewInverse = mat4.invert(mat4.create(), view)
-projectionInverse = mat4.invert(mat4.create(), projection)
+const viewInverse = mat4.invert(mat4.create(), view)
+const projectionInverse = mat4.invert(mat4.create(), projection)
 
 // reset sample count when camera moved
+let totalSamples = this.totalSamples || 0
 if (app.mouse.delta[0] != 0 || app.mouse.delta[1] != 0)
   totalSamples = 0
 
-samples = 8
+const samples = 8
 totalSamples += samples
+
+this.view = view
+this.projection = projection
+this.viewInverse = viewInverse
+this.projectionInverse = projectionInverse
+this.samples = samples
+this.totalSamples = totalSamples

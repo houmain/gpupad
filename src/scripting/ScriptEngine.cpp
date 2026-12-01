@@ -96,6 +96,7 @@ void ScriptEngine::initialize(const ScriptEnginePtr &self, const QDir &basePath)
 
     mJsEngine->installExtensions(QJSEngine::ConsoleExtension);
     setGlobal("console", mConsoleScriptObject);
+    setGlobal("globalThis", mJsEngine->globalObject());
 
     auto file = QFile(":/scripting/ScriptEngine.js");
     [[maybe_unused]] const auto result =
@@ -204,6 +205,17 @@ QJSValue ScriptEngine::evaluateScript(const QString &script,
     if (reportError)
         outputError(result, itemId);
     return result;
+}
+
+QJSValue ScriptEngine::evaluateSessionScript(const QString &script,
+    const QString &fileName, ItemId itemId, bool reportError)
+{
+    // Keep the source's line numbers unchanged by placing the wrapper prefix
+    // on the first source line. Calling with globalThis preserves the useful
+    // explicit `this.name = value` form despite the strict function body.
+    const auto scopedScript = QStringLiteral("(function () {\"use strict\";")
+        + script + QStringLiteral("\n}).call(globalThis)");
+    return evaluateScript(scopedScript, fileName, itemId, reportError);
 }
 
 ScriptValueList ScriptEngine::evaluateValues(const QString &valueExpression,

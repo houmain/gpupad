@@ -1,5 +1,5 @@
 
-random = Math.random
+const random = Math.random
 
 function length(v) {
 	return Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
@@ -89,7 +89,7 @@ for (let i = -11; i < 11; ++i) {
 	}
 }
 
-aabbs = []
+let aabbs = []
 for (let s of spheres) {
 	const x = s[0]
 	const y = s[1]
@@ -106,5 +106,5 @@ app.session.getItem("Materials").setData(packMaterials(materials))
 app.session.getItem("Spheres").setData(new Float32Array(spheres))
 app.session.getItem("AABBs").setData(new Float32Array(aabbs))
 
-totalSamples = 0
+this.totalSamples = 0
 

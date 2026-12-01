@@ -396,7 +396,7 @@ void RenderSessionBase::configure()
         if (auto script = castItem<Script>(item)) {
             auto source = QString();
             if (Singletons::fileCache().getSource(script->fileName, &source))
-                scriptEngine.evaluateScript(
+                scriptEngine.evaluateSessionScript(
                     source, script->fileName, script->id);
         } else if (auto binding = castItem<Binding>(item)) {
             // evaluate bindings with script objects, since they are setting globals

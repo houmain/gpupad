@@ -52,11 +52,12 @@ function Dispatch(program, workGroupsX, workGroupsY, workGroupsZ) {
 // The number of elements to sort is limited to an even power of 2
 // At minimum 8,192 elements - BITONIC_BLOCK_SIZE * TRANSPOSE_BLOCK_SIZE
 // At maximum 262,144 elements - BITONIC_BLOCK_SIZE * BITONIC_BLOCK_SIZE
-NUM_ELEMENTS = 512 * 512;
-BITONIC_BLOCK_SIZE = 512;
-TRANSPOSE_BLOCK_SIZE = 16;
-MATRIX_WIDTH = BITONIC_BLOCK_SIZE;
-MATRIX_HEIGHT = NUM_ELEMENTS / BITONIC_BLOCK_SIZE;
+const NUM_ELEMENTS = 512 * 512;
+const BITONIC_BLOCK_SIZE = 512;
+const TRANSPOSE_BLOCK_SIZE = 16;
+const MATRIX_WIDTH = BITONIC_BLOCK_SIZE;
+const MATRIX_HEIGHT = NUM_ELEMENTS / BITONIC_BLOCK_SIZE;
+this.NUM_ELEMENTS = NUM_ELEMENTS;
 
 BindBuffer('bData', Buffer1);
 

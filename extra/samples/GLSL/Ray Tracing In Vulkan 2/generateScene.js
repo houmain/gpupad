@@ -86,7 +86,7 @@ let materials = [
   Metallic([0.7, 0.6, 0.5], 0.0),
 ];
 
-Materials = session.getItem("Materials/Material")
+const Materials = session.getItem("Materials/Material")
 
 session.getItem("Materials").setData(packMaterials(materials))
 

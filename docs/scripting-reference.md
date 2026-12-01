@@ -1,8 +1,17 @@
 # Scripting reference
 
-Session Scripts and Binding Expressions share one JavaScript state. A reset evaluation creates a fresh state; later non-reset evaluations reuse it. Ordinary Scripts and Uniform Binding Expressions run in session-tree order before the GPU Call sequence, so an expression may only use globals created by ordinary tree items that precede it. Uniform Bindings inside active ShaderTable Records are evaluated afterward: they may use globals established by ordinary items but do not create or replace globals themselves. The global objects are `app` and `console`.
+Session Scripts and Binding Expressions share one JavaScript state. A reset evaluation creates a fresh state; later non-reset evaluations reuse it. Ordinary Scripts and Uniform Binding Expressions run in session-tree order before the GPU Call sequence, so an expression may only use globals created by ordinary tree items that precede it. Uniform Bindings inside active ShaderTable Records are evaluated afterward: they may use globals established by ordinary items but do not create or replace globals themselves. The predefined globals include `app`, `console`, and the standard global-object alias `globalThis`.
 
-Top-level `var`, `let`, `const`, and function declarations in Session Scripts remain available to later code evaluated in the same state according to normal JavaScript rules. Redeclaring a top-level `let` or `const` before the next reset is an error. Function scopes are useful for Scripts intended to run repeatedly without retaining or redeclaring their local names. JavaScript libraries loaded through `loadLibrary` use the isolated CommonJS scope described below instead.
+Each Session Script runs in its own scope. Top-level `var`, `let`, `const`, and function declarations are local to that Script invocation, so separate Scripts can reuse names and a Script can run repeatedly without declaration conflicts. Assign shared state explicitly through `this.name` or `globalThis.name`. Strict mode is enabled implicitly, so assigning an undeclared name is an error. For example:
+
+```js
+const scratch = [] // local to this Script invocation
+this.makeViewMatrix = function(time) {
+  // available to later Scripts and Binding Expressions
+}
+```
+
+Binding Expressions still evaluate directly in the shared state and publish their named values there.
 
 File paths returned by GPUpad are absolute native paths. Relative paths used by `openEditor`, file enumeration, and `loadLibrary` are resolved against the script engine's base directory; for a session Script this is normally the session directory.
 

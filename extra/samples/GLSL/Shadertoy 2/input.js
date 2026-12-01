@@ -1,5 +1,5 @@
 
-mouseState = this.mouseState || {
+const mouseState = this.mouseState || {
   position: [0, 0],
   clickPosition: [0, 0]
 }
@@ -16,7 +16,7 @@ if (button > 0) {
 
 const clickX = mouseState.clickPosition[0]
 const clickY = mouseState.clickPosition[1]
-shadertoyMouse = [
+const shadertoyMouse = [
   mouseState.position[0],
   mouseState.position[1],
   button > 0 ? clickX : -clickX,
@@ -24,8 +24,9 @@ shadertoyMouse = [
 ]
 
 this.mouseState = mouseState
+this.shadertoyMouse = shadertoyMouse
 
-toggled = this.toggled || new Array(256).fill(0)
+const toggled = this.toggled || new Array(256).fill(0)
 
 const keys = app.keyboard.keysByKeyCode
 const data = new Uint8Array(256 * 3)
@@ -39,3 +40,4 @@ for (let i = 0; i < 256; ++i) {
   data[512 + i] = toggled[i] * 255
 }
 app.session.getItem("Textures/Keyboard").setData(data)
+this.toggled = toggled

@@ -1,94 +1,33 @@
-
-function rotateX(t) {
-  var s = Math.sin(t);
-  var c = Math.cos(t);
-  return [
-    1, 0, 0, 0,
-    0, c,-s, 0,
-    0, s, c, 0,
-    0, 0, 0, 1
-  ];
-}
-
-function rotateY(t) {
-  var s = Math.sin(t);
-  var c = Math.cos(t);
-  return [
-    c, 0,-s, 0,
-    0, 1, 0, 0,
-    s, 0, c, 0,
-    0, 0, 0, 1
-  ];
-}
-
-function rotateZ(t) {
-  var s = Math.sin(t);
-  var c = Math.cos(t);
-  return [
-    c,-s, 0, 0,
-    s, c, 0, 0,
-    0, 0, 1, 0,
-    0, 0, 0, 1
-  ];
-}
+const { mat3, mat4 } = app.loadLibrary("gl-matrix.js")
 
 function translation(x, y, z) {
-  return [
-    1, 0, 0, 0,
-    0, 1, 0, 0,
-    0, 0, 1, 0,
-    x, y, z, 1
-  ]; 
-}
-
-function scale(x, y, z) {
-  y = y || x;
-  z = z || x;
-  return [
-    x, 0, 0, 0,
-    0, y, 0, 0,
-    0, 0, z, 0,
-    0, 0, 0, 1
-  ]; 
+  return mat4.fromTranslation(mat4.create(), [x, y, z])
 }
 
 function perspective(fovy, aspect, near, far) {
-  var y = 1 / Math.tan(fovy / 2 * Math.PI / 180);
-  var x = y / aspect;
-  var c = (near + far) / (near - far);
-  var d = (near * far) / (near - far) * 2;
-  return [
-    x, 0, 0, 0,
-    0, y, 0, 0,
-    0, 0, c,-1,
-    0, 0, d, 0
-  ];
+  return mat4.perspective(
+    mat4.create(), fovy * Math.PI / 180, aspect, near, far)
 }
 
-function multiply(a, b) {
-  var c = [];
-  for (var i = 0; i < 4; i++)
-    for (var j = 0; j < 4; j++) {
-      var t = 0;
-      for (var k = 0; k < 4; k++)
-        t += a[i * 4 + k] * b[k * 4 + j];
-      c[i * 4 + j] = t;
-    }
-  return c;  
+function multiply(...matrices) {
+  let result = matrices[0]
+  for (let i = 1; i < matrices.length; ++i)
+    result = mat4.multiply(mat4.create(), matrices[i], result)
+  return result
 }
-
 
 function modelMatrix(time) {
-  return multiply(      
-    rotateX(0.5),
-    rotateY(time));
+  const rotationX = mat4.fromXRotation(mat4.create(), 0.5)
+  const rotationY = mat4.fromYRotation(mat4.create(), time)
+  return multiply(rotationX, rotationY)
 }
 
 function normalMatrix(time) {
-  let m = modelMatrix(time);
-  return [
-    m[0], m[1], m[2],
-    m[4], m[5], m[6],
-    m[8], m[9], m[10]
-  ]
+  return mat3.normalFromMat4(mat3.create(), modelMatrix(time))
 }
+
+this.translation = translation
+this.perspective = perspective
+this.multiply = multiply
+this.modelMatrix = modelMatrix
+this.normalMatrix = normalMatrix
