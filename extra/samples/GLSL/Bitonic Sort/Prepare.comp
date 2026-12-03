@@ -1,0 +1,39 @@
+#version 450
+
+struct SortKey {
+  uint index;
+  float value;
+};
+
+layout(local_size_x = 32) in;
+layout(binding = 0, std430) readonly buffer bIndices {
+  uint indices[];
+};
+layout(binding = 1, std430) readonly buffer bPositions {
+  vec4 positions[];
+};
+layout(binding = 2, std430) writeonly buffer bData {
+  SortKey data[];
+};
+
+uniform mat4 uViewMatrix;
+
+void main() {
+  uint index = gl_GlobalInvocationID.x;
+  if (index >= data.length())
+    return;
+
+  uint triangleCount = indices.length() / 3u;
+  if (index < triangleCount) {
+    uint base = index * 3u;
+    vec3 center = (
+      positions[indices[base]].xyz +
+      positions[indices[base + 1u]].xyz +
+      positions[indices[base + 2u]].xyz) / 3.0;
+    data[index].index = index;
+    data[index].value = (uViewMatrix * vec4(center, 0.0)).z;
+  } else {
+    data[index].index = ~0u;
+    data[index].value = 3.402823466e+38;
+  }
+}

@@ -1,0 +1,299 @@
+{
+  "type": "Session",
+  "id": 1,
+  "name": "Session",
+  "renderer": "OpenGL",
+  "shaderLanguage": "GLSL",
+  "shaderCompiler": "Driver",
+  "shaderCompilerSettings": {},
+  "shaderPreamble": "",
+  "shaderIncludePaths": "",
+  "audioBufferSize": 250,
+  "audioChunkSize": 800,
+  "audioSampleRate": 48000,
+  "items": [
+    {
+      "type": "Texture",
+      "id": 20,
+      "name": "Color",
+      "target": "Target2D",
+      "format": "SRGB8_Alpha8",
+      "width": "768",
+      "height": "768",
+      "samples": 1,
+      "flipVertically": false
+    },
+    {
+      "type": "Target",
+      "id": 30,
+      "name": "Target",
+      "frontFace": "CCW",
+      "cullMode": "NoCulling",
+      "polygonMode": "Fill",
+      "logicOperation": "NoLogicOperation",
+      "blendConstant": "#ffffffff",
+      "items": [
+        {
+          "type": "Attachment",
+          "id": 31,
+          "name": "Color",
+          "textureId": 20,
+          "level": 0,
+          "blendColorEq": "Add",
+          "blendColorSource": "SrcAlpha",
+          "blendColorDest": "OneMinusSrcAlpha",
+          "blendAlphaEq": "Add",
+          "blendAlphaSource": "One",
+          "blendAlphaDest": "OneMinusSrcAlpha",
+          "colorWriteMask": 15
+        }
+      ]
+    },
+    {
+      "type": "Script",
+      "id": 414,
+      "fileName": "Scene.js",
+      "executeOn": "ResetEvaluation"
+    },
+    {
+      "type": "Group",
+      "id": 90,
+      "name": "Knot Mesh",
+      "inlineScope": true,
+      "dynamic": true,
+      "iterations": "1"
+    },
+    {
+      "type": "Binding",
+      "id": 250,
+      "name": "uViewMatrix",
+      "bindingType": "Uniform",
+      "editor": "Expression",
+      "values": [
+        "viewMatrix(app.time)"
+      ]
+    },
+    {
+      "type": "Group",
+      "id": 400,
+      "name": "Sort",
+      "inlineScope": true,
+      "iterations": "1",
+      "items": [
+        {
+          "type": "Script",
+          "id": 10,
+          "fileName": "Sort.js",
+          "executeOn": "ResetEvaluation"
+        },
+        {
+          "type": "Buffer",
+          "id": 140,
+          "name": "SortBuffer1",
+          "items": [
+            {
+              "type": "Block",
+              "id": 141,
+              "name": "Data",
+              "offset": "0",
+              "rowCount": "8192",
+              "items": [
+                {
+                  "type": "Field",
+                  "id": 142,
+                  "name": "index",
+                  "dataType": "Uint32",
+                  "count": 1,
+                  "padding": 0
+                },
+                {
+                  "type": "Field",
+                  "id": 143,
+                  "name": "value",
+                  "dataType": "Float",
+                  "count": 1,
+                  "padding": 0
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "Buffer",
+          "id": 150,
+          "name": "SortBuffer2",
+          "items": [
+            {
+              "type": "Block",
+              "id": 151,
+              "name": "Data",
+              "offset": "0",
+              "rowCount": "8192",
+              "items": [
+                {
+                  "type": "Field",
+                  "id": 152,
+                  "name": "index",
+                  "dataType": "Uint32",
+                  "count": 1,
+                  "padding": 0
+                },
+                {
+                  "type": "Field",
+                  "id": 153,
+                  "name": "value",
+                  "dataType": "Float",
+                  "count": 1,
+                  "padding": 0
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "Buffer",
+          "id": 130,
+          "name": "SortedIndices",
+          "items": [
+            {
+              "type": "Block",
+              "id": 131,
+              "name": "Data",
+              "offset": "0",
+              "rowCount": "18000",
+              "items": [
+                {
+                  "type": "Field",
+                  "id": 132,
+                  "name": "index",
+                  "dataType": "Uint32",
+                  "count": 1,
+                  "padding": 0
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "Program",
+          "id": 200,
+          "name": "Prepare",
+          "items": [
+            {
+              "type": "Shader",
+              "id": 201,
+              "fileName": "Prepare.comp",
+              "shaderType": "Compute"
+            }
+          ]
+        },
+        {
+          "type": "Program",
+          "id": 210,
+          "name": "BitonicSort",
+          "items": [
+            {
+              "type": "Shader",
+              "id": 211,
+              "fileName": "BitonicSort.comp",
+              "shaderType": "Compute"
+            }
+          ]
+        },
+        {
+          "type": "Program",
+          "id": 220,
+          "name": "MatrixTranspose",
+          "items": [
+            {
+              "type": "Shader",
+              "id": 221,
+              "fileName": "MatrixTranspose.comp",
+              "shaderType": "Compute"
+            }
+          ]
+        },
+        {
+          "type": "Program",
+          "id": 230,
+          "name": "Gather",
+          "items": [
+            {
+              "type": "Shader",
+              "id": 231,
+              "fileName": "Gather.comp",
+              "shaderType": "Compute"
+            }
+          ]
+        },
+        {
+          "type": "Group",
+          "id": 300,
+          "name": "Dynamic",
+          "inlineScope": false,
+          "dynamic": true,
+          "iterations": "1"
+        }
+      ]
+    },
+    {
+      "type": "Binding",
+      "id": 251,
+      "name": "uProjection",
+      "bindingType": "Uniform",
+      "editor": "Expression",
+      "values": [
+        "projectionMatrix()"
+      ]
+    },
+    {
+      "type": "Program",
+      "id": 240,
+      "name": "Draw Program",
+      "items": [
+        {
+          "type": "Shader",
+          "id": 241,
+          "fileName": "Knot.vert",
+          "shaderType": "Vertex"
+        },
+        {
+          "type": "Shader",
+          "id": 242,
+          "fileName": "Knot.frag",
+          "shaderType": "Fragment"
+        }
+      ]
+    },
+    {
+      "type": "Call",
+      "id": 310,
+      "name": "Clear Color",
+      "checked": true,
+      "callType": "ClearTexture",
+      "textureId": 20,
+      "clearColor": "#ff0d111a",
+      "clearDepth": 1.0,
+      "clearStencil": 0,
+      "executeOn": "EveryEvaluation"
+    },
+    {
+      "type": "Call",
+      "id": 311,
+      "name": "Draw",
+      "checked": true,
+      "callType": "DrawIndexed",
+      "programId": 240,
+      "targetId": 30,
+      "vertexStreamId": 416,
+      "primitiveType": "Triangles",
+      "count": "18000",
+      "first": "0",
+      "indexBufferBlockId": 131,
+      "baseVertex": "0",
+      "instanceCount": "1",
+      "baseInstance": "0",
+      "executeOn": "EveryEvaluation"
+    }
+  ]
+}

@@ -2,31 +2,43 @@
 
 #define BITONIC_BLOCK_SIZE 512
 
+struct SortKey {
+  uint index;
+  float value;
+};
+
 layout(local_size_x = BITONIC_BLOCK_SIZE) in;
-layout(binding = 0, std430) buffer bData { uint data[]; };
+layout(binding = 0, std430) buffer bData {
+  SortKey data[];
+};
 
 uniform uvec4 uConstants;
 
-shared uint shared_data[BITONIC_BLOCK_SIZE];
+shared SortKey sharedData[BITONIC_BLOCK_SIZE];
+
+bool lessEqual(SortKey a, SortKey b) {
+  return a.value <= b.value;
+}
 
 void main() {
-  uvec3 DTid = gl_GlobalInvocationID;
-  uint GI = gl_LocalInvocationIndex;
+  uint dataIndex = gl_GlobalInvocationID.x;
+  uint groupIndex = gl_LocalInvocationIndex;
   uint level = uConstants.x;
   uint levelMask = uConstants.y;
-  
-  // Load shared data
-  shared_data[GI] = data[DTid.x];
+
+  sharedData[groupIndex] = data[dataIndex];
   barrier();
-  
-  // Sort the shared data
-  for (uint j = level >> 1 ; j > 0 ; j >>= 1) {
-  	uint result = ((shared_data[GI & ~j] <= shared_data[GI | j]) ==
-  	  bool(levelMask & DTid.x)) ? shared_data[GI ^ j] : shared_data[GI];
-  	barrier();
-  	shared_data[GI] = result;
-  	barrier();
+
+  for (uint stride = level >> 1; stride > 0; stride >>= 1) {
+    SortKey result = (
+      lessEqual(sharedData[groupIndex & ~stride], sharedData[groupIndex | stride]) ==
+      bool(levelMask & dataIndex))
+      ? sharedData[groupIndex ^ stride]
+      : sharedData[groupIndex];
+    barrier();
+    sharedData[groupIndex] = result;
+    barrier();
   }
-  // Store shared data
-  data[DTid.x] = shared_data[GI];
+
+  data[dataIndex] = sharedData[groupIndex];
 }
