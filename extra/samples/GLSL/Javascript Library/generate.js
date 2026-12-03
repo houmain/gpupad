@@ -1,4 +1,6 @@
 
+const Delaunay = app.loadLibrary("delaunay/delaunay.js")
+
 const vertexData = new Float32Array(count * 2)
 const vertices = new Array(count)
 for (let i = 0; i < vertices.length; ++i) {
@@ -21,5 +23,3 @@ const Indices = app.session.getItem('Buffer/Indices')
 Indices.offset = vertexData.byteLength
 Indices.setData(indices)
 
-const Draw = app.session.getItem('Draw')
-Draw.count = indices.length

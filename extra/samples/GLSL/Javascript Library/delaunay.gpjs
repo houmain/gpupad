@@ -61,12 +61,6 @@
     },
     {
       "type": "Script",
-      "id": 116,
-      "fileName": "delaunay-fast/delaunay.js",
-      "executeOn": "ResetEvaluation"
-    },
-    {
-      "type": "Script",
       "id": 118,
       "fileName": "generate.js",
       "executeOn": "EveryEvaluation"
@@ -98,7 +92,7 @@
           "id": 127,
           "name": "Indices",
           "offset": "2048",
-          "rowCount": "1470",
+          "rowCount": "1464",
           "items": [
             {
               "type": "Field",
@@ -168,7 +162,7 @@
       "targetId": 7,
       "vertexStreamId": 114,
       "primitiveType": "Triangles",
-      "count": "1470",
+      "count": "",
       "first": "0",
       "indexBufferBlockId": 127,
       "baseVertex": "0",
