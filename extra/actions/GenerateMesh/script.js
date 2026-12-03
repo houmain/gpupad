@@ -5,9 +5,15 @@ const manifest = {
 }
 
 const session = app.session
+// Keep every generated block independently bindable on the supported APIs.
+const bufferBlockAlignment = 256
+
+function align(value, alignment) {
+  return Math.ceil(value / alignment) * alignment
+}
 
 function makeVertexData(values, components, padding) {
-  const source = new Float32Array(values.toArray())
+  const source = values.toArray ? new Float32Array(values.toArray()) : values
   if (!padding)
     return source
 
@@ -16,6 +22,18 @@ function makeVertexData(values, components, padding) {
   for (let row = 0; row < rowCount; ++row)
     result.set(source.subarray(row * components, (row + 1) * components),
       row * (components + padding))
+  return result
+}
+
+function makeAttributeData(vertices, sourceOffset, components, padding = 0) {
+  const sourceComponents = 8
+  const rowCount = vertices.length / sourceComponents
+  const result = new Float32Array(rowCount * (components + padding))
+  for (let row = 0; row < rowCount; ++row) {
+    const sourceRow = row * sourceComponents + sourceOffset
+    result.set(vertices.subarray(sourceRow, sourceRow + components),
+      row * (components + padding))
+  }
   return result
 }
 
@@ -57,6 +75,7 @@ class Script {
       scaleV: ui.scaleV,
       drawCall: ui.drawCall,
       indexed: ui.indexed,
+      interleaved: ui.interleaved,
       vertexPadding: ui.vertexPadding,
     }
 
@@ -67,8 +86,10 @@ class Script {
     ui.hasSubdivisions = lib.hasSubdivisions(typeIndex)
     ui.hasSeed = lib.hasSeed(typeIndex)
 
-    if (session.findItem(this.buffer))
+    if (session.findItem(this.buffer)) {
+      this.updateStructure()
       this.generate()
+    }
   }
 
   insert() {
@@ -92,75 +113,144 @@ class Script {
       this.group.insert({
         name: 'Buffer',
         type: 'Buffer',
-        items: [
-          {
-            name: 'Vertex',
-            items: [
-              {
-                name: 'position',
-                dataType: 'Float',
-                count: 3
-              },
-              {
-                name: 'normal',
-                dataType: 'Float',
-                count: 3
-              },
-              {
-                name: 'texcoord',
-                dataType: 'Float',
-                count: 2
-              }
-            ]
-          }
-        ]
+        items: []
       })
-
-    this.vertices = this.buffer.items[0]
-    this.indices = this.buffer.items[1]
 
     this.stream =
       this.group.findItem(item => item.type == 'Stream') ||
       this.group.insert({
         name: 'Stream',
         type: 'Stream',
-        items: [
-          {
-            name: 'aPosition',
-            fieldId: this.buffer.items[0].items[0].id,
-          },
-          {
-            name: 'aNormal',
-            fieldId: this.buffer.items[0].items[1].id,
-          },
-          {
-            name: 'aTexCoords',
-            fieldId: this.buffer.items[0].items[2].id,
-          }
-        ]
+        items: []
       })
 
     this.drawCall = this.group.findItem(item => item.type == 'Call')
+    this.updateStructure()
 
     this.group.replaceItems([this.buffer, this.stream, this.drawCall])
 
     this.generate()
   }
 
+  updateStructure() {
+    const interleaved = this.settings.interleaved !== false
+    const blockNames = this.buffer.items
+      .filter(item => item.type == 'Block' && item.name != 'Indices')
+      .map(item => item.name)
+    const layoutMatches = (interleaved
+      ? blockNames.length == 1 && blockNames[0] == 'Vertex'
+      : blockNames.length == 3 &&
+        blockNames[0] == 'Positions' &&
+        blockNames[1] == 'Normals' &&
+        blockNames[2] == 'Texcoords')
+
+    if (!layoutMatches) {
+      this.buffer.clear()
+      if (interleaved) {
+        this.buffer.insert({
+          name: 'Vertex',
+          type: 'Block',
+          items: [
+            { name: 'position', type: 'Field', dataType: 'Float', count: 3 },
+            { name: 'normal', type: 'Field', dataType: 'Float', count: 3 },
+            { name: 'texcoord', type: 'Field', dataType: 'Float', count: 2 },
+          ]
+        })
+      }
+      else {
+        this.buffer.insert({
+          name: 'Positions',
+          type: 'Block',
+          items: [{
+            name: 'position', type: 'Field', dataType: 'Float', count: 3,
+            padding: 4,
+          }]
+        })
+        this.buffer.insert({
+          name: 'Normals',
+          type: 'Block',
+          items: [{
+            name: 'normal', type: 'Field', dataType: 'Float', count: 3,
+            padding: 4,
+          }]
+        })
+        this.buffer.insert({
+          name: 'Texcoords',
+          type: 'Block',
+          items: [{
+            name: 'texcoord', type: 'Field', dataType: 'Float', count: 2,
+          }]
+        })
+      }
+    }
+
+    this.vertices = this.buffer.items[0]
+    this.positions = this.vertices
+    this.normals = interleaved ? this.vertices : this.buffer.items[1]
+    this.texcoords = interleaved ? this.vertices : this.buffer.items[2]
+    this.indices = this.buffer.findItem('Indices')
+
+    this.stream.replaceItems([
+      {
+        name: 'aPosition',
+        type: 'Attribute',
+        fieldId: this.positions.items[0].id,
+      },
+      {
+        name: 'aNormal',
+        type: 'Attribute',
+        fieldId: this.normals.items[interleaved ? 1 : 0].id,
+      },
+      {
+        name: 'aTexCoords',
+        type: 'Attribute',
+        fieldId: this.texcoords.items[interleaved ? 2 : 0].id,
+      }
+    ])
+  }
+
   updateBuffer() {
     const lib = this.library
     const geometry = lib.generate(JSON.stringify(this.settings))
-    const padding = this.settings.vertexPadding || 0
+    const interleaved = this.settings.interleaved !== false
+    const padding = interleaved ? (this.settings.vertexPadding || 0) : 0
     const components = 8
-    if (this.settings.indexed) {
-      const vertices = lib.getVertices(geometry)
-      if (!vertices.length)
-        throw new Error("Generating geometry failed")
+    const values = (this.settings.indexed
+      ? lib.getVertices(geometry)
+      : lib.getVerticesUnweld(geometry))
+    if (!values.length)
+      throw new Error("Generating geometry failed")
+    const vertices = new Float32Array(values.toArray())
+    const vertexCount = vertices.length / components
 
+    let vertexByteLength = 0
+    if (interleaved) {
       this.vertices.items[2].padding = padding * 4
-      this.vertices.rowCount = vertices.length / components
+      this.vertices.rowCount = vertexCount
       this.vertices.setData(makeVertexData(vertices, components, padding))
+      vertexByteLength = vertexCount * (components + padding) * 4
+    }
+    else {
+      const positions = makeAttributeData(vertices, 0, 3, 1)
+      const normals = makeAttributeData(vertices, 3, 3, 1)
+      const texcoords = makeAttributeData(vertices, 6, 2)
+      const normalsOffset = align(positions.byteLength, bufferBlockAlignment)
+      const texcoordsOffset = align(
+        normalsOffset + normals.byteLength, bufferBlockAlignment)
 
+      this.positions.offset = '0'
+      this.positions.rowCount = vertexCount
+      this.positions.setData(positions)
+      this.normals.offset = String(normalsOffset)
+      this.normals.rowCount = vertexCount
+      this.normals.setData(normals)
+      this.texcoords.offset = String(texcoordsOffset)
+      this.texcoords.rowCount = vertexCount
+      this.texcoords.setData(texcoords)
+      vertexByteLength = texcoordsOffset + texcoords.byteLength
+    }
+
+    if (this.settings.indexed) {
       if (!this.indices)
         this.indices = this.buffer.insert({
           name: 'Indices',
@@ -168,6 +258,7 @@ class Script {
           items: [
             {
               name: 'index',
+              type: 'Field',
               dataType: 'Uint32',
               count: 3,
             }
@@ -175,19 +266,11 @@ class Script {
         })
 
       const indices = lib.getIndices(geometry)
-      this.indices.offset = this.vertices.rowCount * (components + padding) * 4
+      this.indices.offset = String(align(vertexByteLength, bufferBlockAlignment))
       this.indices.rowCount = indices.length / 3
       this.indices.setData(new Uint32Array(indices.toArray()))
     }
     else {
-      const vertices = lib.getVerticesUnweld(geometry)
-      if (!vertices.length)
-        throw new Error("Generating geometry failed")
-
-      this.vertices.items[2].padding = this.settings.vertexPadding * 4
-      this.vertices.rowCount = vertices.length / components
-      this.vertices.setData(makeVertexData(vertices, components, padding))
-
       if (this.indices) {
         this.indices.remove()
         this.indices = undefined
@@ -239,7 +322,6 @@ if (this.arguments) {
   const settings = this.arguments
   this.script.settings = settings
   this.script.insert()
-  this.script.generate()
   this.result = this.script.group
 }
 else {

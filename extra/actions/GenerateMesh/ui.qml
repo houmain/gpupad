@@ -20,6 +20,7 @@ ThemedScrollView {
   property alias scaleV: scaleV.value
   property alias drawCall: drawCall.checked
   property alias indexed: indexed.checked
+  property alias interleaved: interleaved.checked
   property alias vertexPadding: vertexPadding.value
 
   property bool hasStacks
@@ -218,10 +219,23 @@ ThemedScrollView {
     }    
 
     Label {
+      text: qsTr("Interleaved")
+    }
+    CheckBox {
+      id: interleaved
+      Layout.preferredHeight: 25
+      Layout.preferredWidth: 25
+      checked: true
+      onToggled: { script.refresh() }
+    }
+
+    Label {
       text: qsTr("Padding")
+      visible: interleaved.checked
     }
     SpinBox {
       id: vertexPadding
+      visible: interleaved.checked
       Layout.preferredHeight: 25
       Layout.preferredWidth: 55
       value: 0
