@@ -126,6 +126,7 @@ set(SOURCES
   src/render/PrintfBase.cpp
   src/render/ShaderCompiler.cpp
   src/render/ShaderCompiler_glslang.cpp
+  src/render/ShaderCompiler_Slang.cpp
   src/render/Reflection.cpp
   src/render/Reflection_Builder.cpp
   src/render/Reflection_JSON.cpp
@@ -865,8 +866,38 @@ if (Slang_FOUND)
 endif()
 option(GPUPAD_ENABLE_SLANG "Enable Slang" ${ENABLE_SLANG_DEFAULT})
 if (GPUPAD_ENABLE_SLANG)
+    if (NOT Slang_FOUND)
+        find_package(Slang REQUIRED)
+    endif()
     target_compile_definitions(${PROJECT_NAME} PRIVATE SLANG_ENABLED)
-    target_link_libraries(${PROJECT_NAME} PRIVATE ${Slang_LIBRARY})
+    target_link_libraries(${PROJECT_NAME} PRIVATE Slang::Slang)
+
+    # Slang loads this SPIR-V optimization backend dynamically, so ordinary
+    # runtime dependency deployment cannot discover it.
+    if(WIN32)
+        set(Slang_GLSLANG_DLL "${Slang_GLSLANG_DLL_RELEASE}")
+        if(Slang_GLSLANG_DLL_DEBUG)
+            set(Slang_GLSLANG_DLL
+                "$<IF:$<CONFIG:Debug>,${Slang_GLSLANG_DLL_DEBUG},${Slang_GLSLANG_DLL_RELEASE}>")
+        endif()
+        if(Slang_GLSLANG_DLL)
+            add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    "${Slang_GLSLANG_DLL}"
+                    "$<TARGET_FILE_DIR:${PROJECT_NAME}>"
+                VERBATIM)
+        endif()
+        if(Slang_GLSLANG_DLL_RELEASE)
+            install(FILES "${Slang_GLSLANG_DLL_RELEASE}"
+                DESTINATION ${CMAKE_INSTALL_BINDIR}
+                CONFIGURATIONS Release)
+        endif()
+        if(Slang_GLSLANG_DLL_DEBUG)
+            install(FILES "${Slang_GLSLANG_DLL_DEBUG}"
+                DESTINATION ${CMAKE_INSTALL_BINDIR}
+                CONFIGURATIONS Debug)
+        endif()
+    endif()
 endif()
 
 # install -------------------------

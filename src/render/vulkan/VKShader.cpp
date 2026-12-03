@@ -76,10 +76,14 @@ void VKShader::create(KDGpu::Device &device, const Spirv &spirv)
 
 KDGpu::ShaderStage VKShader::getShaderStage() const
 {
+    const auto entryPoint =
+        (mSession.shaderCompiler == Session::ShaderCompiler::Slang
+                ? QStringLiteral("main")
+                : mEntryPoint);
     return KDGpu::ShaderStage{
         .shaderModule = mShaderModule,
         .stage = getStageFlags(mType),
-        .entryPoint = mEntryPoint.toStdString(),
+        .entryPoint = entryPoint.toStdString(),
     };
 }
 

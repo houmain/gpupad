@@ -1,26 +1,23 @@
-# Prevent re-defining the package target
-if(TARGET Slang::Slang)
-  return()
+# Prefer the package configuration exported by current Slang releases.
+find_package(slang CONFIG QUIET NO_MODULE)
+if(TARGET slang::slang)
+    if(NOT TARGET Slang::Slang)
+        add_library(Slang::Slang ALIAS slang::slang)
+    endif()
+    set(Slang_FOUND TRUE)
+    if(DEFINED SLANG_EXECUTABLE)
+        set(Slang_COMPILER "${SLANG_EXECUTABLE}")
+        get_filename_component(_Slang_BIN_DIR "${SLANG_EXECUTABLE}" DIRECTORY)
+        find_file(Slang_GLSLANG_DLL_RELEASE NAMES slang-glslang.dll
+            HINTS "${_Slang_BIN_DIR}" NO_DEFAULT_PATH)
+        set(Slang_GLSLANG_DLL_DEBUG "${Slang_GLSLANG_DLL_RELEASE}")
+    endif()
+    return()
 endif()
 
-# On Windows, we use the DXC compiler for Slang
-if(WIN32)
-    # Prioritize the DXC installed at ${DXC_ROOT}
-    if(DEFINED DXC_ROOT)
-        find_program(DXC_LIBRARY
-            dxc
-            NO_DEFAULT_PATH
-            PATHS "${DXC_ROOT}/bin"
-            DOC "Path to DXC executable"
-        )
-    endif()
-    find_program(DXC_LIBRARY
-        dxc
-        DOC "Path to DXC executable"
-    )
-    get_filename_component(DXC_LIBRARY_DIR ${DXC_LIBRARY} DIRECTORY)
-    message(STATUS "Found DXC: ${DXC_LIBRARY_DIR}")
-    mark_as_advanced(DXC_LIBRARY_DIR)
+if(TARGET Slang::Slang)
+    set(Slang_FOUND TRUE)
+    return()
 endif()
 
 if(WIN32)
@@ -31,83 +28,114 @@ elseif(APPLE)
     set(Slang_BUILD_CONFIG "macosx-aarch64")
 endif()
 
-# Find the Slang include path
-if (DEFINED Slang_ROOT)
-    # Prioritize the Slang installed at ${Slang_ROOT}
-    find_path(Slang_INCLUDE_DIR      # Set variable Slang_INCLUDE_DIR
-              slang.h                # Find a path with Slang.h
-              NO_DEFAULT_PATH
-              PATHS "${Slang_ROOT}"
-              DOC "path to Slang header files"
-    )
-    find_library(Slang_LIBRARY       # Set variable Slang_LIBRARY
-                 slang               # Find library path with libslang.so, slang.dll, or slang.lib
-                 NO_DEFAULT_PATH
-                 PATHS "${Slang_ROOT}/bin/${Slang_BUILD_CONFIG}"
-                 PATH_SUFFIXES release debug
-                 DOC "path to slang library files"
-    )
-    find_program(Slang_COMPILER       # Set variable Slang_COMPILER
-                 slangc               # Find executable path with slangc
-                 NO_DEFAULT_PATH
-                 PATHS "${Slang_ROOT}/bin/${Slang_BUILD_CONFIG}"
-                 PATH_SUFFIXES release debug
-                 DOC "path to slangc compiler executable"
-    )
+set(_Slang_ROOT_HINTS)
+if(DEFINED Slang_ROOT)
+    list(APPEND _Slang_ROOT_HINTS "${Slang_ROOT}")
 endif()
-# Once the prioritized find_path succeeds the result variable will be set and stored in the cache
-# so that no call will search again.
-find_path(Slang_INCLUDE_DIR      # Set variable Slang_INCLUDE_DIR
-          slang.h                # Find a path with Slang.h
-          DOC "path to Slang header files"
-)
-find_library(Slang_LIBRARY       # Set variable Slang_LIBRARY
-             slang               # Find library path with libslang.so, or slang.lib
-             DOC "path to slang library files"
-)
-find_program(Slang_COMPILER       # Set variable Slang_COMPILER
-             slangc               # Find library path with slangc
-             DOC "path to slangc compiler executable"
-)
- 
-set(Slang_LIBRARIES ${Slang_LIBRARY})
-set(Slang_INCLUDE_DIRS ${Slang_INCLUDE_DIR})
+
+find_path(Slang_INCLUDE_DIR NAMES slang.h
+    HINTS ${_Slang_ROOT_HINTS}
+    PATH_SUFFIXES include
+    DOC "Path to Slang headers")
+
+if(Slang_INCLUDE_DIR)
+    get_filename_component(_Slang_PREFIX "${Slang_INCLUDE_DIR}" DIRECTORY)
+endif()
+
+set(_Slang_RELEASE_LIBRARY_HINTS
+    "${_Slang_PREFIX}/lib"
+    "${Slang_ROOT}/lib"
+    "${Slang_ROOT}/bin/${Slang_BUILD_CONFIG}/release")
+set(_Slang_DEBUG_LIBRARY_HINTS
+    "${_Slang_PREFIX}/debug/lib"
+    "${Slang_ROOT}/debug/lib"
+    "${Slang_ROOT}/bin/${Slang_BUILD_CONFIG}/debug")
+
+find_library(Slang_LIBRARY_RELEASE NAMES slang-compiler slang
+    HINTS ${_Slang_RELEASE_LIBRARY_HINTS}
+    DOC "Path to the release Slang compiler library")
+find_library(Slang_LIBRARY_DEBUG NAMES slang-compiler slang
+    HINTS ${_Slang_DEBUG_LIBRARY_HINTS}
+    DOC "Path to the debug Slang compiler library")
+
+if(Slang_LIBRARY_RELEASE AND Slang_LIBRARY_DEBUG)
+    set(Slang_LIBRARY
+        optimized "${Slang_LIBRARY_RELEASE}"
+        debug "${Slang_LIBRARY_DEBUG}")
+elseif(Slang_LIBRARY_RELEASE)
+    set(Slang_LIBRARY "${Slang_LIBRARY_RELEASE}")
+elseif(Slang_LIBRARY_DEBUG)
+    set(Slang_LIBRARY "${Slang_LIBRARY_DEBUG}")
+endif()
+
+find_program(Slang_COMPILER NAMES slangc
+    HINTS
+        "${_Slang_PREFIX}/tools/shader-slang"
+        "${_Slang_PREFIX}/bin"
+        "${Slang_ROOT}/bin/${Slang_BUILD_CONFIG}/release"
+        "${Slang_ROOT}/bin/${Slang_BUILD_CONFIG}/debug"
+    DOC "Path to the slangc compiler")
 
 if(WIN32)
-    # Find library path with slang.dll. Note that find_library can only get .lib files on Windows.
-    find_file(Slang_DLL
-              NAMES slang.dll
-              HINTS "${Slang_INCLUDE_DIR}/../bin" # HINTS is used to search in the same directory as the include files
-              DOC "path to slang dynamic library files"
-    )
-    get_filename_component(Slang_DLL_DIR ${Slang_DLL} DIRECTORY)
-    file(GLOB Slang_LIBRARY_DLL ${Slang_DLL_DIR}/*.dll)
+    find_file(Slang_DLL_RELEASE NAMES slang-compiler.dll slang.dll
+        HINTS
+            "${_Slang_PREFIX}/bin"
+            "${Slang_ROOT}/bin/${Slang_BUILD_CONFIG}/release"
+        DOC "Path to the release Slang compiler DLL")
+    find_file(Slang_DLL_DEBUG NAMES slang-compiler.dll slang.dll
+        HINTS
+            "${_Slang_PREFIX}/debug/bin"
+            "${Slang_ROOT}/bin/${Slang_BUILD_CONFIG}/debug"
+        DOC "Path to the debug Slang compiler DLL")
+    find_file(Slang_GLSLANG_DLL_RELEASE NAMES slang-glslang.dll
+        HINTS
+            "${_Slang_PREFIX}/bin"
+            "${Slang_ROOT}/bin/${Slang_BUILD_CONFIG}/release"
+        DOC "Path to the release Slang glslang plugin")
+    find_file(Slang_GLSLANG_DLL_DEBUG NAMES slang-glslang.dll
+        HINTS
+            "${_Slang_PREFIX}/debug/bin"
+            "${Slang_ROOT}/bin/${Slang_BUILD_CONFIG}/debug"
+        DOC "Path to the debug Slang glslang plugin")
 endif()
 
 include(FindPackageHandleStandardArgs)
-# Handle the QUIETLY and REQUIRED arguments and set Slang_FOUND to TRUE
-# if all listed variables are TRUE
-find_package_handle_standard_args(Slang
-                                  DEFAULT_MSG
-                                  Slang_INCLUDE_DIRS
-                                  Slang_LIBRARIES
-)
+find_package_handle_standard_args(Slang DEFAULT_MSG
+    Slang_INCLUDE_DIR Slang_LIBRARY)
 
 if(Slang_FOUND)
-    message(STATUS "Found Slang library: ${Slang_LIBRARY}")
+    set(Slang_INCLUDE_DIRS "${Slang_INCLUDE_DIR}")
+    set(Slang_LIBRARIES "${Slang_LIBRARY}")
+
     add_library(Slang::Slang UNKNOWN IMPORTED)
- 	set_target_properties(Slang::Slang PROPERTIES
-		IMPORTED_LOCATION ${Slang_LIBRARY}
-		IMPORTED_LINK_INTERFACE_LIBRARIES "${Slang_LIBRARIES}"
-        INTERFACE_INCLUDE_DIRECTORIES "${Slang_INCLUDE_DIRS}"
-    )
+    set_target_properties(Slang::Slang PROPERTIES
+        INTERFACE_INCLUDE_DIRECTORIES "${Slang_INCLUDE_DIR}")
+
+    if(Slang_LIBRARY_RELEASE)
+        set_property(TARGET Slang::Slang PROPERTY
+            IMPORTED_LOCATION_RELEASE "${Slang_LIBRARY_RELEASE}")
+        set_property(TARGET Slang::Slang PROPERTY
+            MAP_IMPORTED_CONFIG_RELWITHDEBINFO Release)
+        set_property(TARGET Slang::Slang PROPERTY
+            MAP_IMPORTED_CONFIG_MINSIZEREL Release)
+    endif()
+    if(Slang_LIBRARY_DEBUG)
+        set_property(TARGET Slang::Slang PROPERTY
+            IMPORTED_LOCATION_DEBUG "${Slang_LIBRARY_DEBUG}")
+    endif()
+    if(NOT Slang_LIBRARY_RELEASE OR NOT Slang_LIBRARY_DEBUG)
+        set_property(TARGET Slang::Slang PROPERTY
+            IMPORTED_LOCATION "${Slang_LIBRARY}")
+    endif()
 endif()
 
 mark_as_advanced(
-    Slang_INCLUDE_DIRS
+    Slang_COMPILER
+    Slang_DLL_DEBUG
+    Slang_DLL_RELEASE
+    Slang_GLSLANG_DLL_DEBUG
+    Slang_GLSLANG_DLL_RELEASE
     Slang_INCLUDE_DIR
-    Slang_LIBRARIES
     Slang_LIBRARY
-    Slang_LIBRARY_DLL
-)
-
+    Slang_LIBRARY_DEBUG
+    Slang_LIBRARY_RELEASE)

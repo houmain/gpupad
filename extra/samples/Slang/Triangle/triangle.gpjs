@@ -1,0 +1,76 @@
+{
+  "type": "Session",
+  "id": 1,
+  "name": "Session",
+  "renderer": "Vulkan",
+  "apiVersion": "1.2",
+  "shaderLanguage": "Slang",
+  "shaderCompiler": "Slang",
+  "flipViewport": true,
+  "items": [
+    {
+      "type": "Texture",
+      "id": 2,
+      "name": "Color",
+      "target": "Target2D",
+      "format": "RGBA8_UNorm",
+      "width": "512",
+      "height": "512"
+    },
+    {
+      "type": "Target",
+      "id": 3,
+      "name": "Target",
+      "items": [
+        {
+          "type": "Attachment",
+          "id": 4,
+          "name": "Color",
+          "textureId": 2
+        }
+      ]
+    },
+    {
+      "type": "Program",
+      "id": 5,
+      "name": "Program",
+      "items": [
+        {
+          "type": "Shader",
+          "id": 6,
+          "fileName": "triangle.slang",
+          "shaderType": "Vertex",
+          "entryPoint": "vertexMain"
+        },
+        {
+          "type": "Shader",
+          "id": 7,
+          "fileName": "triangle.slang",
+          "shaderType": "Fragment",
+          "entryPoint": "fragmentMain"
+        }
+      ]
+    },
+    {
+      "type": "Call",
+      "id": 8,
+      "name": "Clear",
+      "callType": "ClearTexture",
+      "executeOn": "EveryEvaluation",
+      "textureId": 2,
+      "clearColor": "#ff202020"
+    },
+    {
+      "type": "Call",
+      "id": 9,
+      "name": "Draw",
+      "callType": "Draw",
+      "executeOn": "EveryEvaluation",
+      "programId": 5,
+      "targetId": 3,
+      "primitiveType": "Triangles",
+      "count": "3",
+      "instanceCount": "1"
+    }
+  ]
+}

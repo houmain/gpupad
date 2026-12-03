@@ -120,6 +120,7 @@ Renderer, language, and compiler must form a supported combination:
 | `OpenGL` | `HLSL` | `glslang` |
 | `Vulkan` | `GLSL` | `glslang` |
 | `Vulkan` | `HLSL` | `glslang` or `DXC` |
+| `Vulkan` | `Slang` | `Slang` |
 | `Direct3D` | `GLSL` | `glslang` |
 | `Direct3D` | `HLSL` | `D3DCompiler` or `DXC` |
 
@@ -127,7 +128,7 @@ Renderer, language, and compiler must form a supported combination:
 
 **ApiVersion:** `"1.1|1.2|1.3|1.4"`
 
-**ShaderLanguage:** `"GLSL|HLSL"`
+**ShaderLanguage:** `"GLSL|HLSL|Slang"`
 
 **ShaderCompiler:**
 
@@ -135,6 +136,7 @@ Renderer, language, and compiler must form a supported combination:
 - `"glslang"` - Compiles GLSL or HLSL to SPIR-V; GPUpad translates it when the selected renderer requires another representation.
 - `"D3DCompiler"` - Compiles HLSL shader models 4.0 through 5.1.
 - `"DXC"` - Compiles HLSL shader model 6.x.
+- `"Slang"` - Compiles Slang shaders to SPIR-V for Vulkan.
 
 ### Group
 

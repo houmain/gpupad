@@ -138,6 +138,7 @@ The following libraries are optional an can be installed using the system's pack
 
 - [Vulkan](https://www.vulkan.org/)
 - [DirectX Shader Compiler](https://github.com/microsoft/DirectXShaderCompiler)
+- [Slang](https://shader-slang.org/)
 - [OpenImageIO](https://github.com/AcademySoftwareFoundation/OpenImageIO)
 
 ### Build instructions:
@@ -196,7 +197,7 @@ cd gpupad
 # install optional dependencies using vcpkg
 git clone --depth=1 https://github.com/microsoft/vcpkg.git
 vcpkg\bootstrap-vcpkg -disableMetrics
-vcpkg\vcpkg install vulkan directx-dxc openimageio
+vcpkg\vcpkg install vulkan directx-dxc shader-slang openimageio
 
 # generate Visual Studio solution (set correct path to Qt installation)
 cmake -B build -DCMAKE_PREFIX_PATH=C:\Qt\6.9.0\msvc2022_64 -DCMAKE_TOOLCHAIN_FILE=vcpkg\scripts\buildsystems\vcpkg.cmake

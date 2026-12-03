@@ -304,9 +304,9 @@ QStringList ShaderBase::preprocessorDefinitions() const
 QStringList ShaderBase::getPatchedSources(PrintfBase &printf,
     QStringList *usedFileNames)
 {
-    return (mSession.shaderLanguage == Session::ShaderLanguage::HLSL
-            ? getPatchedSourcesHLSL(printf, usedFileNames)
-            : getPatchedSourcesGLSL(printf, usedFileNames));
+    return (mSession.shaderLanguage == Session::ShaderLanguage::GLSL
+            ? getPatchedSourcesGLSL(printf, usedFileNames)
+            : getPatchedSourcesHLSL(printf, usedFileNames));
 }
 
 QStringList ShaderBase::getPatchedSourcesGLSL(PrintfBase &printf,
@@ -447,6 +447,11 @@ QString ShaderBase::disassemble()
 
 QString ShaderBase::preprocess()
 {
+    if (mSession.shaderLanguage == Session::ShaderLanguage::Slang) {
+        mMessages.insert(mItemId, MessageType::NotImplemented,
+            "Preprocessing Slang shaders");
+        return {};
+    }
     auto usedFileNames = QStringList();
     auto printf = RemoveShaderPrintf();
     auto patchedSources = getPatchedSources(printf, &usedFileNames);
@@ -456,6 +461,11 @@ QString ShaderBase::preprocess()
 
 QString ShaderBase::generateGLSLangAST()
 {
+    if (mSession.shaderLanguage == Session::ShaderLanguage::Slang) {
+        mMessages.insert(mItemId, MessageType::NotImplemented,
+            "Generating a glslang AST for Slang shaders");
+        return {};
+    }
     auto usedFileNames = QStringList();
     auto printf = RemoveShaderPrintf();
     auto patchedSources = getPatchedSources(printf, &usedFileNames);

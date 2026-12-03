@@ -152,8 +152,9 @@ SessionProperties::SessionProperties(PropertiesEditor *propertiesEditor)
 
     fillComboBox<Session::ShaderLanguage>(mUi->shaderLanguage);
     removeComboBoxItem(mUi->shaderLanguage, "None");
-    // TODO: implement Slang
+#if !defined(SLANG_ENABLED)
     removeComboBoxItem(mUi->shaderLanguage, "Slang");
+#endif
 
     mShaderCompilerSettingsMapper->setModel(mShaderCompilerSettingsModel);
     mShaderCompilerSettingsMapper->setCurrentModelIndex(

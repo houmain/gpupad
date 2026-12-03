@@ -10,6 +10,10 @@ namespace ShaderCompiler {
     extern Spirv compileSpirv_DXC(const Session &session, const Input &input,
         MessageList &messages);
 
+    extern std::map<Shader::ShaderType, Spirv> compileSpirv_Slang(
+        const Session &session, const std::vector<Input> &inputs,
+        ItemId programItemId, MessageList &messages);
+
     std::map<Shader::ShaderType, Spirv> compileSpirv(const Session &session,
         const std::vector<Input> &inputs, ItemId programItemId,
         MessageList &messages)
@@ -18,6 +22,10 @@ namespace ShaderCompiler {
             messages.insert(programItemId, MessageType::ProgramHasNoShader);
             return {};
         }
+
+        if (session.shaderCompiler == Session::ShaderCompiler::Slang)
+            return compileSpirv_Slang(
+                session, inputs, programItemId, messages);
 
         if (session.shaderCompiler == Session::ShaderCompiler::DXC) {
 #if defined(DXC_ENABLED)
