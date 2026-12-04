@@ -136,7 +136,8 @@ void CustomActions::updateActions()
     mMessages.clear();
     mActions.clear();
 
-    for (const auto &dir : getApplicationDirectories(ActionsDir)) {
+    const auto dirs = getApplicationDirectories(ActionsDir);
+    for (const auto &dir : dirs) {
         auto scriptEngine = ScriptEngine::make(dir);
         scriptEngine->appScriptObject().setSelection(mSelection);
 
@@ -189,7 +190,8 @@ bool CustomActions::applyAction(const QString &id)
 
 CustomActionPtr CustomActions::getActionById(const QString &id)
 {
-    for (const auto &dir : getApplicationDirectories(ActionsDir)) {
+    const auto dirs = getApplicationDirectories(ActionsDir);
+    for (const auto &dir : dirs) {
         auto it = QDirIterator(dir.path(), QStringList() << "*.js", QDir::Files,
             QDirIterator::Subdirectories);
         while (it.hasNext()) {

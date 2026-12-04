@@ -389,8 +389,8 @@ namespace {
     {
         auto result = QJsonArray();
         const auto directory = QDir(instanceRegistryDirectory());
-        for (const auto &entry :
-            directory.entryList({ "*.json" }, QDir::Files, QDir::Name)) {
+        const auto entries = directory.entryList({ "*.json" }, QDir::Files, QDir::Name);
+        for (const auto &entry : entries) {
             const auto fileName = directory.filePath(entry);
             auto record = readInstanceRegistry(fileName);
             const auto instanceId = record.value("instanceId").toString();

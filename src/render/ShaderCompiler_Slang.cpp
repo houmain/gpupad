@@ -62,7 +62,8 @@ namespace ShaderCompiler {
             };
 
             addPath(sourceDirectory.absolutePath());
-            for (auto path : input.includePaths.split('\n'))
+            const auto includePaths = input.includePaths.split('\n');
+            for (const auto &path : includePaths)
                 addPath(path.trimmed());
             return result;
         }
@@ -100,7 +101,8 @@ namespace ShaderCompiler {
                 R"(^(.+?)\((\d+)(?:,\d+)?\):\s*(error|warning|note)(?:\s+\d+)?:\s*(.*)$)",
                 QRegularExpression::CaseInsensitiveOption);
 
-            for (auto line : diagnostics.split('\n', Qt::SkipEmptyParts)) {
+            const auto lines = diagnostics.split('\n', Qt::SkipEmptyParts);
+            for (auto line : lines) {
                 line = line.trimmed();
                 const auto match = diagnostic.match(line);
                 if (!match.hasMatch()) {

@@ -607,7 +607,7 @@ bool SessionModel::canDropMimeData(const QMimeData *data, Qt::DropAction action,
     if (isComponentOrContent(target))
         return false;
     if (action == Qt::MoveAction)
-        for (const auto &index : mDraggedIndices)
+        for (const auto &index : std::as_const(mDraggedIndices))
             if (isComponentContent(index))
                 return false;
 

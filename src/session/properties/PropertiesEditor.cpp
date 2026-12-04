@@ -566,7 +566,7 @@ void PropertiesEditor::addMappings(const QModelIndex &index,
         const auto record = mModel.item<Record>(index);
         auto tableIndex = 0;
         if (record)
-            for (const auto item : record->parent->items) {
+            for (const auto item : std::as_const(record->parent->items)) {
                 const auto other = castItem<Record>(item);
                 if (!other || other->recordType != record->recordType)
                     continue;

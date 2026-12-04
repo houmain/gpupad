@@ -62,13 +62,15 @@ JsonValue jsonFromVariant(const QVariant &value)
     case QMetaType::QString:     return value.toString();
     case QMetaType::QStringList: {
         auto result = JsonArray();
-        for (const auto &item : value.toStringList())
+        const auto items = value.toStringList();
+        for (const auto &item : items)
             result.push_back(item);
         return result;
     }
     case QMetaType::QVariantList: {
         auto result = JsonArray();
-        for (const auto &item : value.toList())
+        const auto items = value.toList();
+        for (const auto &item : items)
             result.push_back(jsonFromVariant(item));
         return result;
     }

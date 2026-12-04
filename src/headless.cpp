@@ -17,7 +17,7 @@ void outputMessagesToStdout(const SessionModel &sessionModel, bool verbose)
     const auto messageLocationIndex = MessageLocationIndex(sessionModel);
     auto messages = MessageList::getMessagesSnapshot();
     messageLocationIndex.sortMessages(messages);
-    for (const auto &message : messages) {
+    for (const auto &message : std::as_const(messages)) {
         const auto severity = getMessageSeverity(message);
         if (severity == MessageSeverity::Info && !verbose)
             continue;
@@ -39,6 +39,15 @@ void outputMessagesToStdout(const SessionModel &sessionModel, bool verbose)
         std::fputs(qUtf8Printable(text), stdout);
     }
     std::fflush(stdout);
+}
+
+bool hasErrorMessages()
+{
+    const auto messages = MessageList::getMessagesSnapshot();
+    for (const auto &message : messages)
+        if (getMessageSeverity(message) == MessageSeverity::Error)
+            return true;
+    return false;
 }
 
 int runHeadless(QApplication &app, const QString &instanceId)
@@ -75,10 +84,9 @@ int runHeadless(QApplication &app, const QString &instanceId)
     const auto evaluateSession = [&]() {
         synchronizeLogic.resetEvaluation();
         synchronizeLogic.finishEvaluation();
-        for (const auto &message : MessageList::getMessagesSnapshot())
-            if (getMessageSeverity(message) == MessageSeverity::Error)
-                return false;
-        for (auto [fileName, editor] : std::exchange(editorsToSave, { })) {
+        if (hasErrorMessages())
+            return false;
+        for (const auto& [fileName, editor] : std::exchange(editorsToSave, { })) {
             if (!editor->exportTo(fileName)) {
                 invalidArgument("exporting to '" + fileName + "' failed");
                 return false;
@@ -188,9 +196,8 @@ int runHeadless(QApplication &app, const QString &instanceId)
                 singletons.defaultScriptEngine().evaluateScript(source,
                     fileName);
                 messages += singletons.defaultScriptEngine().resetMessages();
-                for (const auto &message : MessageList::getMessagesSnapshot())
-                    if (getMessageSeverity(message) == MessageSeverity::Error)
-                        return 1;
+                if (hasErrorMessages())
+                    return 1;
             } else {
                 if (!editorManager.openEditor(fileName))
                     return loadingFileFailed(fileName);

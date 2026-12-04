@@ -1033,7 +1033,6 @@ bool MainWindow::copySessionFiles(const QString &fromPath,
 void MainWindow::saveSessionState(const QString &sessionFileName)
 {
     const auto sessionStateFile = QString(sessionFileName + ".state");
-    const auto sessionDir = QFileInfo(sessionFileName).dir();
     auto settings = QSettings(sessionStateFile, QSettings::IniFormat);
 
     // add file items by id (may not have a filename)

@@ -96,7 +96,7 @@ void deregisterRunningScriptEngine(ScriptEngine *scriptEngine)
 void interruptRunningScriptEngines()
 {
     const auto lock = QMutexLocker(&gRunningScriptEnginesMutex);
-    for (auto *scriptEngine : gRunningScriptEngines)
+    for (auto *scriptEngine : std::as_const(gRunningScriptEngines))
         scriptEngine->interrupt();
 }
 

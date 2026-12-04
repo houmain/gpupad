@@ -217,7 +217,7 @@ private:
                 result.append(row);
         } else {
             // multiple rows
-            for (const auto &line : lines) {
+            for (const auto &line : std::as_const(lines)) {
                 const auto trimmedLine = trimLine(line);
                 if (!trimmedLine.isEmpty()) {
                     auto row = QVariantList();

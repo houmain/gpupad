@@ -66,7 +66,8 @@ namespace {
     QCameraFormat selectDeviceFormat(const QCameraDevice &device,
         const QVideoFrameFormat &frameFormat)
     {
-        for (const auto &format : device.videoFormats()) {
+        const auto videoFormats = device.videoFormats();
+        for (const auto &format : videoFormats) {
             if (frameFormat.pixelFormat() != QVideoFrameFormat::Format_Invalid
                 && frameFormat.pixelFormat() != format.pixelFormat())
                 continue;

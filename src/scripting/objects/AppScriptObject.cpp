@@ -306,7 +306,8 @@ QJsonObject AppScriptObject::palette() const
 QJsonArray AppScriptObject::messages() const
 {
     auto result = QJsonArray();
-    for (const auto &message : MessageList::getMessagesSnapshot()) {
+    const auto messages = MessageList::getMessagesSnapshot();
+    for (const auto &message : messages) {
         auto object = QJsonObject{ };
         object["id"] = static_cast<qint64>(message.id);
         object["severity"] = getMessageSeverityText(message);
@@ -412,8 +413,8 @@ QJSValue AppScriptObject::loadJsLibrary(QString fileName, QList<QDir> libDirs)
                 toNativeCanonicalFilePath(dir.filePath(fileName));
             auto source = QString();
             if (Singletons::fileCache().getSource(filePath, &source)) {
-                const auto wrapperSource =
-                    "(function(module, exports, require) {" + source + "\n})";
+                const auto wrapperSource = QStringLiteral(
+                    "(function(module, exports, require) {%1\n})").arg(source);
                 auto wrapper = engine().evaluateScript(wrapperSource, filePath,
                     mCurrentItemId, false);
                 if (wrapper.isError()) {

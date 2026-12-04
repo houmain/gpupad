@@ -365,7 +365,7 @@ void MultiTextCursors::updateVisibleCursors()
     if (mHasRectangularSelection && !mCursors.isEmpty()) {
         mVisibleCursors.clear();
         const auto firstColumnNumber = mCursors.first().columnNumber();
-        for (const auto &cursor : mCursors)
+        for (const auto &cursor : std::as_const(mCursors))
             if (cursor.position() != cursor.anchor()
                 || cursor.columnNumber() >= firstColumnNumber)
                 mVisibleCursors.append(cursor);

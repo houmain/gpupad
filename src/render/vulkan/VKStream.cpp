@@ -69,7 +69,7 @@ void VKStream::updateVertexOptions()
     if (!mBuffers.empty())
         return;
 
-    for (const auto &attribute : mAttributes)
+    for (const auto &attribute : std::as_const(mAttributes))
         if (!validateAttribute(attribute)) {
             mMessages.insert(mItemId,
                 MessageType::AttributeNotSet, attribute.name);
@@ -77,7 +77,7 @@ void VKStream::updateVertexOptions()
         }
 
     auto location = 0;
-    for (const auto &attribute : mAttributes) {
+    for (const auto &attribute : std::as_const(mAttributes)) {
         const auto binding = static_cast<uint32_t>(mBuffers.size());
 
         mVertexOptions.buffers.push_back(KDGpu::VertexBufferLayout{

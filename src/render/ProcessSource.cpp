@@ -169,7 +169,7 @@ void ProcessSource::prepareShader(Shader::ShaderType shaderType)
     case Session::Renderer::OpenGL: {
         if (linkingProgram) {
             auto program = Program{};
-            for (auto shader : shaders)
+            for (auto shader : std::as_const(shaders))
                 program.items.append(const_cast<Shader *>(shader));
             mGLProgram = std::make_unique<GLProgram>(program, mSession);
         } else {

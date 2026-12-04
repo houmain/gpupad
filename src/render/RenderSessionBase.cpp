@@ -446,7 +446,7 @@ void RenderSessionBase::finish()
 
     if (mEvaluationType == EvaluationType::Reset) {
         mLastResetMessages.clear();
-        for (const auto &message : mMessages)
+        for (const auto &message : std::as_const(mMessages))
             if (getMessageSeverity(*message) != MessageSeverity::Info)
                 mLastResetMessages += message;
     }

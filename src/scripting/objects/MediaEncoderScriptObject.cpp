@@ -117,8 +117,8 @@ namespace {
     {
         auto result = std::vector<FormatConfiguration>();
         auto probe = QMediaFormat();
-        for (const auto fileFormat :
-            probe.supportedFileFormats(QMediaFormat::Encode)) {
+        const auto fileFormats = probe.supportedFileFormats(QMediaFormat::Encode);
+        for (const auto fileFormat : fileFormats) {
             auto configuration = FormatConfiguration{
                 .value = fileFormat,
                 .key = enumKey(fileFormat),
@@ -129,8 +129,8 @@ namespace {
                 continue;
 
             auto format = QMediaFormat(fileFormat);
-            for (const auto videoCodec :
-                format.supportedVideoCodecs(QMediaFormat::Encode)) {
+            const auto videoCodecs = format.supportedVideoCodecs(QMediaFormat::Encode);
+            for (const auto videoCodec : videoCodecs) {
                 auto configuredFormat = QMediaFormat(fileFormat);
                 configuredFormat.setVideoCodec(videoCodec);
                 if (!configuredFormat.isSupported(QMediaFormat::Encode))
@@ -142,9 +142,9 @@ namespace {
                 };
                 if (video.key.isEmpty())
                     continue;
-                for (const auto audioCodec :
-                    configuredFormat.supportedAudioCodecs(
-                        QMediaFormat::Encode)) {
+                const auto audioCodecs = configuredFormat.supportedAudioCodecs(
+                        QMediaFormat::Encode);
+                for (const auto audioCodec : audioCodecs) {
                     auto combinedFormat = configuredFormat;
                     combinedFormat.setAudioCodec(audioCodec);
                     const auto key = enumKey(audioCodec);
@@ -163,8 +163,8 @@ namespace {
             }
             chooseCodecDefault(configuration.videoCodecs, { "H264" });
 
-            for (const auto audioCodec :
-                format.supportedAudioCodecs(QMediaFormat::Encode)) {
+            const auto audioCodecs = format.supportedAudioCodecs(QMediaFormat::Encode);
+            for (const auto audioCodec : audioCodecs) {
                 auto configuredFormat = QMediaFormat(fileFormat);
                 configuredFormat.setAudioCodec(audioCodec);
                 const auto key = enumKey(audioCodec);

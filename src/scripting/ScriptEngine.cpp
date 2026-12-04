@@ -213,8 +213,8 @@ QJSValue ScriptEngine::evaluateSessionScript(const QString &script,
     // Keep the source's line numbers unchanged by placing the wrapper prefix
     // on the first source line. Calling with globalThis preserves the useful
     // explicit `this.name = value` form despite the strict function body.
-    const auto scopedScript = QStringLiteral("(function () {\"use strict\";")
-        + script + QStringLiteral("\n}).call(globalThis)");
+    const auto scopedScript = QStringLiteral(
+        "(function () {\"use strict\";%1\n}).call(globalThis)").arg(script);
     return evaluateScript(scopedScript, fileName, itemId, reportError);
 }
 

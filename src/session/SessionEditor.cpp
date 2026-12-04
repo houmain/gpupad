@@ -258,8 +258,9 @@ void SessionEditor::selectionChanged(const QItemSelection &selected,
     // do not allow to select item with different parents
     const auto parent = currentIndex().parent();
     const auto selection = selectionModel()->selection();
+    const auto indexes = selection.indexes();
     auto invalid = QItemSelection();
-    for (const QModelIndex &index : selection.indexes())
+    for (const QModelIndex &index : indexes)
         if (index.parent() != parent)
             invalid.select(index, index);
 

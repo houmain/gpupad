@@ -82,7 +82,7 @@ FileBrowserWindow::FileBrowserWindow(QWidget *parent)
         &FileBrowserWindow::selectionChanged);
     connect(mPreviewFileButton, &QToolButton::toggled, [this]() {
         const auto index = mFileSystemTree->currentIndex();
-        Q_EMIT selectionChanged(index, index);
+        selectionChanged(index, index);
     });
     connect(mBrowseButton, &QToolButton::clicked, this,
         &FileBrowserWindow::browseDirectory);
