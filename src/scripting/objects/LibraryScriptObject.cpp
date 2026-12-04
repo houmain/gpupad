@@ -165,23 +165,20 @@ QJSValue LibraryScriptObject_Callable::call(int index, QJSValue arguments)
 
             if (baseType == dllreflect::Type::Int64
                 || baseType == dllreflect::Type::UInt64) {
+
                 const auto scriptType = baseType == dllreflect::Type::Int64
                     ? ScriptValue64Type::Int64
                     : ScriptValue64Type::Uint64;
+                const auto allocate = [&](uint64_t count) {
+                    argument.count = count;
+                    argument.data = new quint64[count];
+                    argument.free = [](void *data) {
+                        delete[] static_cast<quint64 *>(data);
+                    };
+                };
                 auto bytes = QByteArray{};
                 if (getScriptValue64ArrayBytes(value, scriptType, &bytes)) {
-                    argument.count = static_cast<uint64_t>(bytes.size() / 8);
-                    if (scriptType == ScriptValue64Type::Int64) {
-                        argument.data = new int64_t[argument.count];
-                        argument.free = [](void *data) {
-                            delete[] static_cast<int64_t *>(data);
-                        };
-                    } else {
-                        argument.data = new uint64_t[argument.count];
-                        argument.free = [](void *data) {
-                            delete[] static_cast<uint64_t *>(data);
-                        };
-                    }
+                    allocate(static_cast<uint64_t>(bytes.size() / 8));
                     std::memcpy(
                         argument.data, bytes.constData(), bytes.size());
                     return true;
@@ -189,39 +186,16 @@ QJSValue LibraryScriptObject_Callable::call(int index, QJSValue arguments)
 
                 if (!value.isArray())
                     return conversionFailed();
-                argument.count = value.property("length").toUInt();
-                if (scriptType == ScriptValue64Type::Int64) {
-                    auto data = new int64_t[argument.count];
-                    for (auto i = 0u; i < argument.count; ++i) {
-                        auto bits = quint64{};
-                        if (!getScriptValue64Bits(
-                                value.property(static_cast<quint32>(i)),
-                                scriptType, &bits)) {
-                            delete[] data;
-                            argument.count = 0;
-                            return conversionFailed();
-                        }
-                        std::memcpy(&data[i], &bits, sizeof(bits));
+                allocate(value.property("length").toUInt());
+                auto data = static_cast<quint64 *>(argument.data);
+                for (auto i = 0u; i < argument.count; ++i)
+                    if (!getScriptValue64Bits(
+                            value.property(static_cast<quint32>(i)),
+                            scriptType, &data[i])) {
+                        // call() frees the buffer via argument.free.
+                        argument.count = 0;
+                        return conversionFailed();
                     }
-                    argument.data = data;
-                    argument.free = [](void *data) {
-                        delete[] static_cast<int64_t *>(data);
-                    };
-                } else {
-                    auto data = new uint64_t[argument.count];
-                    for (auto i = 0u; i < argument.count; ++i)
-                        if (!getScriptValue64Bits(
-                                value.property(static_cast<quint32>(i)),
-                                scriptType, &data[i])) {
-                            delete[] data;
-                            argument.count = 0;
-                            return conversionFailed();
-                        }
-                    argument.data = data;
-                    argument.free = [](void *data) {
-                        delete[] static_cast<uint64_t *>(data);
-                    };
-                }
                 return true;
             }
 
@@ -249,7 +223,9 @@ QJSValue LibraryScriptObject_Callable::call(int index, QJSValue arguments)
                 ADD(dllreflect::Type::Float, float, toFloat)
                 ADD(dllreflect::Type::Double, double, toDouble)
 #undef ADD
-            case dllreflect::Type::Void: break;
+            case dllreflect::Type::Int64:
+            case dllreflect::Type::UInt64:
+            case dllreflect::Type::Void:   break;
             }
             return true;
         }
@@ -280,6 +256,9 @@ QJSValue LibraryScriptObject_Callable::call(int index, QJSValue arguments)
             ADD(dllreflect::Type::UInt16, uint16_t, toUInt)
             ADD(dllreflect::Type::Int32, int32_t, toInt)
             ADD(dllreflect::Type::UInt32, uint32_t, toUInt)
+            ADD(dllreflect::Type::Float, float, toFloat)
+            ADD(dllreflect::Type::Double, double, toDouble)
+#undef ADD
         case dllreflect::Type::Int64:
         case dllreflect::Type::UInt64: {
             auto bits = quint64{};
@@ -291,9 +270,6 @@ QJSValue LibraryScriptObject_Callable::call(int index, QJSValue arguments)
                 std::memcpy(argument.data, &bits, sizeof(bits));
             break;
         }
-            ADD(dllreflect::Type::Float, float, toFloat)
-            ADD(dllreflect::Type::Double, double, toDouble)
-#undef ADD
         case dllreflect::Type::Void: break;
         }
         return ok ? true : conversionFailed();
@@ -352,6 +328,9 @@ QJSValue LibraryScriptObject_Callable::call(int index, QJSValue arguments)
             ADD(dllreflect::Type::UInt16, uint16_t)
             ADD(dllreflect::Type::Int32, int32_t)
             ADD(dllreflect::Type::UInt32, uint32_t)
+            ADD(dllreflect::Type::Float, float)
+            ADD(dllreflect::Type::Double, double)
+#undef ADD
         case dllreflect::Type::Int64:
             result = makeScriptValue64(*mEngine,
                 static_cast<quint64>(
@@ -365,10 +344,6 @@ QJSValue LibraryScriptObject_Callable::call(int index, QJSValue arguments)
                 ScriptValue64Type::Uint64);
             ok = !result.isError();
             break;
-            ADD(dllreflect::Type::Float, float)
-            ADD(dllreflect::Type::Double, double)
-#undef ADD
-
         case dllreflect::Type::Void: ok = true; break;
         }
         if (!ok)
