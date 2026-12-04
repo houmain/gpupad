@@ -38,6 +38,13 @@ find_path(Slang_INCLUDE_DIR NAMES slang.h
     PATH_SUFFIXES include
     DOC "Path to Slang headers")
 
+# The unrelated S-Lang terminal library also installs slang.h and libslang.so,
+# but shader Slang is the only one providing slang-com-ptr.h.
+find_path(Slang_COM_PTR_HEADER NAMES slang-com-ptr.h
+    HINTS ${_Slang_ROOT_HINTS} "${Slang_INCLUDE_DIR}"
+    PATH_SUFFIXES include
+    DOC "Path to slang-com-ptr.h")
+
 if(Slang_INCLUDE_DIR)
     get_filename_component(_Slang_PREFIX "${Slang_INCLUDE_DIR}" DIRECTORY)
 endif()
@@ -101,7 +108,7 @@ endif()
 
 include(FindPackageHandleStandardArgs)
 find_package_handle_standard_args(Slang DEFAULT_MSG
-    Slang_INCLUDE_DIR Slang_LIBRARY)
+    Slang_INCLUDE_DIR Slang_COM_PTR_HEADER Slang_LIBRARY)
 
 if(Slang_FOUND)
     set(Slang_INCLUDE_DIRS "${Slang_INCLUDE_DIR}")
@@ -131,6 +138,7 @@ endif()
 
 mark_as_advanced(
     Slang_COMPILER
+    Slang_COM_PTR_HEADER
     Slang_DLL_DEBUG
     Slang_DLL_RELEASE
     Slang_GLSLANG_DLL_DEBUG
