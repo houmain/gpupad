@@ -120,7 +120,6 @@ void SessionEditor::addItemActions(QMenu *menu)
     menu->addAction(mAddInstanceAction);
     menu->addSeparator();
     menu->addAction(mAddGroupAction);
-    menu->addAction(mAddComponentAction);
     menu->addAction(mAddBufferAction);
     menu->addAction(mAddStreamAction);
     menu->addAction(mAddTextureAction);
@@ -132,6 +131,7 @@ void SessionEditor::addItemActions(QMenu *menu)
     menu->addAction(mAddScriptAction);
     menu->addAction(mAddGeometrySetAction);
     menu->addAction(mAddAccelerationStructureAction);
+    menu->addAction(mAddComponentAction);
 }
 
 void SessionEditor::updateItemActions()

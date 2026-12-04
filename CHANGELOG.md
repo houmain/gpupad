@@ -3,6 +3,23 @@
 All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Version 4.10.0] - 2026-12-04
+
+### Changed
+
+- Made scripts automatically evaluate in own _strict_ scope. Values can be shared by setting them as property of `this`, like: ```this.value = 100```.
+- Executing JavaScript libraries in an isolated _CommonJS_ scope. Symbols can be imported like: `const { vec3, mat4 } = app.loadLibrary("gl-matrix.js")`.
+- Passing binary data as `ArrayData` to/from script functions, added `Int64`/`Uint64` types.
+
+### Added
+
+- Added initial Slang support.
+- Added App script object `readBinaryFile` and Item `getData`/`getSource`.
+- Exposing message IDs in App script object `messages`.
+- Added MCP `shutdown` tool to explicitly shutdown broker.
+- Added option to `GenerateMesh` action to make vertex data non-interleaved.
+- Improved `Bitonic Sort` sample.
+
 ## [Version 4.9.0] - 2026-11-27
 
 ### Added
@@ -1332,6 +1349,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Improved uniform not set warnings.
 - Source validation prepends headers.
 
+[version 4.10.0]: https://github.com/houmain/gpupad/compare/4.9.0...4.10.0
 [version 4.9.0]: https://github.com/houmain/gpupad/compare/4.8.1...4.9.0
 [version 4.8.1]: https://github.com/houmain/gpupad/compare/4.8.0...4.8.1
 [version 4.8.0]: https://github.com/houmain/gpupad/compare/4.7.0...4.8.0
