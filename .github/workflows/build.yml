@@ -30,7 +30,7 @@ jobs:
             , os: windows-2022
             , QT_VERSION: 6.10.3, QT_INST_DIR: "C:/", QTDIR: "C:/Qt/6.10.3/msvc2022_64", QT_ARCH: win64_msvc2022_64
             , VCPKG_TRIPLET: "x64-windows-release"
-            , VCPKG_PACKAGES: "vulkan OpenImageIO directx-dxc"
+            , VCPKG_PACKAGES: "vulkan directx-dxc shader-slang openimageio"
           }
 #        - {
 #            name: "MacOS-x64"
