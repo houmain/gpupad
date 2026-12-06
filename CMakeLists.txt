@@ -50,6 +50,8 @@ set(SOURCES
   src/FileDialog.cpp
   src/FileCache.cpp
   src/JSON.cpp
+  src/extractZipArchive.cpp
+  src/extractZipArchive.h
   src/message/Message.cpp
   src/message/MessageList.cpp
   src/message/MessageLocationIndex.cpp
@@ -452,6 +454,26 @@ endif()
 # Qt6 -------------------------
 find_package(Qt6 REQUIRED COMPONENTS Widgets Qml Network)
 target_link_libraries(${PROJECT_NAME} PRIVATE Qt6::Widgets Qt6::Qml Qt6::Network)
+# miniz -------------------------
+set(GPUPAD_MINIZ_GIT_REPOSITORY
+    "https://github.com/richgel999/miniz.git" CACHE STRING
+    "miniz Git repository")
+set(GPUPAD_MINIZ_GIT_REVISION
+    "77d0dce8627735138c51770d1799a1ef48f2117d" CACHE STRING
+    "miniz Git revision")
+FetchSparse(miniz
+    GIT_REPOSITORY ${GPUPAD_MINIZ_GIT_REPOSITORY}
+    GIT_TAG ${GPUPAD_MINIZ_GIT_REVISION}
+    CACHE_OPTIONS
+        BUILD_EXAMPLES:BOOL=OFF
+        BUILD_TESTS:BOOL=OFF
+        INSTALL_PROJECT:BOOL=OFF
+    SPARSE_EXCLUDE
+        .github
+        examples
+        tests
+)
+target_link_libraries(${PROJECT_NAME} PRIVATE miniz)
 
 # nlohmann JSON -------------------------
 set(GPUPAD_NLOHMANN_JSON_GIT_REPOSITORY

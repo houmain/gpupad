@@ -14,16 +14,32 @@
 #include "Singletons.h"
 #include "FileCache.h"
 #include "Settings.h"
+#include "extractZipArchive.h"
 #include "editors/EditorManager.h"
 #include "editors/qml/QmlView.h"
 #include <QApplication>
+#include <QCryptographicHash>
 #include <QDirIterator>
+#include <QRegularExpression>
 #include <QSaveFile>
+#include <QTemporaryDir>
+#include <QUuid>
 #include <QQmlEngine>
 #include <atomic>
 #include <cmath>
 
 namespace {
+    std::optional<QString> getAssetDirectoryName(const QString &collection)
+    {
+        if (collection == QStringLiteral("sessions"))
+            return SessionsDir;
+        if (collection == QStringLiteral("actions"))
+            return ActionsDir;
+        if (collection == QStringLiteral("libs"))
+            return LibrariesDir;
+        return std::nullopt;
+    }
+
     bool writeFile(QString fileName, const QByteArray &data,
         QIODevice::OpenMode mode)
     {
@@ -407,10 +423,18 @@ QJSValue AppScriptObject::loadLibrary(QString fileName)
 
 QJSValue AppScriptObject::loadJsLibrary(QString fileName, QList<QDir> libDirs)
 {
-    for (const auto &dir : std::as_const(libDirs))
-        if (dir.exists(fileName)) {
+    for (const auto &dir : std::as_const(libDirs)) {
+        auto candidates = QStringList{ fileName };
+        const auto fileInfo = QFileInfo(fileName);
+        if (fileInfo.path() == ".")
+            candidates += fileInfo.completeBaseName() + "/" + fileName;
+
+        for (const auto &candidate : std::as_const(candidates)) {
+            if (!dir.exists(candidate))
+                continue;
+
             const auto filePath =
-                toNativeCanonicalFilePath(dir.filePath(fileName));
+                toNativeCanonicalFilePath(dir.filePath(candidate));
             auto source = QString();
             if (Singletons::fileCache().getSource(filePath, &source)) {
                 const auto wrapperSource = QStringLiteral(
@@ -438,6 +462,7 @@ QJSValue AppScriptObject::loadJsLibrary(QString fileName, QList<QDir> libDirs)
                 return module.property("exports");
             }
         }
+    }
     return QJSValue::UndefinedValue;
 }
 
@@ -644,4 +669,108 @@ QJSValue AppScriptObject::enumerateCameras()
 #else
     return { };
 #endif
+}
+
+QStringList AppScriptObject::assetDirectories(QString collection)
+{
+    const auto directoryName = getAssetDirectoryName(collection);
+    if (!directoryName) {
+        throwJsError("Invalid asset collection: " + collection);
+        return {};
+    }
+
+    auto result = QStringList();
+    for (const auto &directory : getApplicationDirectories(*directoryName))
+        result.append(directory.absolutePath());
+    return result;
+}
+
+QString AppScriptObject::userAssetDirectory(QString collection)
+{
+    const auto directoryName = getAssetDirectoryName(collection);
+    if (!directoryName) {
+        throwJsError("Invalid asset collection: " + collection);
+        return {};
+    }
+    const auto directory = getUserDirectory(*directoryName);
+    return directory ? directory->absolutePath() : QString();
+}
+
+QString AppScriptObject::installAsset(QString collection, QString id,
+    QJSValue archive, QString sha256)
+{
+    const auto directoryName = getAssetDirectoryName(collection);
+    if (!directoryName) {
+        throwJsError("Invalid asset collection: " + collection);
+        return {};
+    }
+
+    static const auto idPattern = QRegularExpression(
+        QStringLiteral("^[a-z0-9]+(?:-[a-z0-9]+)*$"));
+    if (!idPattern.match(id).hasMatch()) {
+        throwJsError("Invalid asset id: " + id);
+        return {};
+    }
+
+    auto data = QByteArray();
+    if (!getBinaryData(archive, &data)) {
+        throwJsError("Asset archive must be an ArrayBuffer");
+        return {};
+    }
+
+    if (!sha256.isEmpty()) {
+        const auto actual = QCryptographicHash::hash(
+            data, QCryptographicHash::Sha256).toHex();
+        if (actual.compare(sha256.toLatin1(), Qt::CaseInsensitive) != 0) {
+            throwJsError("Asset archive checksum mismatch");
+            return {};
+        }
+    }
+
+    const auto userDirectory = getUserDirectory(*directoryName);
+    if (!userDirectory) {
+        throwJsError("Creating the user asset directory failed");
+        return {};
+    }
+
+    auto temporaryDirectory = QTemporaryDir(
+        userDirectory->filePath(QStringLiteral(".install-XXXXXX")));
+    if (!temporaryDirectory.isValid()) {
+        throwJsError("Extracting asset archive failed");
+        return {};
+    }
+    auto error = QString();
+    if (!extractZipArchive(
+            data, temporaryDirectory.path(), id, &error)) {
+        throwJsError(error);
+        return {};
+    }
+
+    const auto extractedPath = temporaryDirectory.filePath(id);
+    const auto targetPath = userDirectory->filePath(id);
+    if (QFileInfo::exists(targetPath) && !QFileInfo(targetPath).isDir()) {
+        throwJsError("Asset destination is not a directory: " + targetPath);
+        return {};
+    }
+
+    auto backupPath = QString();
+    if (QFileInfo::exists(targetPath)) {
+        backupPath = userDirectory->filePath(QStringLiteral(".%1-backup-%2")
+                .arg(id, QUuid::createUuid().toString(QUuid::Id128)));
+        if (!QDir().rename(targetPath, backupPath)) {
+            throwJsError("Replacing the installed asset failed: " + id);
+            return {};
+        }
+    }
+
+    if (!QDir().rename(extractedPath, targetPath)) {
+        if (!backupPath.isEmpty())
+            QDir().rename(backupPath, targetPath);
+        throwJsError("Installing the asset failed: " + id);
+        return {};
+    }
+
+    if (!backupPath.isEmpty())
+        QDir(backupPath).removeRecursively();
+    return QDir::toNativeSeparators(targetPath);
 }

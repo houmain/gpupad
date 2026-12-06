@@ -85,6 +85,10 @@ public:
     Q_INVOKABLE QJSValue readTextFile(QString fileName);
     Q_INVOKABLE QJSValue readBinaryFile(QString fileName);
     Q_INVOKABLE QJSValue enumerateCameras();
+    Q_INVOKABLE QStringList assetDirectories(QString collection);
+    Q_INVOKABLE QString userAssetDirectory(QString collection);
+    Q_INVOKABLE QString installAsset(QString collection, QString id,
+        QJSValue archive, QString sha256 = {});
     Q_INVOKABLE QJSValue createSessionRenderer(QVariantMap options);
     Q_INVOKABLE QJSValue createMediaEncoder(QVariantMap options);
     Q_INVOKABLE void evaluate(bool reset = false);
