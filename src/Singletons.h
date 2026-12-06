@@ -44,6 +44,7 @@ public:
     static InputState &inputState();
     static CustomActions &customActions();
     static ScriptEngine &defaultScriptEngine();
+    static bool isHeadless();
     static void setScriptGlobal(const QString &name, const QString &value);
     static QMap<QString, QString> scriptGlobals();
 
@@ -65,6 +66,7 @@ private:
     std::unique_ptr<InputState> mInputState;
     std::unique_ptr<CustomActions> mCustomActions;
     std::shared_ptr<ScriptEngine> mDefaultScriptEngine;
+    bool mHeadless{};
     QMutex mScriptGlobalsMutex;
     QMap<QString, QString> mScriptGlobals;
     std::shared_ptr<Renderer> mVKRenderer;

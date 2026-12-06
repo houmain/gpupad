@@ -10,6 +10,7 @@
 #include "render/ProcessSource.h"
 #include <QApplication>
 #include <QJSEngine>
+#include <QPointer>
 #include <QTextStream>
 #include <cstring>
 #include <utility>
@@ -527,6 +528,22 @@ void AppScriptObject::loadSession(QString fileName)
         return throwJsError(
             "Sessions can only be loaded from a main-thread script");
 
+    fileName = toNativeCanonicalAbsoluteFilePath(fileName);
+    if (Singletons::isHeadless())
+        return loadSessionNow(fileName);
+
+    const auto self = QPointer<AppScriptObject>(this);
+    QMetaObject::invokeMethod(mMainThreadObject,
+        [self, fileName]() {
+            if (self)
+                self->loadSessionNow(fileName);
+        },
+        Qt::QueuedConnection);
+}
+
+void AppScriptObject::loadSessionNow(const QString &fileName)
+{
+    Q_ASSERT(onMainThread());
     auto &sync = Singletons::synchronizeLogic();
     sync.setEvaluationMode(EvaluationMode::Paused);
     sync.finishEvaluation();
@@ -534,7 +551,6 @@ void AppScriptObject::loadSession(QString fileName)
     Singletons::editorManager().closeAllEditors(false);
     closeSession();
 
-    fileName = toNativeCanonicalAbsoluteFilePath(fileName);
     if (!Singletons::sessionModel().load(fileName))
         return throwJsError("Loading session failed: " + fileName);
 

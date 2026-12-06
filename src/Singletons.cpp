@@ -211,6 +211,11 @@ QMap<QString, QString> Singletons::scriptGlobals()
     return sInstance->mScriptGlobals;
 }
 
+bool Singletons::isHeadless()
+{
+    return sInstance->mHeadless;
+}
+
 Singletons::Singletons(QMainWindow *window)
     : mSettings(std::make_unique<Settings>())
     , mFileCache(std::make_unique<FileCache>())
@@ -220,6 +225,7 @@ Singletons::Singletons(QMainWindow *window)
     , mSessionModel(std::make_unique<SessionModel>())
     , mInputState(std::make_unique<InputState>())
     , mCustomActions(std::make_unique<CustomActions>())
+    , mHeadless(window == nullptr)
 {
     Q_ASSERT(onMainThread());
     sInstance = this;

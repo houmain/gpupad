@@ -198,6 +198,7 @@ private:
     QJSValue insertItemAt(const Item *parent, int row, QJSValue object);
     QVariant processShader(const QString &fileName, SourceType sourceType,
         QString processType);
+    void loadSessionNow(const QString &fileName);
 
     template <typename... Args>
     QJSValue callFunction(const QJSValue &function, Args &&...args)

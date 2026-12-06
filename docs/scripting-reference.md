@@ -26,7 +26,7 @@ GPUpad provides `Int64` and `Uint64` scalar values since ECMAScript `BigInt` typ
 ### Session
 
 - `session: Item` - Root Session Item, or the nearest Component root while a Script or expression inside that Component is being evaluated.
-- `loadSession(fileName: String): void` - Pauses evaluation, closes editors, clears the current Session, and loads `fileName`.
+- `loadSession(fileName: String): void` - Pauses evaluation, closes editors, clears the current Session, and loads `fileName`. Unless running in headless mode, this executes asynchronously.
 - `saveSession(fileName: String): void` - Saves the current Session to `fileName` and makes it the active Session file.
 - `closeSession(): void` - Clears the current Session and invalidates existing Item trackers and wrappers.
 - `messages: [Message]` - Current snapshot of application diagnostics, not an append-only log. Each Message has a process-wide monotonically increasing `id: Number`, `severity: "INFO|WARNING|ERROR"`, and `text: String`, with optional `fileName: String`, `line: Number`, and `itemId: Number`. A message remains while its evaluator, compiler, or resource retains it and may disappear when that producer is reset, recompiled, replaced, or removed. IDs are not reused during the process lifetime, so clients can compare snapshots without mistaking an older diagnostic for a new one.
