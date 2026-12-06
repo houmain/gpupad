@@ -148,6 +148,7 @@ set(SOURCES
   src/scripting/objects/ItemScriptObject.cpp
   src/scripting/objects/MediaEncoderScriptObject.cpp
   src/scripting/objects/SessionRendererScriptObject.cpp
+  src/scripting/objects/WebScriptObject.cpp
   src/session/Item.cpp
   src/resources.qrc
   src/session/properties/AccelerationStructureProperties.ui
@@ -453,7 +454,9 @@ endif()
 
 # Qt6 -------------------------
 find_package(Qt6 REQUIRED COMPONENTS Widgets Qml Network)
-target_link_libraries(${PROJECT_NAME} PRIVATE Qt6::Widgets Qt6::Qml Qt6::Network)
+target_link_libraries(${PROJECT_NAME} PRIVATE
+    Qt6::Widgets Qt6::Qml Qt6::Network)
+
 # miniz -------------------------
 set(GPUPAD_MINIZ_GIT_REPOSITORY
     "https://github.com/richgel999/miniz.git" CACHE STRING

@@ -104,6 +104,15 @@ A reflected native Library exposes each exported function as a JavaScript functi
 - `userAssetDirectory(collection: "sessions|actions|libs"): String` - Writable user directory for the selected asset collection.
 - `installAsset(collection: "sessions|actions|libs", id: String, archive: ArrayBuffer, sha256: String = ""): String` - Validates and extracts a ZIP archive into the writable collection directory, replacing the same asset ID. The archive must contain one kebab-case root directory matching `id`; unsafe paths and symbolic links are rejected. Returns the installed asset directory.
 
+### Web
+
+- `web: Web` - Synchronous HTTP(S) access for actions.
+
+**Web:**
+
+- `getText(url: String): String` - Downloads a resource and decodes it as UTF-8. Invalid URLs, network failures, and non-success HTTP responses throw.
+- `getBinary(url: String): ArrayBuffer` - Downloads a resource as bytes. Invalid URLs, network failures, and non-success HTTP responses throw.
+
 ### Cameras
 
 Camera input is provided by a Texture with `sourceType: "Video"` and a `.camera` file as its `fileName`. An empty `.camera` file selects the default camera and its first supported format. A JSON object can select a device and format using values returned by `app.enumerateCameras()`:

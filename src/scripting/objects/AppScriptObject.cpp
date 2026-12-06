@@ -1,6 +1,7 @@
 
 #include "AppScriptObject.h"
 #include "KeyboardScriptObject.h"
+#include "WebScriptObject.h"
 #include "EditorScriptObject.h"
 #include "MouseScriptObject.h"
 #include "LibraryScriptObject.h"
@@ -75,10 +76,12 @@ AppScriptObject::AppScriptObject(const ScriptEnginePtr &enginePtr,
     , mBasePath(basePath)
     , mMouseScriptObject(new MouseScriptObject(this))
     , mKeyboardScriptObject(new KeyboardScriptObject(this))
+    , mWebScriptObject(new WebScriptObject(mJsEngine, this))
 {
     Q_ASSERT(mBasePath.isAbsolute());
     mMouseProperty = mJsEngine->newQObject(mMouseScriptObject);
     mKeyboardProperty = mJsEngine->newQObject(mKeyboardScriptObject);
+    mWebProperty = mJsEngine->newQObject(mWebScriptObject);
     mDateProperty = mJsEngine->newArray(4);
 
     mMainThreadObject = new QObject();

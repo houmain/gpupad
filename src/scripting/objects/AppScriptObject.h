@@ -15,6 +15,7 @@ struct Shader;
 class SessionModel;
 class MouseScriptObject;
 class KeyboardScriptObject;
+class WebScriptObject;
 class EditorScriptObject;
 class ItemScriptObject;
 class IScriptRenderSession;
@@ -34,6 +35,7 @@ class AppScriptObject final : public QObject
     Q_PROPERTY(QJSValue session READ session)
     Q_PROPERTY(QJSValue mouse READ mouse CONSTANT)
     Q_PROPERTY(QJSValue keyboard READ keyboard CONSTANT)
+    Q_PROPERTY(QJSValue web READ web CONSTANT)
     Q_PROPERTY(
         QJSValue currentEditor READ currentEditor NOTIFY currentEditorChanged)
     Q_PROPERTY(QJsonObject palette READ palette NOTIFY paletteChanged)
@@ -61,6 +63,7 @@ public:
     QJSValue session();
     QJSValue mouse() { return mMouseProperty; }
     QJSValue keyboard() { return mKeyboardProperty; }
+    QJSValue web() { return mWebProperty; }
     QJSValue currentEditor();
     QJsonObject palette() const;
     QJsonArray messages() const;
@@ -227,10 +230,12 @@ private:
     QDir mBasePath;
     MouseScriptObject *mMouseScriptObject{ };
     KeyboardScriptObject *mKeyboardScriptObject{ };
+    WebScriptObject *mWebScriptObject{ };
     std::map<EditorScriptObject *, QJSValue> mEditorScriptObjects;
 
     QJSValue mMouseProperty;
     QJSValue mKeyboardProperty;
+    QJSValue mWebProperty;
     QJSValue mDateProperty;
     QMap<QString, QJSValue> mLoadedLibraries;
     QObject *mMainThreadObject{ };
