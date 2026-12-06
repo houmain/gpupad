@@ -1,0 +1,10 @@
+{
+  "name": "Generate Mesh",
+  "description": "Generate configurable procedural mesh geometry and insert it into the current session.",
+  "tags": [
+    "geometry",
+    "mesh",
+    "procedural"
+  ]
+}
+

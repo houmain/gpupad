@@ -1,0 +1,11 @@
+{
+  "name": "glMatrix",
+  "description": "High-performance JavaScript matrix and vector operations.",
+  "tags": [
+    "javascript",
+    "math",
+    "matrix",
+    "vector"
+  ]
+}
+

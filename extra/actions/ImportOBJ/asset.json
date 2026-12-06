@@ -1,0 +1,10 @@
+{
+  "name": "Import Wavefront OBJ",
+  "description": "Import Wavefront OBJ geometry into the current session.",
+  "tags": [
+    "import",
+    "mesh",
+    "obj"
+  ]
+}
+
