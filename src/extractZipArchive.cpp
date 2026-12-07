@@ -33,22 +33,25 @@ namespace {
 } // namespace
 
 bool extractZipArchive(const QByteArray &data,
-    const QString &destinationDirectory, const QString &rootDirectory,
+    const QString &destinationDirectory, QString *rootDirectory,
     QString *error)
 {
+    if (rootDirectory)
+        rootDirectory->clear();
     if (error)
         error->clear();
 
     auto zipReader = mz_zip_archive{};
     if (!mz_zip_reader_init_mem(&zipReader, data.constData(),
             static_cast<size_t>(data.size()), 0)) {
-        setError(error, "Reading asset archive failed");
+        setError(error, "Reading ZIP archive failed");
         return false;
     }
     const auto archiveGuard = qScopeGuard(
         [&zipReader]() { mz_zip_reader_end(&zipReader); });
 
     auto entries = QList<ArchiveEntry>();
+    auto archiveRoot = QString();
     auto hasFiles = false;
     auto uncompressedSize = mz_uint64{};
     constexpr auto MaximumUncompressedSize = mz_uint64(2) * 1024 * 1024 * 1024;
@@ -63,25 +66,29 @@ bool extractZipArchive(const QByteArray &data,
                    fileNameSize)
                 != fileNameSize
             || fileName.back() != '\0') {
-            setError(error, "Reading asset archive entry failed");
+            setError(error, "Reading ZIP archive entry failed");
             return false;
         }
         fileName.chop(1);
         if (fileName.isEmpty() || fileName.contains('\0')
             || !mz_zip_reader_file_stat(&zipReader, index, &stat)) {
-            setError(error, "Reading asset archive entry failed");
+            setError(error, "Reading ZIP archive entry failed");
             return false;
         }
 
         const auto path = QString::fromUtf8(fileName);
         if (path.toUtf8() != fileName) {
-            setError(error, "Invalid UTF-8 path in asset archive");
+            setError(error, "Invalid UTF-8 path in ZIP archive");
             return false;
         }
-        const auto cleanPath = QDir::cleanPath(path);
         const auto isDirectory = static_cast<bool>(stat.m_is_directory);
-        const auto rootDirectoryEntry =
-            (cleanPath == rootDirectory && isDirectory);
+        const auto canonicalPath =
+            (isDirectory && path.endsWith('/') ? path.chopped(1) : path);
+        const auto cleanPath = QDir::cleanPath(canonicalPath);
+        const auto separator = cleanPath.indexOf('/');
+        const auto entryRoot =
+            (separator < 0 ? cleanPath : cleanPath.left(separator));
+        const auto rootDirectoryEntry = separator < 0 && isDirectory;
         const auto creatorSystem = stat.m_version_made_by >> 8;
         const auto unixMode = stat.m_external_attr >> 16;
         constexpr auto UnixCreatorSystem = 3;
@@ -90,24 +97,30 @@ bool extractZipArchive(const QByteArray &data,
         const auto isSymlink = creatorSystem == UnixCreatorSystem
             && (unixMode & UnixFileTypeMask) == UnixSymlink;
         if (path.contains('\\') || QDir::isAbsolutePath(path)
-            || (!rootDirectoryEntry && cleanPath != path)
-            || (!rootDirectoryEntry
-                && !path.startsWith(rootDirectory + '/'))
+            || cleanPath != canonicalPath || entryRoot.isEmpty()
+            || entryRoot == "." || entryRoot == ".."
+            || (separator < 0 && !rootDirectoryEntry)
             || isSymlink) {
-            setError(error, "Unsafe path in asset archive: " + path);
+            setError(error, "Unsafe path in ZIP archive: " + path);
+            return false;
+        }
+        if (archiveRoot.isEmpty()) {
+            archiveRoot = entryRoot;
+        } else if (archiveRoot != entryRoot) {
+            setError(error, "ZIP archive has multiple root directories");
             return false;
         }
         if (!isDirectory) {
             if (!stat.m_is_supported) {
                 setError(error,
-                    "Unsupported entry in asset archive: " + path);
+                    "Unsupported entry in ZIP archive: " + path);
                 return false;
             }
             hasFiles = true;
             if (stat.m_uncomp_size > MaximumUncompressedSize
                 || uncompressedSize
                     > MaximumUncompressedSize - stat.m_uncomp_size) {
-                setError(error, "Asset archive is too large");
+                setError(error, "ZIP archive is too large");
                 return false;
             }
             uncompressedSize += stat.m_uncomp_size;
@@ -115,7 +128,7 @@ bool extractZipArchive(const QByteArray &data,
         entries.append({ index, cleanPath, isDirectory });
     }
     if (!hasFiles) {
-        setError(error, "Asset archive is empty");
+        setError(error, "ZIP archive is empty");
         return false;
     }
 
@@ -124,19 +137,19 @@ bool extractZipArchive(const QByteArray &data,
             QDir(destinationDirectory).filePath(entry.path);
         if (entry.isDirectory) {
             if (!QDir().mkpath(destination)) {
-                setError(error, "Extracting asset archive failed");
+                setError(error, "Extracting ZIP archive failed");
                 return false;
             }
             continue;
         }
         if (!QDir().mkpath(QFileInfo(destination).path())) {
-            setError(error, "Extracting asset archive failed");
+            setError(error, "Extracting ZIP archive failed");
             return false;
         }
         auto file = QSaveFile(destination);
         if (!file.open(QIODevice::WriteOnly)) {
             setError(error,
-                "Creating extracted asset file failed: " + entry.path);
+                "Creating extracted archive file failed: " + entry.path);
             return false;
         }
         if (!mz_zip_reader_extract_to_callback(&zipReader, entry.index,
@@ -144,21 +157,22 @@ bool extractZipArchive(const QByteArray &data,
             const auto minizError = QString::fromLatin1(
                 mz_zip_get_error_string(mz_zip_get_last_error(&zipReader)));
             setError(error,
-                "Extracting asset archive failed: " + minizError);
+                "Extracting ZIP archive failed: " + minizError);
             return false;
         }
         if (!file.commit()) {
             setError(error,
-                "Committing extracted asset file failed: " + entry.path);
+                "Committing extracted archive file failed: " + entry.path);
             return false;
         }
     }
 
-    const auto extractedRoot =
-        QDir(destinationDirectory).filePath(rootDirectory);
+    const auto extractedRoot = QDir(destinationDirectory).filePath(archiveRoot);
     if (!QFileInfo(extractedRoot).isDir()) {
-        setError(error, "Asset archive has no matching root directory");
+        setError(error, "ZIP archive has no root directory");
         return false;
     }
+    if (rootDirectory)
+        *rootDirectory = archiveRoot;
     return true;
 }

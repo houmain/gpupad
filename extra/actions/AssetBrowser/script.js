@@ -16,6 +16,11 @@ function joinPath(directory, name) {
   return normalizedPath(directory) + "/" + name
 }
 
+function fileUrl(fileName) {
+  const path = normalizedPath(fileName)
+  return encodeURI("file://" + (path.startsWith("/") ? "" : "/") + path)
+}
+
 function parentDirectory(fileName) {
   const path = normalizedPath(fileName)
   return path.substring(0, path.lastIndexOf("/"))
@@ -97,16 +102,21 @@ class AssetBrowser {
 
             const readmeFiles = app.enumerateFiles(
               joinPath(directory, "README.md"))
-            result.set(key, Object.assign({}, metadata, {
+            const previewFiles = app.enumerateFiles(
+              joinPath(directory, "preview.png"))
+            const localAsset = Object.assign({}, metadata, {
               id,
               entry: baseName(entry),
               localEntry: entry,
               collection,
               installed: true,
               bundled: normalizedRoot !== userDirectory,
-              readmeText: readmeFiles.length
-                ? app.readTextFile(readmeFiles[0]) : "",
-            }))
+            })
+            if (readmeFiles.length)
+              localAsset.readmeText = app.readTextFile(readmeFiles[0])
+            if (previewFiles.length)
+              localAsset.preview = { url: fileUrl(previewFiles[0]) }
+            result.set(key, localAsset)
           }
           catch (error) {
             console.warn("Ignoring invalid local asset metadata:", metadataFile,
@@ -121,6 +131,7 @@ class AssetBrowser {
   refresh(selectedId = "") {
     this.ui.busy = true
     this.ui.statusText = "Loading asset catalog..."
+    this.readmeCache.clear()
 
     const local = this.localAssets()
     const assets = []
@@ -133,12 +144,17 @@ class AssetBrowser {
         for (const remoteAsset of (catalog[collection] || [])) {
           const key = collection + "/" + remoteAsset.id
           const localAsset = local.get(key)
-          assets.push(Object.assign({}, remoteAsset, {
+          const asset = Object.assign({}, remoteAsset, {
             collection,
             installed: !!localAsset,
             bundled: !!localAsset?.bundled,
             localEntry: localAsset?.localEntry,
-          }))
+          })
+          if (localAsset?.preview)
+            asset.preview = localAsset.preview
+          if (localAsset?.readmeText !== undefined)
+            asset.readmeText = localAsset.readmeText
+          assets.push(asset)
           local.delete(key)
         }
       }
@@ -176,9 +192,12 @@ class AssetBrowser {
     this.ui.busy = true
     this.ui.statusText = "Downloading " + asset.name + "..."
     try {
+      if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(asset.id))
+        throw new Error("Invalid asset id: " + asset.id)
       const archive = app.web.getBinary(asset.archive.url)
-      const directory = app.installAsset(
-        asset.collection, asset.id, archive, asset.archive.sha256 || "")
+      const directory = app.extractArchive(
+        joinPath(app.userAssetDirectory(asset.collection), asset.id),
+        archive, asset.archive.sha256 || "")
       const entry = joinPath(directory, asset.entry)
       if (loadAfter && asset.collection === "sessions") {
         app.loadSession(entry)

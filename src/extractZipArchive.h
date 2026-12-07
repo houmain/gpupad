@@ -4,5 +4,5 @@
 #include <QString>
 
 bool extractZipArchive(const QByteArray &data,
-    const QString &destinationDirectory, const QString &rootDirectory,
+    const QString &destinationDirectory, QString *rootDirectory,
     QString *error = nullptr);

@@ -21,7 +21,6 @@
 #include <QApplication>
 #include <QCryptographicHash>
 #include <QDirIterator>
-#include <QRegularExpression>
 #include <QSaveFile>
 #include <QTemporaryDir>
 #include <QUuid>
@@ -699,25 +698,20 @@ QString AppScriptObject::userAssetDirectory(QString collection)
     return directory ? directory->absolutePath() : QString();
 }
 
-QString AppScriptObject::installAsset(QString collection, QString id,
-    QJSValue archive, QString sha256)
+QString AppScriptObject::extractArchive(QString directory, QJSValue archive,
+    QString sha256)
 {
-    const auto directoryName = getAssetDirectoryName(collection);
-    if (!directoryName) {
-        throwJsError("Invalid asset collection: " + collection);
-        return {};
-    }
-
-    static const auto idPattern = QRegularExpression(
-        QStringLiteral("^[a-z0-9]+(?:-[a-z0-9]+)*$"));
-    if (!idPattern.match(id).hasMatch()) {
-        throwJsError("Invalid asset id: " + id);
+    directory = toNativeCanonicalAbsoluteFilePath(directory);
+    const auto targetInfo = QFileInfo(directory);
+    if (directory.isEmpty() || FileDialog::isUntitled(directory)
+        || QDir(directory).isRoot() || targetInfo.fileName().isEmpty()) {
+        throwJsError("Invalid archive destination: " + directory);
         return {};
     }
 
     auto data = QByteArray();
     if (!getBinaryData(archive, &data)) {
-        throwJsError("Asset archive must be an ArrayBuffer");
+        throwJsError("Archive must be an ArrayBuffer");
         return {};
     }
 
@@ -725,43 +719,47 @@ QString AppScriptObject::installAsset(QString collection, QString id,
         const auto actual = QCryptographicHash::hash(
             data, QCryptographicHash::Sha256).toHex();
         if (actual.compare(sha256.toLatin1(), Qt::CaseInsensitive) != 0) {
-            throwJsError("Asset archive checksum mismatch");
+            throwJsError("Archive checksum mismatch");
             return {};
         }
     }
 
-    const auto userDirectory = getUserDirectory(*directoryName);
-    if (!userDirectory) {
-        throwJsError("Creating the user asset directory failed");
+    const auto parentDirectory = targetInfo.dir();
+    if (!QDir().mkpath(parentDirectory.absolutePath())) {
+        throwJsError("Creating the archive destination failed: "
+            + parentDirectory.absolutePath());
         return {};
     }
 
     auto temporaryDirectory = QTemporaryDir(
-        userDirectory->filePath(QStringLiteral(".install-XXXXXX")));
+        parentDirectory.filePath(QStringLiteral(".extract-XXXXXX")));
     if (!temporaryDirectory.isValid()) {
-        throwJsError("Extracting asset archive failed");
+        throwJsError("Creating the archive extraction directory failed");
         return {};
     }
+    auto rootDirectory = QString();
     auto error = QString();
     if (!extractZipArchive(
-            data, temporaryDirectory.path(), id, &error)) {
+            data, temporaryDirectory.path(), &rootDirectory, &error)) {
         throwJsError(error);
         return {};
     }
 
-    const auto extractedPath = temporaryDirectory.filePath(id);
-    const auto targetPath = userDirectory->filePath(id);
+    const auto extractedPath = temporaryDirectory.filePath(rootDirectory);
+    const auto targetPath = targetInfo.absoluteFilePath();
     if (QFileInfo::exists(targetPath) && !QFileInfo(targetPath).isDir()) {
-        throwJsError("Asset destination is not a directory: " + targetPath);
+        throwJsError("Archive destination is not a directory: " + targetPath);
         return {};
     }
 
     auto backupPath = QString();
     if (QFileInfo::exists(targetPath)) {
-        backupPath = userDirectory->filePath(QStringLiteral(".%1-backup-%2")
-                .arg(id, QUuid::createUuid().toString(QUuid::Id128)));
+        backupPath = parentDirectory.filePath(QStringLiteral(".%1-backup-%2")
+                .arg(targetInfo.fileName(),
+                    QUuid::createUuid().toString(QUuid::Id128)));
         if (!QDir().rename(targetPath, backupPath)) {
-            throwJsError("Replacing the installed asset failed: " + id);
+            throwJsError("Replacing the archive destination failed: "
+                + targetPath);
             return {};
         }
     }
@@ -769,7 +767,7 @@ QString AppScriptObject::installAsset(QString collection, QString id,
     if (!QDir().rename(extractedPath, targetPath)) {
         if (!backupPath.isEmpty())
             QDir().rename(backupPath, targetPath);
-        throwJsError("Installing the asset failed: " + id);
+        throwJsError("Moving the extracted archive failed: " + targetPath);
         return {};
     }
 

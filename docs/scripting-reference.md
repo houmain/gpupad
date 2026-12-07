@@ -102,7 +102,7 @@ A reflected native Library exposes each exported function as a JavaScript functi
 
 - `assetDirectories(collection: "sessions|actions|libs"): [String]` - Application directories searched for the selected asset collection, in precedence order.
 - `userAssetDirectory(collection: "sessions|actions|libs"): String` - Writable user directory for the selected asset collection.
-- `installAsset(collection: "sessions|actions|libs", id: String, archive: ArrayBuffer, sha256: String = ""): String` - Validates and extracts a ZIP archive into the writable collection directory, replacing the same asset ID. The archive must contain one kebab-case root directory matching `id`; unsafe paths and symbolic links are rejected. Returns the installed asset directory.
+- `extractArchive(directory: String, archive: ArrayBuffer, sha256: String = ""): String` - Validates a single-root ZIP archive and atomically replaces `directory` with its contents. Unsafe paths and symbolic links are rejected. When supplied, `sha256` must match the archive. Returns the extracted directory.
 
 ### Web
 

@@ -42,6 +42,11 @@ Item {
     readmeText = script.readme(asset)
   }
 
+  function isSelected(asset) {
+    return selectedAsset?.id === asset.id
+      && selectedAsset?.collection === asset.collection
+  }
+
   Component.onCompleted: script.initializeUi(root)
 
   ColumnLayout {
@@ -68,7 +73,7 @@ Item {
       ComboBox {
         id: tagFilter
         model: ["All tags"]
-        onCurrentIndexChanged: root.applyFilters()
+        onActivated: root.applyFilters()
       }
 
       TextField {
@@ -88,66 +93,100 @@ Item {
     SplitView {
       Layout.fillWidth: true
       Layout.fillHeight: true
-      orientation: Qt.Horizontal
+      orientation: Qt.Vertical
 
       Frame {
-        SplitView.preferredWidth: 390
-        SplitView.minimumWidth: 280
+        SplitView.fillWidth: true
+        SplitView.preferredHeight: 390
+        SplitView.minimumHeight: 210
 
-        ListView {
-          id: assetList
+        GridView {
+          id: assetGrid
           anchors.fill: parent
           clip: true
-          spacing: 2
+          cellWidth: Math.max(190,
+            Math.floor(width / Math.max(1, Math.floor(width / 220))))
+          cellHeight: 190
           model: root.filteredAssets
 
           ScrollBar.vertical: ScrollBar {}
 
           delegate: Rectangle {
             required property var modelData
-            width: assetList.width
-            height: 66
-            radius: 3
-            color: root.selectedAsset?.id === modelData.id
-              ? palette.highlight : (hover.hovered ? palette.alternateBase : palette.base)
-
-            HoverHandler { id: hover }
-            TapHandler { onTapped: root.selectAsset(modelData) }
+            width: assetGrid.cellWidth - 8
+            height: assetGrid.cellHeight - 8
+            radius: 5
+            color: mouse.containsMouse ? palette.alternateBase : palette.base
+            border.width: root.isSelected(modelData) ? 2 : 1
+            border.color: root.isSelected(modelData)
+              ? palette.highlight : palette.mid
 
             Column {
               anchors.fill: parent
-              anchors.margins: 8
-              spacing: 3
+              anchors.margins: 6
+              spacing: 5
 
-              Row {
-                spacing: 7
-                Label {
-                  text: modelData.name
-                  font.bold: true
-                  color: root.selectedAsset?.id === modelData.id
-                    ? palette.highlightedText : palette.text
+              Rectangle {
+                width: parent.width
+                height: 118
+                radius: 3
+                color: palette.alternateBase
+                clip: true
+
+                Image {
+                  anchors.fill: parent
+                  anchors.margins: 3
+                  source: modelData.preview?.url || ""
+                  fillMode: Image.PreserveAspectFit
+                  asynchronous: true
+                  cache: true
+                  visible: source !== ""
                 }
+
                 Label {
+                  anchors.centerIn: parent
+                  visible: !modelData.preview?.url
                   text: script.collectionTitle(modelData)
-                  opacity: 0.65
-                  color: root.selectedAsset?.id === modelData.id
-                    ? palette.highlightedText : palette.text
+                  opacity: 0.5
                 }
               }
+
               Label {
                 width: parent.width
+                text: modelData.name
+                font.bold: true
                 elide: Text.ElideRight
-                text: modelData.tags.join(" · ")
-                opacity: 0.75
-                color: root.selectedAsset?.id === modelData.id
-                  ? palette.highlightedText : palette.text
+              }
+
+              Label {
+                width: parent.width
+                text: script.collectionTitle(modelData)
+                  + (modelData.bundled ? " · Bundled"
+                    : modelData.installed ? " · Installed" : "")
+                opacity: 0.65
+                elide: Text.ElideRight
               }
             }
+
+            MouseArea {
+              id: mouse
+              anchors.fill: parent
+              hoverEnabled: true
+              onClicked: root.selectAsset(modelData)
+              onDoubleClicked: {
+                root.selectAsset(modelData)
+                script.open(modelData)
+              }
+            }
+
+            ToolTip.visible: mouse.containsMouse
+            ToolTip.text: modelData.description
+            ToolTip.delay: 700
           }
 
           Label {
             anchors.centerIn: parent
-            visible: assetList.count === 0
+            visible: assetGrid.count === 0
             text: "No matching assets"
             opacity: 0.7
           }
@@ -156,55 +195,44 @@ Item {
 
       Frame {
         SplitView.fillWidth: true
-        SplitView.minimumWidth: 360
+        SplitView.fillHeight: true
+        SplitView.minimumHeight: 150
 
         ScrollView {
+          id: detailsScroll
           anchors.fill: parent
           clip: true
 
           ColumnLayout {
-            width: parent.width
-            spacing: 12
+            width: detailsScroll.availableWidth
+            spacing: 10
 
-            Label {
+            RowLayout {
               Layout.fillWidth: true
-              text: root.selectedAsset?.name || "Select an asset"
-              font.pixelSize: 24
-              font.bold: true
-              wrapMode: Text.Wrap
-            }
-
-            Label {
-              visible: !!root.selectedAsset
-              text: root.selectedAsset
-                ? script.collectionTitle(root.selectedAsset)
-                  + (root.selectedAsset.bundled ? " · Bundled"
-                    : root.selectedAsset.installed ? " · Installed" : "")
-                : ""
-              opacity: 0.7
-            }
-
-            Rectangle {
-              Layout.fillWidth: true
-              Layout.preferredHeight: 250
-              visible: !!root.selectedAsset
-              color: palette.alternateBase
-              radius: 4
-
-              Image {
-                anchors.fill: parent
-                anchors.margins: 6
-                source: root.selectedAsset?.preview?.url || ""
-                fillMode: Image.PreserveAspectFit
-                asynchronous: true
-                visible: source !== ""
-              }
 
               Label {
-                anchors.centerIn: parent
-                visible: !root.selectedAsset?.preview?.url
-                text: "No preview available"
-                opacity: 0.55
+                Layout.fillWidth: true
+                text: root.selectedAsset?.name || "Select an asset"
+                font.pixelSize: 22
+                font.bold: true
+                wrapMode: Text.Wrap
+              }
+
+              Button {
+                visible: root.selectedAsset?.collection === "sessions"
+                enabled: !root.busy
+                text: root.selectedAsset?.installed
+                  ? "Load" : "Download and Load"
+                onClicked: script.open(root.selectedAsset)
+              }
+
+              Button {
+                visible: !!root.selectedAsset?.archive
+                  && (root.selectedAsset?.collection !== "sessions"
+                    || root.selectedAsset?.installed)
+                enabled: !root.busy
+                text: root.selectedAsset?.installed ? "Reinstall" : "Download"
+                onClicked: script.install(root.selectedAsset)
               }
             }
 
@@ -218,9 +246,10 @@ Item {
             Label {
               Layout.fillWidth: true
               visible: !!root.selectedAsset
-              text: root.selectedAsset ? root.selectedAsset.tags.join("  ·  ") : ""
+              text: root.selectedAsset
+                ? root.selectedAsset.tags.join("  ·  ") : ""
               wrapMode: Text.Wrap
-              opacity: 0.75
+              opacity: 0.7
             }
 
             Label {
@@ -230,33 +259,6 @@ Item {
               textFormat: Text.MarkdownText
               wrapMode: Text.Wrap
               onLinkActivated: link => Qt.openUrlExternally(link)
-            }
-
-            RowLayout {
-              visible: !!root.selectedAsset
-
-              Button {
-                visible: root.selectedAsset?.collection === "sessions"
-                enabled: !root.busy
-                text: root.selectedAsset?.installed ? "Load" : "Download and Load"
-                onClicked: script.open(root.selectedAsset)
-              }
-
-              Button {
-                visible: !!root.selectedAsset?.archive
-                  && (root.selectedAsset?.collection !== "sessions"
-                    || root.selectedAsset?.installed)
-                enabled: !root.busy
-                text: root.selectedAsset?.installed ? "Reinstall" : "Download"
-                onClicked: script.install(root.selectedAsset)
-              }
-
-              Label {
-                visible: !!root.selectedAsset?.bundled
-                  && !root.selectedAsset?.archive
-                text: "Included with GPUpad"
-                opacity: 0.7
-              }
             }
           }
         }
