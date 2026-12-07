@@ -1,4 +1,5 @@
 #include "SynchronizeLogic.h"
+#include "FileDialog.h"
 #include "FileCache.h"
 #include "Singletons.h"
 #include "InputState.h"
@@ -708,8 +709,30 @@ void SynchronizeLogic::handleSessionFileNameChanged(const QString &fileName)
     Q_ASSERT(FileDialog::isEmptyOrUntitled(fileName)
         || QDir::current() == QFileInfo(fileName).dir());
     mSessionReloadTimer->stop();
+    const auto changed = (mSessionFileName != fileName);
     mSessionFileName = fileName;
     Singletons::fileCache().setSessionFileWatch(fileName);
+    if (changed)
+        Q_EMIT sessionFileNameChanged(fileName);
+}
+
+bool SynchronizeLogic::loadSession(const QString &fileName,
+    bool strictProperties, QString *errorMessage)
+{
+    mSessionReloadTimer->stop();
+
+    const auto previousDirectory = QDir::currentPath();
+    auto &fileCache = Singletons::fileCache();
+    fileCache.setSessionFileWatch({ });
+    if (!mModel.load(fileName, strictProperties, errorMessage)) {
+        QDir::setCurrent(previousDirectory);
+        fileCache.setSessionFileWatch(mSessionFileName);
+        return false;
+    }
+
+    handleSessionFileNameChanged(fileName);
+    Q_EMIT sessionLoaded(fileName);
+    return true;
 }
 
 bool SynchronizeLogic::saveSession(const QString &fileName)

@@ -290,6 +290,10 @@ MainWindow::MainWindow(QWidget *parent)
     auto &synchronizeLogic = Singletons::synchronizeLogic();
     connect(&synchronizeLogic, &SynchronizeLogic::waitingForSync, this,
         &MainWindow::waitForSync);
+    connect(&synchronizeLogic, &SynchronizeLogic::sessionFileNameChanged,
+        this, &MainWindow::handleSessionFileNameChanged);
+    connect(&synchronizeLogic, &SynchronizeLogic::sessionLoaded, this,
+        &MainWindow::handleSessionLoaded);
     connect(mOutputWindow.get(), &OutputWindow::typeSelectionChanged,
         &synchronizeLogic, &SynchronizeLogic::setProcessSourceType);
     connect(outputDock, &QDockWidget::visibilityChanged, [this](bool visible) {
@@ -936,19 +940,13 @@ bool MainWindow::openSession(const QString &fileName)
     if (!closeSession())
         return false;
 
-    mSessionEditor->setFileName(fileName);
-    if (!mSessionEditor->load())
+    mSessionEditor->setAnimated(false);
+    const auto loaded =
+        Singletons::synchronizeLogic().loadSession(fileName);
+    mSessionEditor->setAnimated(true);
+    if (!loaded)
         return false;
 
-    Singletons::synchronizeLogic().handleSessionFileNameChanged(fileName);
-
-    if (!restoreSessionState(fileName)) {
-        openSessionDock();
-        auto &editors = Singletons::editorManager();
-        editors.setAutoRaise(false);
-        mSessionEditor->activateFirstTextureItem();
-        editors.setAutoRaise(true);
-    }
     return true;
 }
 
@@ -1151,6 +1149,26 @@ bool MainWindow::closeSession()
 bool MainWindow::reloadSession()
 {
     return openFile(mSessionEditor->fileName());
+}
+
+void MainWindow::handleSessionFileNameChanged(QString fileName)
+{
+    mSessionEditor->setFileName(fileName);
+    if (!FileDialog::isEmptyOrUntitled(fileName))
+        addToRecentFileList(fileName);
+    updateCurrentEditor();
+}
+
+void MainWindow::handleSessionLoaded(QString fileName)
+{
+    mSessionEditor->selectSession();
+    if (!restoreSessionState(fileName)) {
+        openSessionDock();
+        auto &editors = Singletons::editorManager();
+        editors.setAutoRaise(false);
+        mSessionEditor->activateFirstTextureItem();
+        editors.setAutoRaise(true);
+    }
 }
 
 void MainWindow::addToRecentFileList(QString fileName)

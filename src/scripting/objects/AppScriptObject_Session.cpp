@@ -551,10 +551,8 @@ void AppScriptObject::loadSessionNow(const QString &fileName)
     Singletons::editorManager().closeAllEditors(false);
     closeSession();
 
-    if (!Singletons::sessionModel().load(fileName))
+    if (!sync.loadSession(fileName))
         return throwJsError("Loading session failed: " + fileName);
-
-    sync.handleSessionFileNameChanged(fileName);
 }
 
 void AppScriptObject::saveSession(QString fileName)

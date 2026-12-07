@@ -185,9 +185,9 @@ int runHeadless(QApplication &app, const QString &instanceId)
                     return 1;
                 closeSession();
                 auto errorMessage = QString();
-                if (!sessionModel.load(fileName, strict, &errorMessage))
+                if (!synchronizeLogic.loadSession(
+                        fileName, strict, &errorMessage))
                     return loadingFileFailed(fileName, errorMessage);
-                synchronizeLogic.handleSessionFileNameChanged(fileName);
                 // Session loading changes cwd for the GUI. Keep headless output
                 // paths relative to the directory from which it was invoked.
                 QDir::setCurrent(workingDirectory.path());

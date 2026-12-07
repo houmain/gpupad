@@ -23,8 +23,8 @@ public:
     bool isModified() const;
     void clearUndo();
     bool clear();
-    bool load();
     bool save();
+    void selectSession();
     void activateFirstTextureItem();
 
 Q_SIGNALS:
@@ -57,8 +57,6 @@ private:
     bool canPaste() const;
     void handleItemCollapsed(const QModelIndex &index);
     void handleItemActivated(const QModelIndex &index);
-    void selectSession();
-
     SessionModel &mModel;
     QMenu *mContextMenu{};
     QMenu *mComponentContextMenu{};

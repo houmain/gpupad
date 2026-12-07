@@ -324,16 +324,6 @@ void SessionEditor::setFileName(QString fileName)
     }
 }
 
-bool SessionEditor::load()
-{
-    setAnimated(false);
-    if (!mModel.load(mFileName))
-        return false;
-    selectSession();
-    setAnimated(true);
-    return true;
-}
-
 bool SessionEditor::save()
 {
     return Singletons::synchronizeLogic().saveSession(mFileName);

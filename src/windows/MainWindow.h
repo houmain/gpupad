@@ -96,6 +96,8 @@ private:
     void updateSyncWidgetGeometry();
     void waitForSync();
     void replacePreviewFileEditor(QString fileName);
+    void handleSessionFileNameChanged(QString fileName);
+    void handleSessionLoaded(QString fileName);
 
     Ui::MainWindow *mUi{};
     RenderWidget *mSyncWidget{};

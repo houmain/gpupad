@@ -41,6 +41,8 @@ public:
     void setCurrentEditorFileName(QString fileName);
     void setCurrentEditorSourceType(SourceType sourceType);
     const QString &sessionFileName() const { return mSessionFileName; }
+    bool loadSession(const QString &fileName, bool strictProperties = false,
+        QString *errorMessage = nullptr);
     bool saveSession(const QString &fileName);
 
     void handleTextureDeviceDataChanged(ItemId itemId, const TextureData &data,
@@ -60,6 +62,8 @@ Q_SIGNALS:
     void evaluationModeChanged(EvaluationMode mode);
     void outputChanged(QVariant output);
     void currentEditorChanged(QString fileName);
+    void sessionFileNameChanged(QString fileName);
+    void sessionLoaded(QString fileName);
     void itemAdded(const Item *item);
     void itemModified(const Item *item);
     void itemRemoved(const Item *item);
