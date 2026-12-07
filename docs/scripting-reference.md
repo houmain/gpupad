@@ -53,7 +53,7 @@ GPUpad provides `Int64` and `Uint64` scalar values since ECMAScript `BigInt` typ
 - `openEditor(fileName: String): Editor?` - Opens or retrieves an editor. The Item equivalent is `item.openEditor()`.
 - `mouse: Mouse` - Mouse state associated with the active editor.
 - `keyboard: Keyboard` - Keyboard state associated with the active editor.
-- `palette: Palette` - Current application colors as `#rrggbb` strings: `alternateBase`, `base`, `text`, `window`, `windowText`, `button`, and `buttonText`.
+- `palette: Palette` - Current application colors as `#rrggbb` strings: `alternateBase`, `base`, `brightText`, `button`, `buttonText`, `dark`, `highlight`, `highlightedText`, `light`, `link`, `linkVisited`, `mid`, `midlight`, `placeholderText`, `shadow`, `text`, `toolTipBase`, `toolTipText`, `window`, and `windowText`.
 
 ### Files and dialogs
 

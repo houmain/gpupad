@@ -313,11 +313,24 @@ QJsonObject AppScriptObject::palette() const
     auto palette = QJsonObject();
     palette["alternateBase"] = p.color(QPalette::AlternateBase).name();
     palette["base"] = p.color(QPalette::Base).name();
-    palette["text"] = p.color(QPalette::Text).name();
-    palette["window"] = p.color(QPalette::Window).name();
-    palette["windowText"] = p.color(QPalette::WindowText).name();
+    palette["brightText"] = p.color(QPalette::BrightText).name();
     palette["button"] = p.color(QPalette::Button).name();
     palette["buttonText"] = p.color(QPalette::ButtonText).name();
+    palette["dark"] = p.color(QPalette::Dark).name();
+    palette["highlight"] = p.color(QPalette::Highlight).name();
+    palette["highlightedText"] = p.color(QPalette::HighlightedText).name();
+    palette["light"] = p.color(QPalette::Light).name();
+    palette["link"] = p.color(QPalette::Link).name();
+    palette["linkVisited"] = p.color(QPalette::LinkVisited).name();
+    palette["mid"] = p.color(QPalette::Mid).name();
+    palette["midlight"] = p.color(QPalette::Midlight).name();
+    palette["placeholderText"] = p.color(QPalette::PlaceholderText).name();
+    palette["shadow"] = p.color(QPalette::Shadow).name();
+    palette["text"] = p.color(QPalette::Text).name();
+    palette["toolTipBase"] = p.color(QPalette::ToolTipBase).name();
+    palette["toolTipText"] = p.color(QPalette::ToolTipText).name();
+    palette["window"] = p.color(QPalette::Window).name();
+    palette["windowText"] = p.color(QPalette::WindowText).name();
     return palette;
 }
 

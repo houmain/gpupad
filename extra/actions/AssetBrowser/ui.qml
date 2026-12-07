@@ -1,11 +1,17 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import App
 
-Item {
+ThemedPane {
   id: root
   implicitWidth: 600
   implicitHeight: 600
+  padding: 0
+
+  background: Rectangle {
+    color: root.palette.window
+  }
 
   property var allAssets: []
   property var filteredAssets: []
@@ -113,6 +119,7 @@ Item {
           focus: true
           activeFocusOnTab: true
           keyNavigationEnabled: true
+          boundsBehavior: Flickable.StopAtBounds
           cellWidth: Math.max(190,
             Math.floor(width / Math.max(1, Math.floor(width / 220))))
           cellHeight: 190
@@ -139,10 +146,11 @@ Item {
             width: assetGrid.cellWidth - 8
             height: assetGrid.cellHeight - 8
             radius: 5
-            color: mouse.containsMouse ? palette.alternateBase : palette.base
+            color: mouse.containsMouse
+              ? root.palette.alternateBase : root.palette.base
             border.width: root.isSelected(modelData) ? 2 : 1
             border.color: root.isSelected(modelData)
-              ? palette.highlight : palette.mid
+              ? root.palette.highlight : root.palette.mid
 
             Column {
               anchors.fill: parent
@@ -153,7 +161,7 @@ Item {
                 width: parent.width
                 height: 118
                 radius: 3
-                color: palette.alternateBase
+                color: root.palette.alternateBase
                 clip: true
 
                 Image {
@@ -205,9 +213,6 @@ Item {
               }
             }
 
-            ToolTip.visible: mouse.containsMouse
-            ToolTip.text: modelData.description
-            ToolTip.delay: 700
           }
 
           Label {
