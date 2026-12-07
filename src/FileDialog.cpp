@@ -22,18 +22,18 @@ namespace {
         "exr", "hdr",
 #endif
         "tga", "bmp", "jpeg", "jpg", "pbm", "pgm", "tif", "tiff", "raw" };
-    const auto AudioFileExtensions = std::initializer_list<const char*>{
+    const auto AudioFileExtensions = std::initializer_list<const char *>{
 #if defined(MULTIMEDIA_ENABLED)
         "wav", "mp3", "flac", "aac", "aif", "aiff", "m4a", "ogg", "oga", "opus",
         "wma"
 #endif
     };
-    const auto VideoFileExtensions = std::initializer_list<const char*>{
+    const auto VideoFileExtensions = std::initializer_list<const char *>{
 #if defined(MULTIMEDIA_ENABLED)
         "mp4", "webm", "mkv", "ogv", "mpg", "wmv", "mov", "avi"
 #endif
     };
-    const auto CameraFileExtensions = std::initializer_list<const char*>{
+    const auto CameraFileExtensions = std::initializer_list<const char *>{
 #if defined(MULTIMEDIA_ENABLED)
         "camera"
 #endif
@@ -508,12 +508,23 @@ std::optional<QDir> getUserDirectory(const QString &dirName)
     return dir;
 }
 
+std::optional<QDir> getAssetsRepositoryDirectory(QString dirName)
+{
+    dirName = "gpupad-assets/" + dirName;
+    auto path = QDir(QCoreApplication::applicationDirPath());
+    for (auto i = 0; i < 4 && path.cdUp(); ++i)
+        if (path.exists(dirName))
+            return QDir::cleanPath(path.filePath(dirName));
+    return std::nullopt;
+}
+
 QList<QDir> getApplicationDirectories(const QString &dirName)
 {
     auto result = QList<QDir>{ };
     for (const auto &path : {
              getWorkingDirectory(dirName),
              getUserDirectory(dirName),
+             getAssetsRepositoryDirectory(dirName),
              getInstallDirectory(dirName),
          })
         if (path.has_value())
