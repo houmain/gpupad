@@ -1,1 +1,0 @@
-app.openEditor("keyboard.qml")
