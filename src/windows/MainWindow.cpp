@@ -243,8 +243,6 @@ MainWindow::MainWindow(QWidget *parent)
         &MainWindow::populateThemesMenu);
     connect(mUi->menuEditorThemes, &QMenu::aboutToShow, this,
         &MainWindow::populateThemesMenu);
-    connect(mUi->menuSampleSessions, &QMenu::aboutToShow, this,
-        &MainWindow::populateSampleSessions);
     connect(mUi->menuRecentFiles, &QMenu::aboutToShow, this,
         &MainWindow::updateRecentFileActions);
     connect(mUi->actionAbout, &QAction::triggered, this,
@@ -290,8 +288,8 @@ MainWindow::MainWindow(QWidget *parent)
     auto &synchronizeLogic = Singletons::synchronizeLogic();
     connect(&synchronizeLogic, &SynchronizeLogic::waitingForSync, this,
         &MainWindow::waitForSync);
-    connect(&synchronizeLogic, &SynchronizeLogic::sessionFileNameChanged,
-        this, &MainWindow::handleSessionFileNameChanged);
+    connect(&synchronizeLogic, &SynchronizeLogic::sessionFileNameChanged, this,
+        &MainWindow::handleSessionFileNameChanged);
     connect(&synchronizeLogic, &SynchronizeLogic::sessionLoaded, this,
         &MainWindow::handleSessionLoaded);
     connect(mOutputWindow.get(), &OutputWindow::typeSelectionChanged,
@@ -488,7 +486,7 @@ void MainWindow::readSettings()
     mUi->actionLineWrapping->setChecked(settings.lineWrap());
     mUi->actionFullScreen->setChecked(isFullScreen());
 
-    auto prevVisibleAction = std::add_pointer_t<QAction>{};
+    auto prevVisibleAction = std::add_pointer_t<QAction>{ };
     const auto hiddenIconNames = settings.value("hiddenIcons").toStringList();
     for (auto action : mUi->toolBarMain->actions()) {
         if (action->isSeparator())
@@ -585,15 +583,14 @@ void MainWindow::updateSyncWidgetGeometry()
 
     auto toolBarGeometry = mUi->toolBarMain->geometry();
     if (mUi->toolBarEditor->isVisible())
-        toolBarGeometry = toolBarGeometry.united(
-            mUi->toolBarEditor->geometry());
+        toolBarGeometry =
+            toolBarGeometry.united(mUi->toolBarEditor->geometry());
 
     // Prefer the margin just to the right of the toolbar area. When there is
     // no margin (e.g. in full-screen mode), use the rightmost pixels instead.
-    const auto x = std::min(width() - mSyncWidget->width(),
-        contentsRect().right() + 1);
-    const auto y = toolBarGeometry.center().y()
-        - mSyncWidget->height() / 2;
+    const auto x =
+        std::min(width() - mSyncWidget->width(), contentsRect().right() + 1);
+    const auto y = toolBarGeometry.center().y() - mSyncWidget->height() / 2;
     mSyncWidget->move(x, y);
     mSyncWidget->raise();
 }
@@ -665,7 +662,7 @@ QMenu *MainWindow::createPopupMenu()
     }
 
     const auto firstSeparator = [&]() {
-        auto separator = std::add_pointer_t<QAction>{};
+        auto separator = std::add_pointer_t<QAction>{ };
         const auto actions = menu->actions();
         for (auto it = actions.rbegin(); it != actions.rend(); ++it) {
             auto action = *it;
@@ -941,8 +938,7 @@ bool MainWindow::openSession(const QString &fileName)
         return false;
 
     mSessionEditor->setAnimated(false);
-    const auto loaded =
-        Singletons::synchronizeLogic().loadSession(fileName);
+    const auto loaded = Singletons::synchronizeLogic().loadSession(fileName);
     mSessionEditor->setAnimated(true);
     if (!loaded)
         return false;
@@ -1169,6 +1165,7 @@ void MainWindow::handleSessionLoaded(QString fileName)
         mSessionEditor->activateFirstTextureItem();
         editors.setAutoRaise(true);
     }
+    setEvaluationMode(EvaluationMode::Automatic);
 }
 
 void MainWindow::addToRecentFileList(QString fileName)
@@ -1406,49 +1403,6 @@ void MainWindow::setSelectedTheme()
         Singletons::settings().setWindowTheme(theme);
     else
         Singletons::settings().setEditorTheme(theme);
-}
-
-void MainWindow::populateSampleSessions()
-{
-    if (!mUi->menuSampleSessions->actions().empty())
-        return;
-    const auto sampleDirs = enumerateApplicationPaths(SamplesDir, QDir::Dirs);
-    for (const auto &dirInfo : sampleDirs) {
-        const auto addDirs = [this](const auto &addDirs, QMenu &menu,
-                                 const QFileInfo &dirInfo) -> void {
-            auto dir = QDir(dirInfo.absoluteFilePath());
-            dir.setFilter(QDir::Files);
-            dir.setNameFilters({ "*.gpjs" });
-            const auto sessions = dir.entryInfoList();
-            if (!sessions.empty()) {
-                const auto &session = sessions.first();
-                auto action = menu.addAction("&" + dirInfo.fileName(), this,
-                    SLOT(openSampleSession()));
-                action->setData(session.absoluteFilePath());
-            } else {
-                dir.setFilter(QDir::Dirs | QDir::NoDotAndDotDot);
-                dir.setNameFilters({});
-                auto subMenu =
-                    std::make_unique<QMenu>("&" + dirInfo.fileName());
-                const auto subDirInfos = dir.entryInfoList();
-                for (const auto &subDirInfo : subDirInfos)
-                    addDirs(addDirs, *subMenu, subDirInfo);
-                if (!subMenu->isEmpty())
-                    menu.addMenu(subMenu.release());
-            }
-        };
-        addDirs(addDirs, *mUi->menuSampleSessions, dirInfo);
-    }
-}
-
-void MainWindow::openSampleSession()
-{
-    const auto evalSteady = mUi->actionEvalSteady->isChecked();
-
-    if (auto action = qobject_cast<QAction *>(QObject::sender()))
-        if (openFile(action->data().toString()))
-            setEvaluationMode(evalSteady ? EvaluationMode::Steady
-                                         : EvaluationMode::Automatic);
 }
 
 void MainWindow::openOnlineHelp()

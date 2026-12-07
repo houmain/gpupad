@@ -65,7 +65,6 @@ private:
     bool mAsBinaryFile{};
 };
 
-extern const QString SamplesDir;
 extern const QString SessionsDir;
 extern const QString ActionsDir;
 extern const QString LibrariesDir;

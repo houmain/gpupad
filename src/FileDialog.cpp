@@ -81,7 +81,6 @@ namespace {
     }
 } // namespace
 
-const QString SamplesDir = QStringLiteral("samples");
 const QString SessionsDir = QStringLiteral("sessions");
 const QString ActionsDir = QStringLiteral("actions");
 const QString LibrariesDir = QStringLiteral("libs");

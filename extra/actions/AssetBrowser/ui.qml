@@ -185,9 +185,7 @@ Item {
 
               Label {
                 width: parent.width
-                text: script.collectionTitle(modelData)
-                  + (modelData.bundled ? " · Bundled"
-                    : modelData.installed ? " · Installed" : "")
+                text: modelData.tags.join(" · ")
                 opacity: 0.65
                 elide: Text.ElideRight
               }

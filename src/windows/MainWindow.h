@@ -46,9 +46,7 @@ public Q_SLOTS:
     void openMessageDock();
     void openOnlineHelp();
     void populateThemesMenu();
-    void populateSampleSessions();
     void setSelectedTheme();
-    void openSampleSession();
     void openAbout();
     void ignoreNextAlt() { mIgnoreNextAlt = true; }
 

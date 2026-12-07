@@ -91,17 +91,7 @@
     <property name="title">
      <string>&amp;Help</string>
     </property>
-    <widget class="QMenu" name="menuSampleSessions">
-     <property name="title">
-      <string>Open &amp;Sample</string>
-     </property>
-     <property name="icon">
-      <iconset theme="document-open"/>
-     </property>
-    </widget>
-    <addaction name="separator"/>
     <addaction name="actionOnlineHelp"/>
-    <addaction name="menuSampleSessions"/>
     <addaction name="separator"/>
     <addaction name="actionAbout"/>
    </widget>
