@@ -140,6 +140,10 @@ QmlView::QmlView(QString fileName, QScriptEnginePtr enginePtr, QWidget *parent)
     , mQuickWidget(new WindowWidget(false, this))
 {
     Q_ASSERT(onMainThread());
+    setFocusPolicy(Qt::StrongFocus);
+    mQuickWidget->setFocusPolicy(Qt::StrongFocus);
+    setFocusProxy(mQuickWidget);
+
     [[maybe_unused]] static const auto once = []() {
         QQuickStyle::setStyle("Fusion");
         return true;

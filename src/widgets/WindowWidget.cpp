@@ -18,6 +18,7 @@ void WindowWidget::setWidgetWindow(QWindow *window)
     if (mWindowContainer) {
         if (mForwardInputEvents)
             mWindow->removeEventFilter(this);
+        setFocusProxy(nullptr);
         mWindowContainer->deleteLater();
         mWindowContainer = nullptr;
         hide();
@@ -33,6 +34,10 @@ void WindowWidget::showEvent(QShowEvent *event)
 
     if (mWindow && !mWindowContainer) {
         mWindowContainer = QWidget::createWindowContainer(mWindow, this);
+        if (focusPolicy() != Qt::NoFocus) {
+            mWindowContainer->setFocusPolicy(focusPolicy());
+            setFocusProxy(mWindowContainer);
+        }
         if (mForwardInputEvents) {
             mWindow->installEventFilter(this);
             parentWidget()->setMouseTracking(true);

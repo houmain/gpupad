@@ -4,8 +4,8 @@ import QtQuick.Layouts
 
 Item {
   id: root
-  implicitWidth: 980
-  implicitHeight: 650
+  implicitWidth: 600
+  implicitHeight: 600
 
   property var allAssets: []
   property var filteredAssets: []
@@ -40,6 +40,10 @@ Item {
   function selectAsset(asset) {
     selectedAsset = asset
     readmeText = script.readme(asset)
+    const index = asset ? filteredAssets.findIndex(value =>
+      value.id === asset.id && value.collection === asset.collection) : -1
+    if (assetGrid.currentIndex !== index)
+      assetGrid.currentIndex = index
   }
 
   function isSelected(asset) {
@@ -47,7 +51,10 @@ Item {
       && selectedAsset?.collection === asset.collection
   }
 
-  Component.onCompleted: script.initializeUi(root)
+  Component.onCompleted: {
+    script.initializeUi(root)
+    assetGrid.forceActiveFocus()
+  }
 
   ColumnLayout {
     anchors.fill: parent
@@ -62,7 +69,6 @@ Item {
         textRole: "text"
         valueRole: "value"
         model: [
-          { text: "All assets", value: "" },
           { text: "Sessions", value: "sessions" },
           { text: "Actions", value: "actions" },
           { text: "Libraries", value: "libs" }
@@ -97,21 +103,38 @@ Item {
 
       Frame {
         SplitView.fillWidth: true
-        SplitView.preferredHeight: 390
-        SplitView.minimumHeight: 210
+        SplitView.preferredHeight: 500
+        SplitView.minimumHeight: 200
 
         GridView {
           id: assetGrid
           anchors.fill: parent
           clip: true
+          focus: true
+          activeFocusOnTab: true
+          keyNavigationEnabled: true
           cellWidth: Math.max(190,
             Math.floor(width / Math.max(1, Math.floor(width / 220))))
           cellHeight: 190
           model: root.filteredAssets
 
+          onCurrentIndexChanged: {
+            if (currentIndex >= 0 && currentIndex < root.filteredAssets.length)
+              root.selectAsset(root.filteredAssets[currentIndex])
+          }
+
+          Keys.onPressed: event => {
+            if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
+                && currentIndex >= 0) {
+              script.open(root.filteredAssets[currentIndex])
+              event.accepted = true
+            }
+          }
+
           ScrollBar.vertical: ScrollBar {}
 
           delegate: Rectangle {
+            required property int index
             required property var modelData
             width: assetGrid.cellWidth - 8
             height: assetGrid.cellHeight - 8
@@ -140,6 +163,8 @@ Item {
                   fillMode: Image.PreserveAspectFit
                   asynchronous: true
                   cache: true
+                  mipmap: true
+                  smooth: true
                   visible: source !== ""
                 }
 
@@ -172,9 +197,12 @@ Item {
               id: mouse
               anchors.fill: parent
               hoverEnabled: true
-              onClicked: root.selectAsset(modelData)
+              onClicked: {
+                assetGrid.currentIndex = index
+                assetGrid.forceActiveFocus()
+              }
               onDoubleClicked: {
-                root.selectAsset(modelData)
+                assetGrid.currentIndex = index
                 script.open(modelData)
               }
             }
