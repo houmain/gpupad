@@ -9,7 +9,7 @@ const manifest = {
 const scriptSource = `
 // based on https://www.mbsoftworks.sk/tutorials/opengl4/026-camera-pt3-orbit-camera/ (MIT license)
 
-const { mat4 } = app.loadLibrary("gl-matrix.js")
+const { mat4 } = app.loadLibrary("gl-matrix")
 
 class OrbitCamera {
   constructor(center, upVector, radius, minRadius, azimuthAngle, polarAngle) {

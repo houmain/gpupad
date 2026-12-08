@@ -406,82 +406,100 @@ QJSValue AppScriptObject::getEditorObject(const QString &fileName)
         .first->second;
 }
 
-QJSValue AppScriptObject::loadLibrary(QString fileName)
+QJSValue AppScriptObject::loadLibrary(QString name)
 {
-    // only load each library once
-    if (auto it = mLoadedLibraries.find(fileName); it != mLoadedLibraries.end())
-        return *it;
-
     // search in script's base path and in libs
     auto libDirs = QList<QDir>();
     libDirs += mBasePath;
     libDirs += getApplicationDirectories(LibrariesDir);
 
+    const auto extension = FileDialog::getFileExtension(name);
+    auto jsFileName = QString();
+    if (extension == "js")
+        jsFileName = findJsLibrary(name, libDirs);
+    else if (extension.isEmpty())
+        jsFileName = findJsLibrary(name + ".js", libDirs);
+
+    const auto cacheKey = jsFileName.isEmpty() ? name : jsFileName;
+    if (auto it = mLoadedLibraries.find(cacheKey);
+        it != mLoadedLibraries.end()) {
+        return *it;
+    }
+
     auto library = QJSValue();
-    if (FileDialog::getFileExtension(fileName) == "js") {
-        library = loadJsLibrary(fileName, libDirs);
-    } else {
+    if (!jsFileName.isEmpty()) {
+        library = loadJsLibrary(jsFileName);
+    } else if (extension != "js") {
         // search folders also in actions
         const auto actionDirs = getApplicationDirectories(ActionsDir);
         for (const auto &dir : actionDirs)
-            libDirs += dir.filePath(fileName);
+            libDirs += dir.filePath(name);
 
-        library = loadNativeLibrary(fileName, libDirs);
+        library = loadNativeLibrary(name, libDirs);
     }
-    mLoadedLibraries[fileName] = library;
 
-    if (library.isUndefined())
-        throwJsError("Loading library '" + fileName + "' failed");
+    if (library.isUndefined()) {
+        throwJsError("Loading library '" + name + "' failed");
+        return QJSValue::UndefinedValue;
+    }
+    if (!library.isObject()) {
+        throwJsError("Library '" + name + "' does not export an object");
+        return QJSValue::UndefinedValue;
+    }
 
+    mLoadedLibraries[cacheKey] = library;
     return library;
 }
 
-QJSValue AppScriptObject::loadJsLibrary(QString fileName, QList<QDir> libDirs)
+QString AppScriptObject::findJsLibrary(QString name,
+    const QList<QDir> &libDirs)
 {
     for (const auto &dir : std::as_const(libDirs)) {
-        auto candidates = QStringList{ fileName };
-        const auto fileInfo = QFileInfo(fileName);
+        auto candidates = QStringList{ name };
+        const auto fileInfo = QFileInfo(name);
         if (fileInfo.path() == ".")
-            candidates += fileInfo.completeBaseName() + "/" + fileName;
+            candidates += fileInfo.completeBaseName() + "/" + name;
 
         for (const auto &candidate : std::as_const(candidates)) {
-            if (!dir.exists(candidate))
-                continue;
-
-            const auto filePath =
-                toNativeCanonicalFilePath(dir.filePath(candidate));
-            auto source = QString();
-            if (Singletons::fileCache().getSource(filePath, &source)) {
-                const auto wrapperSource = QStringLiteral(
-                    "(function(module, exports, require) {%1\n})").arg(source);
-                auto wrapper = engine().evaluateScript(wrapperSource, filePath,
-                    mCurrentItemId, false);
-                if (wrapper.isError()) {
-                    jsEngine().throwError(wrapper);
-                    return QJSValue::UndefinedValue;
-                }
-
-                auto exports = jsEngine().newObject();
-                auto module = jsEngine().newObject();
-                module.setProperty("exports", exports);
-                auto require = jsEngine().evaluate(
-                    "(function(name) { throw new Error(\"CommonJS "
-                    "dependency '\" + name + \"' is not supported by "
-                    "app.loadLibrary\") })");
-                auto result = engine().call(wrapper,
-                    { module, exports, require }, mCurrentItemId, false);
-                if (result.isError()) {
-                    jsEngine().throwError(result);
-                    return QJSValue::UndefinedValue;
-                }
-                return module.property("exports");
-            }
+            if (dir.exists(candidate))
+                return toNativeCanonicalFilePath(dir.filePath(candidate));
         }
     }
-    return QJSValue::UndefinedValue;
+    return {};
 }
 
-QJSValue AppScriptObject::loadNativeLibrary(QString fileName,
+QJSValue AppScriptObject::loadJsLibrary(const QString &fileName)
+{
+    auto source = QString();
+    if (!Singletons::fileCache().getSource(fileName, &source))
+        return QJSValue::UndefinedValue;
+
+    const auto wrapperSource =
+        QStringLiteral("(function(module, exports, require) {%1\n})")
+            .arg(source);
+    auto wrapper = engine().evaluateScript(
+        wrapperSource, fileName, mCurrentItemId, false);
+    if (wrapper.isError()) {
+        jsEngine().throwError(wrapper);
+        return QJSValue::UndefinedValue;
+    }
+
+    auto exports = jsEngine().newObject();
+    auto module = jsEngine().newObject();
+    module.setProperty("exports", exports);
+    auto require = jsEngine().evaluate(
+        "(function(name) { throw new Error(\"CommonJS dependency '\" + name "
+        "+ \"' is not supported by app.loadLibrary\") })");
+    auto result = engine().call(
+        wrapper, { module, exports, require }, mCurrentItemId, false);
+    if (result.isError()) {
+        jsEngine().throwError(result);
+        return QJSValue::UndefinedValue;
+    }
+    return module.property("exports");
+}
+
+QJSValue AppScriptObject::loadNativeLibrary(QString name,
     QList<QDir> libDirs)
 {
     auto searchPaths = QStringList();
@@ -489,7 +507,7 @@ QJSValue AppScriptObject::loadNativeLibrary(QString fileName,
         searchPaths += dir.path();
 
     auto library = std::make_unique<LibraryScriptObject>();
-    if (library->load(&jsEngine(), fileName, searchPaths))
+    if (library->load(&jsEngine(), name, searchPaths))
         return jsEngine().newQObject(library.release());
 
     return QJSValue::UndefinedValue;

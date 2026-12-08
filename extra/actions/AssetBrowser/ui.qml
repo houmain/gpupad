@@ -168,7 +168,7 @@ ThemedPane {
                   anchors.fill: parent
                   anchors.margins: 3
                   source: modelData.preview?.url || ""
-                  fillMode: Image.PreserveAspectFit
+                  fillMode: Image.PreserveAspectCrop
                   asynchronous: true
                   cache: true
                   mipmap: true

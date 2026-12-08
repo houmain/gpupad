@@ -74,7 +74,7 @@ public:
     Q_INVOKABLE QJSValue openFileDialog(QString pattern = "");
     Q_INVOKABLE QJSValue saveFileDialog(QString pattern = "");
     Q_INVOKABLE QJSValue openEditor(QString fileName);
-    Q_INVOKABLE QJSValue loadLibrary(QString fileName);
+    Q_INVOKABLE QJSValue loadLibrary(QString name);
     Q_INVOKABLE QJSValue callAction(QString id);
     Q_INVOKABLE QJSValue callAction(QString id, QJSValue arguments);
     Q_INVOKABLE void evaluateScript(QString fileName);
@@ -148,8 +148,9 @@ private:
     QJSValue tryGetEditorObject(const QString &fileName);
     QJSValue getEditorObject(const QString &fileName);
     QJSValue showFileDialog(QString pattern, FileDialog::Options options);
-    QJSValue loadJsLibrary(QString fileName, QList<QDir> libDirs);
-    QJSValue loadNativeLibrary(QString fileName, QList<QDir> libDirs);
+    QString findJsLibrary(QString name, const QList<QDir> &libDirs);
+    QJSValue loadJsLibrary(const QString &fileName);
+    QJSValue loadNativeLibrary(QString name, QList<QDir> libDirs);
     bool getBinaryData(const QJSValue &data, QByteArray *binary);
     QJSValue makeBinaryData(const QByteArray &binary);
 
