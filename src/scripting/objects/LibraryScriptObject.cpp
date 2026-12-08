@@ -2,12 +2,99 @@
 #include "LibraryScriptObject.h"
 #include "scripting/ScriptValue64.h"
 #include <QJSEngine>
+#include <cmath>
 #include <limits>
 
 #define DLLREFLECT_IMPORT_IMPLEMENTATION
 #include "dllreflect/include/dllreflect.h"
 
 namespace {
+    struct TypedArrayInfo
+    {
+        const char *name{};
+        qsizetype elementSize{};
+    };
+
+    TypedArrayInfo getTypedArrayInfo(dllreflect::Type type)
+    {
+        switch (type) {
+        case dllreflect::Type::Bool:   return { "Uint8Array", sizeof(bool) };
+        case dllreflect::Type::Int8:   return { "Int8Array", sizeof(int8_t) };
+        case dllreflect::Type::UInt8:  return { "Uint8Array", sizeof(uint8_t) };
+        case dllreflect::Type::Int16:  return { "Int16Array", sizeof(int16_t) };
+        case dllreflect::Type::UInt16: return { "Uint16Array", sizeof(uint16_t) };
+        case dllreflect::Type::Int32:  return { "Int32Array", sizeof(int32_t) };
+        case dllreflect::Type::UInt32: return { "Uint32Array", sizeof(uint32_t) };
+        case dllreflect::Type::Float:  return { "Float32Array", sizeof(float) };
+        case dllreflect::Type::Double: return { "Float64Array", sizeof(double) };
+        default:                       return {};
+        }
+    }
+
+    bool getNonNegativeInteger(const QJSValue &value, qsizetype *result)
+    {
+        if (!value.isNumber())
+            return false;
+        const auto number = value.toNumber();
+        if (!std::isfinite(number) || std::floor(number) != number
+            || number < 0
+            || number
+                > static_cast<double>(std::numeric_limits<qsizetype>::max()))
+            return false;
+        *result = static_cast<qsizetype>(number);
+        return true;
+    }
+
+    bool getTypedArrayStorage(QJSEngine &engine, const QJSValue &value,
+        dllreflect::Type type, QByteArray *storage, qsizetype *offset,
+        uint64_t *count)
+    {
+        const auto info = getTypedArrayInfo(type);
+        if (!info.name
+            || !value.property("constructor")
+                    .strictlyEquals(engine.globalObject().property(info.name)))
+            return false;
+
+        const auto storageVariant = value.property("buffer").toVariant();
+        if (storageVariant.metaType() != QMetaType::fromType<QByteArray>())
+            return false;
+        *storage = storageVariant.toByteArray();
+
+        auto byteLength = qsizetype{};
+        auto length = qsizetype{};
+        if (!getNonNegativeInteger(value.property("byteOffset"), offset)
+            || !getNonNegativeInteger(
+                value.property("byteLength"), &byteLength)
+            || !getNonNegativeInteger(value.property("length"), &length)
+            || length > std::numeric_limits<qsizetype>::max() / info.elementSize
+            || byteLength != length * info.elementSize
+            || *offset % info.elementSize != 0 || *offset > storage->size()
+            || byteLength > storage->size() - *offset)
+            return false;
+
+        *count = static_cast<uint64_t>(length);
+        return true;
+    }
+
+    QJSValue makeTypedArray(QJSEngine &engine, dllreflect::Type type,
+        const dllreflect::Argument &argument)
+    {
+        const auto info = getTypedArrayInfo(type);
+        if (!info.name || argument.count
+                > static_cast<uint64_t>(
+                    std::numeric_limits<qsizetype>::max() / info.elementSize))
+            return QJSValue::UndefinedValue;
+
+        const auto byteLength =
+            static_cast<qsizetype>(argument.count) * info.elementSize;
+        const auto bytes = QByteArray(
+            static_cast<const char *>(argument.data), byteLength);
+        const auto buffer = QJSValue(engine.toManagedValue(bytes));
+        return engine.globalObject()
+            .property(info.name)
+            .callAsConstructor({ buffer });
+    }
+
     template <typename T, typename S>
     void writeValue(void *data, const S &value)
     {
@@ -57,68 +144,6 @@ bool LibraryScriptObject_Opaque::checkType(dllreflect::Type type) const
 
 //-------------------------------------------------------------------------
 
-LibraryScriptObject_Array::LibraryScriptObject_Array(QJSEngine *jsEngine,
-    std::shared_ptr<void> library, dllreflect::Argument &&argument,
-    QObject *parent)
-    : QObject(parent)
-    , mJsEngine(jsEngine)
-    , mLibrary(std::move(library))
-    , mArgument(std::move(argument))
-{
-    setObjectName("Array");
-}
-
-LibraryScriptObject_Array::~LibraryScriptObject_Array()
-{
-    if (mArgument.free)
-        mArgument.free(mArgument.data);
-}
-
-QJSValue LibraryScriptObject_Array::toArray() const
-{
-    auto result = mJsEngine->newArray();
-    const auto baseType = base(mArgument.type);
-    switch (baseType) {
-#define ADD(TYPE, T)                                               \
-    case TYPE: {                                                   \
-        const auto begin = static_cast<const T *>(mArgument.data); \
-        for (auto i = 0u; i < mArgument.count; ++i)                \
-            result.setProperty(i, begin[i]);                       \
-        break;                                                     \
-    }
-
-        ADD(dllreflect::Type::Bool, bool)
-        ADD(dllreflect::Type::Char, char)
-        ADD(dllreflect::Type::Int8, int8_t)
-        ADD(dllreflect::Type::UInt8, uint8_t)
-        ADD(dllreflect::Type::Int16, int16_t)
-        ADD(dllreflect::Type::UInt16, uint16_t)
-        ADD(dllreflect::Type::Int32, int32_t)
-        ADD(dllreflect::Type::UInt32, uint32_t)
-    case dllreflect::Type::Int64: {
-        const auto begin = static_cast<const int64_t *>(mArgument.data);
-        for (auto i = 0u; i < mArgument.count; ++i)
-            result.setProperty(i, makeScriptValue64(*mJsEngine,
-                static_cast<quint64>(begin[i]), ScriptValue64Type::Int64));
-        break;
-    }
-    case dllreflect::Type::UInt64: {
-        const auto begin = static_cast<const uint64_t *>(mArgument.data);
-        for (auto i = 0u; i < mArgument.count; ++i)
-            result.setProperty(i, makeScriptValue64(*mJsEngine, begin[i],
-                ScriptValue64Type::Uint64));
-        break;
-    }
-        ADD(dllreflect::Type::Float, float)
-        ADD(dllreflect::Type::Double, double)
-#undef ADD
-    case dllreflect::Type::Void: break;
-    }
-    return result;
-}
-
-//-------------------------------------------------------------------------
-
 LibraryScriptObject_Callable::LibraryScriptObject_Callable(QJSEngine *engine,
     std::shared_ptr<dllreflect::Library> library, QObject *parent)
     : QObject(parent)
@@ -146,6 +171,9 @@ QJSValue LibraryScriptObject_Callable::call(int index, QJSValue arguments)
                                 .arg(function.argument_count));
         return {};
     }
+
+    auto borrowedArrayBuffers = QList<QByteArray>();
+    borrowedArrayBuffers.reserve(function.argument_count);
 
     const auto getArgument = [&](size_t index, dllreflect::Argument &argument) {
         const auto value = arguments.property(static_cast<quint32>(index));
@@ -198,6 +226,22 @@ QJSValue LibraryScriptObject_Callable::call(int index, QJSValue arguments)
                     }
                 return true;
             }
+
+            auto storage = QByteArray();
+            auto offset = qsizetype{};
+            auto count = uint64_t{};
+            if (getTypedArrayStorage(*mEngine, value, baseType, &storage,
+                    &offset, &count)) {
+                borrowedArrayBuffers.append(std::move(storage));
+                argument.data = const_cast<char *>(
+                    borrowedArrayBuffers.constLast().constData() + offset);
+                argument.count = count;
+                argument.free = nullptr;
+                return true;
+            }
+
+            if (!value.isArray())
+                return conversionFailed();
 
             const auto list = value.toVariant().toList();
             argument.count = list.size();
@@ -299,9 +343,8 @@ QJSValue LibraryScriptObject_Callable::call(int index, QJSValue arguments)
                         : ScriptValue64Type::Uint64);
                 return !result.isError();
             }
-            result = mEngine->newQObject(
-                new Array(mEngine, mLibrary, std::exchange(argument, {})));
-            return true;
+            result = makeTypedArray(*mEngine, baseType, argument);
+            return !result.isUndefined() && !result.isError();
         }
 
         if (argument.type & dllreflect::TypeFlags::opaque) {

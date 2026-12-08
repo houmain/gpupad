@@ -13,7 +13,7 @@ this.makeViewMatrix = function(time) {
 
 Binding Expressions still evaluate directly in the shared state and publish their named values there.
 
-File paths returned by GPUpad are absolute native paths. Relative paths used by `openEditor`, file enumeration, and `loadLibrary` are resolved against the script engine's base directory; for a session Script this is normally the session directory.
+File paths returned by GPUpad are absolute native paths. Relative paths used by `openEditor` and file enumeration are resolved against the script engine's base directory; for a session Script this is normally the session directory.
 
 GPUpad provides `Int64` and `Uint64` scalar values since ECMAScript `BigInt` types are not available. Construct one from two unsigned 32-bit words `(low, high)`; omitted words default to zero. The read-only `low` and `high` properties expose those words. `Int64Array` and `Uint64Array` are array views for those values. Construct one from an element count, an `ArrayBuffer` with optional `byteOffset` and `length`, or an array-like collection of matching scalar values. Each element occupies eight bytes in native byte order. The views expose their `ArrayBuffer` as `buffer`, along with `byteOffset`, `byteLength`, `length`, and `BYTES_PER_ELEMENT`, and provide `get(index)`, `set(index, value)`, `subarray(begin, end)`, and `toArray()`. They are not native ECMAScript typed arrays, so elements are accessed with `get` and `set`, not bracket indexing.
 
@@ -85,15 +85,13 @@ GPUpad provides `Int64` and `Uint64` scalar values since ECMAScript `BigInt` typ
 
 ### Libraries
 
-- `loadLibrary(fileName: String): Library` - Loads each library once per JavaScript state and returns its exports. A `.js` library runs in an isolated CommonJS function scope with `module`, `exports`, and `require` parameters; `module.exports` is returned and no export is installed as a global automatically. `exports.name = value` and `module.exports = value` are supported. `require(name)` throws because dependent CommonJS modules are not resolved. A native reflected library returns an object whose properties are callable exported functions. Search starts in the script base directory and application library directories. Loading or evaluation failure throws.
+- `loadLibrary(name: String): Object` - Loads a named library once per JavaScript state. Search starts in the script base directory and application library directories. Loading or evaluation failure throws.
 
-For example, consume the bundled gl-matrix exports explicitly:
+For example, consume the bundled `gl-matrix` exports explicitly:
 
 ```js
-const { mat4, vec3 } = app.loadLibrary("gl-matrix.js")
+const { mat4, vec3 } = app.loadLibrary("gl-matrix")
 ```
-
-A reflected native Library exposes each exported function as a JavaScript function. Primitive values convert to Boolean or Number except that 64-bit integers use `Int64` or `Uint64`. Character arrays convert to String. Other numeric arrays accept JavaScript arrays and return a `LibraryArray` with `length` and `toArray()`; convert one to the matching typed array before passing it to `Item.setData`, for example `new Float32Array(values.toArray())`. Native 64-bit integer arrays instead accept and return `Int64Array` or `Uint64Array`; ordinary JavaScript input arrays of matching scalar values are also accepted. Opaque results can only be passed to parameters of the matching native type.
 
 <details>
 <summary>Support functionality for advanced actions</summary>
@@ -102,7 +100,7 @@ A reflected native Library exposes each exported function as a JavaScript functi
 
 - `assetDirectories(collection: "sessions|actions|libs"): [String]` - Application directories searched for the selected asset collection, in precedence order.
 - `userAssetDirectory(collection: "sessions|actions|libs"): String` - Writable user directory for the selected asset collection.
-- `extractArchive(directory: String, archive: ArrayBuffer, sha256: String = ""): String` - Validates a single-root ZIP archive and atomically replaces `directory` with its contents. Unsafe paths and symbolic links are rejected. When supplied, `sha256` must match the archive. Returns the extracted directory.
+- `extractArchive(directory: String, archive: ArrayBuffer, sha256: String = ""): String` - Validates a single-root ZIP archive and atomically replaces `directory` with its contents. When supplied, `sha256` must match the archive. Returns the extracted directory.
 
 ### Web
 

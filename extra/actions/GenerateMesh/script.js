@@ -13,7 +13,7 @@ function align(value, alignment) {
 }
 
 function makeVertexData(values, components, padding) {
-  const source = values.toArray ? new Float32Array(values.toArray()) : values
+  const source = values
   if (!padding)
     return source
 
@@ -220,7 +220,7 @@ class Script {
       : lib.getVerticesUnweld(geometry))
     if (!values.length)
       throw new Error("Generating geometry failed")
-    const vertices = new Float32Array(values.toArray())
+    const vertices = values
     const vertexCount = vertices.length / components
 
     let vertexByteLength = 0
@@ -268,7 +268,7 @@ class Script {
       const indices = lib.getIndices(geometry)
       this.indices.offset = String(align(vertexByteLength, bufferBlockAlignment))
       this.indices.rowCount = indices.length / 3
-      this.indices.setData(new Uint32Array(indices.toArray()))
+      this.indices.setData(indices)
     }
     else {
       if (this.indices) {
