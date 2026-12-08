@@ -30,7 +30,8 @@ void EditorScriptObject::update()
 {
     Q_ASSERT(onMainThread());
 
-    switch (Singletons::editorManager().getEditorType(mFileName)) {
+    auto &editorManager = Singletons::editorManager();
+    switch (editorManager.getEditorType(mFileName)) {
     case EditorType::None:
     case EditorType::Text:    mEditorType = "Text"; break;
     case EditorType::Shader:  mEditorType = "Shader"; break;
@@ -40,9 +41,16 @@ void EditorScriptObject::update()
     case EditorType::QmlView: mEditorType = "QmlView"; break;
     }
 
+    const auto editor = editorManager.getEditor(mFileName);
+    const auto keepOpen = editor && editor->keepOpen();
+    if (mKeepOpen != keepOpen) {
+        mKeepOpen = keepOpen;
+        Q_EMIT keepOpenChanged();
+    }
+
     mViewportSizeWasRead = false;
     const auto viewportSize =
-        Singletons::editorManager().getViewportSize(mFileName);
+        editorManager.getViewportSize(mFileName);
     if (mViewportSize != viewportSize) {
         mViewportSize = viewportSize;
         Q_EMIT viewportResized();
@@ -64,6 +72,24 @@ void EditorScriptObject::setTitle(QString title)
             editor->setWindowTitle(mTitle);
         }
     });
+}
+
+void EditorScriptObject::setKeepOpen(bool keepOpen)
+{
+    if (mKeepOpen == keepOpen)
+        return;
+    auto updated = false;
+    dispatchToMainThread([&]() {
+        if (auto editor =
+                Singletons::editorManager().getEditor(mFileName)) {
+            editor->setKeepOpen(keepOpen);
+            updated = true;
+        }
+    });
+    if (updated) {
+        mKeepOpen = keepOpen;
+        Q_EMIT keepOpenChanged();
+    }
 }
 
 QJsonValue EditorScriptObject::viewportSize() const

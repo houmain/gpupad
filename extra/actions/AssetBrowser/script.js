@@ -45,6 +45,10 @@ class AssetBrowser {
     this.refresh()
   }
 
+  setKeepOpen(keepOpen) {
+    this.editor.keepOpen = keepOpen
+  }
+
   readme(asset) {
     if (!asset)
       return ""
@@ -233,7 +237,9 @@ for (const directory of app.assetDirectories("actions")) {
   const uiFiles = app.enumerateFiles(
     joinPath(directory, "AssetBrowser/ui.qml"))
   if (uiFiles.length) {
-    app.openEditor(uiFiles[0]).title = manifest.name
+    const editor = app.openEditor(uiFiles[0])
+    editor.title = manifest.name
+    this.script.editor = editor
     break
   }
 }

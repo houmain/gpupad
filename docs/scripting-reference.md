@@ -263,6 +263,7 @@ buffer.setData(data)
 - `type: EditorType` - `"Text|Shader|Script|Binary|Texture|QmlView"`.
 - `fileName: String` - Absolute backing filename.
 - `title: String` - Display title. Assignment changes the window title only for a QML view.
+- `keepOpen: Boolean` - Whether `app.loadSession()` preserves this editor while replacing the Session. Normal editor-closing commands are unaffected.
 - `viewportSize: [width, height]` - Current editor viewport size. Reading it marks the Script as dependent on viewport-size changes.
 - `save(): Boolean` - Saves the editor to its `fileName`. Returns `false` for an untitled editor or when saving fails.
 - `exportTo(fileName: String): Boolean` - Writes the editor contents to another file without changing its backing filename. The filename extension selects the output format.

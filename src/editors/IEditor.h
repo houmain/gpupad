@@ -17,4 +17,10 @@ public:
     virtual bool exportTo(const QString &fileName) = 0;
     virtual void setModified() = 0;
     virtual int tabifyGroup() const = 0;
+
+    bool keepOpen() const { return mKeepOpen; }
+    void setKeepOpen(bool keepOpen) { mKeepOpen = keepOpen; }
+
+private:
+    bool mKeepOpen{};
 };

@@ -548,7 +548,7 @@ void AppScriptObject::loadSessionNow(const QString &fileName)
     sync.setEvaluationMode(EvaluationMode::Paused);
     sync.finishEvaluation();
 
-    Singletons::editorManager().closeAllEditors(false);
+    Singletons::editorManager().closeAllEditors(false, true);
     closeSession();
 
     if (!sync.loadSession(fileName))

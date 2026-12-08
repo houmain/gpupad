@@ -457,6 +457,8 @@ IEditor *EditorManager::getEditor(const QString &fileName)
         return editor;
     if (auto editor = getBinaryEditor(fileName))
         return editor;
+    if (auto editor = getQmlView(fileName))
+        return editor;
     return getTextureEditor(fileName);
 }
 
@@ -659,13 +661,22 @@ bool EditorManager::promptSaveAllEditors()
     return true;
 }
 
-bool EditorManager::closeAllEditors(bool promptSave)
+bool EditorManager::closeAllEditors(bool promptSave, bool keepMarkedOpen)
 {
-    if (promptSave && !promptSaveAllEditors())
-        return false;
+    if (promptSave) {
+        for (auto [dock, editor] : mDocks)
+            if ((!keepMarkedOpen || !editor->keepOpen())
+                && !promptSaveDock(dock))
+                return false;
+    }
 
-    while (!mDocks.empty())
-        closeDock(mDocks.begin()->first);
+    auto docks = QList<QDockWidget *>();
+    docks.reserve(static_cast<qsizetype>(mDocks.size()));
+    for (auto [dock, editor] : mDocks)
+        if (!keepMarkedOpen || !editor->keepOpen())
+            docks.append(dock);
+    for (auto dock : std::as_const(docks))
+        closeDock(dock);
 
     syncDockClosing();
     return true;

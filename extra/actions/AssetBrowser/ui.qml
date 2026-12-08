@@ -19,20 +19,18 @@ ThemedPane {
   property string readmeText: ""
   property bool busy: false
   property string statusText: ""
+  property alias keepOpen: keepOpen.checked
 
   function setCatalog(assets, tags, selectedId) {
     allAssets = assets
-    tagFilter.model = ["All tags"].concat(tags)
     applyFilters(selectedId)
   }
 
   function applyFilters(preferredId) {
     const collection = collectionFilter.currentValue
-    const tag = tagFilter.currentIndex > 0 ? tagFilter.currentText : ""
     const query = search.text.trim().toLowerCase()
     filteredAssets = allAssets.filter(asset =>
       (!collection || asset.collection === collection)
-      && (!tag || asset.tags.indexOf(tag) >= 0)
       && (!query || asset.name.toLowerCase().includes(query)
         || asset.description.toLowerCase().includes(query)
         || asset.id.includes(query)
@@ -82,17 +80,17 @@ ThemedPane {
         onCurrentValueChanged: root.applyFilters()
       }
 
-      ComboBox {
-        id: tagFilter
-        model: ["All tags"]
-        onActivated: root.applyFilters()
-      }
-
       TextField {
         id: search
         Layout.fillWidth: true
         placeholderText: "Search name, description, or tag"
         onTextChanged: root.applyFilters()
+      }
+
+      CheckBox {
+        id: keepOpen
+        text: "Keep open"
+        onToggled: script.setKeepOpen(checked)
       }
 
       Button {
