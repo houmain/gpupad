@@ -492,11 +492,26 @@ ThemedPane {
       }
     }
 
-    Label {
+    RowLayout {
       Layout.fillWidth: true
-      text: root.statusText
-      elide: Text.ElideMiddle
-      opacity: 0.75
+
+      Label {
+        Layout.fillWidth: true
+        text: root.statusText
+        elide: Text.ElideMiddle
+        opacity: 0.75
+      }
+
+      Label {
+        text: '<a href="https://github.com/houmain/gpupad-assets">'
+          + 'https://github.com/houmain/gpupad-assets</a>'
+        textFormat: Text.RichText
+        onLinkActivated: link => Qt.openUrlExternally(link)
+
+        HoverHandler {
+          cursorShape: Qt.PointingHandCursor
+        }
+      }
     }
   }
 }

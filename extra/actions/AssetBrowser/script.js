@@ -252,13 +252,11 @@ class AssetBrowser {
 
     const local = this.localAssets()
     const assets = []
-    let generatedAt = ""
     try {
       const catalog = source?.catalog
       const catalogDirectory = source?.directory
       if (!catalog)
         throw new Error(warning || "Cached asset catalog is unavailable")
-      generatedAt = catalog.generatedAt || ""
       for (const collection of collections) {
         for (const remoteAsset of (catalog[collection] || [])) {
           const key = collection + "/" + remoteAsset.id
@@ -309,7 +307,6 @@ class AssetBrowser {
       this.ui.statusText = "Asset catalog unavailable: " + warning
     else
       this.ui.statusText = assets.length + " assets"
-        + (generatedAt ? " · catalog " + generatedAt : "")
   }
 
   loadCachedCatalog() {
@@ -332,9 +329,7 @@ class AssetBrowser {
         this.showCatalog(source)
       else {
         this.ui.busy = false
-        const generatedAt = source.catalog.generatedAt || ""
         this.ui.statusText = this.ui.allAssets.length + " assets"
-          + (generatedAt ? " · catalog " + generatedAt : "")
       }
     }
     catch (error) {
