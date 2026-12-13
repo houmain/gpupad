@@ -26,10 +26,15 @@ ThemedPane {
     applyFilters()
   }
 
-  function setInstalled(asset) {
-    allAssets = allAssets.map(value =>
-      value.id === asset.id && value.collection === asset.collection
-        ? asset : value)
+  function setAsset(asset) {
+    if (!asset.installed && !asset.archive) {
+      allAssets = allAssets.filter(value =>
+        value.id !== asset.id || value.collection !== asset.collection)
+    } else {
+      allAssets = allAssets.map(value =>
+        value.id === asset.id && value.collection === asset.collection
+          ? asset : value)
+    }
     applyFilters(asset.id)
   }
 
@@ -391,20 +396,28 @@ ThemedPane {
               }
 
               Button {
+                enabled: !root.busy && !!root.selectedAsset?.archive
+                  && (!root.selectedAsset?.installed
+                    || root.selectedAsset?.updateAvailable)
+                text: root.selectedAsset?.updateAvailable
+                  ? "Update" : "Install"
+                onClicked: script.install(root.selectedAsset)
+              }
+
+              Button {
                 visible: root.selectedAsset?.collection === "sessions"
                 enabled: !root.busy
-                text: root.selectedAsset?.installed
-                  ? "Load" : "Download and Load"
+                  && ((!!root.selectedAsset?.installed
+                      && !!root.selectedAsset?.localEntry)
+                    || !!root.selectedAsset?.archive?.url)
+                text: "Open"
                 onClicked: script.open(root.selectedAsset)
               }
 
               Button {
-                visible: !!root.selectedAsset?.archive
-                  && (root.selectedAsset?.collection !== "sessions"
-                    || root.selectedAsset?.installed)
-                enabled: !root.busy
-                text: root.selectedAsset?.installed ? "Reinstall" : "Download"
-                onClicked: script.install(root.selectedAsset)
+                enabled: !root.busy && !!root.selectedAsset?.userInstalled
+                text: "Remove"
+                onClicked: script.remove(root.selectedAsset)
               }
             }
 

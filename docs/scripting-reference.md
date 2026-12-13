@@ -27,6 +27,7 @@ GPUpad provides `Int64` and `Uint64` scalar values since ECMAScript `BigInt` typ
 
 - `session: Item` - Root Session Item, or the nearest Component root while a Script or expression inside that Component is being evaluated.
 - `loadSession(fileName: String): void` - Pauses evaluation, closes editors, clears the current Session, and loads `fileName`. Unless running in headless mode, this executes asynchronously.
+- `sessionFileName: String` - Absolute filename of the active Session, or an empty string when no Session file is active.
 - `saveSession(fileName: String): void` - Saves the current Session to `fileName` and makes it the active Session file.
 - `closeSession(): void` - Clears the current Session and invalidates existing Item trackers and wrappers.
 - `messages: [Message]` - Current snapshot of application diagnostics, not an append-only log. Each Message has a process-wide monotonically increasing `id: Number`, `severity: "INFO|WARNING|ERROR"`, and `text: String`, with optional `fileName: String`, `line: Number`, and `itemId: Number`. A message remains while its evaluator, compiler, or resource retains it and may disappear when that producer is reset, recompiled, replaced, or removed. IDs are not reused during the process lifetime, so clients can compare snapshots without mistaking an older diagnostic for a new one.
@@ -60,8 +61,10 @@ GPUpad provides `Int64` and `Uint64` scalar values since ECMAScript `BigInt` typ
 - `isUntitled(fileName: String): Boolean` - Whether `fileName` is GPUpad's untitled-file name.
 - `getFileTitle(fileName: String): String` - Display title derived from a path.
 - `makeDirectory(path: String): Boolean` - Creates the directory and any missing parents.
+- `removeDirectory(path: String): Boolean` - Recursively removes a directory. Directory symlinks are removed without traversing them. Returns `true` when the path is already absent.
+- `removeFile(fileName: String): Boolean` - Removes a file or symlink. Returns `true` when the path is already absent.
 - `enumerateFiles(pattern: String): [String]` - Absolute files matching the name-filter pattern. A directory component named `**` enables recursive traversal, for example `"shaders/**/*.glsl"`.
-- `enumerateDirs(pattern: String): [String]` - Directory equivalent of `enumerateFiles`.
+- `enumerateDirectories(pattern: String): [String]` - Directory equivalent of `enumerateFiles`.
 - `openFileDialog(pattern: String = ""): String?` - Opens a file picker and returns the selected absolute filename or `undefined` when canceled.
 - `saveFileDialog(pattern: String = ""): String?` - Opens a save picker and returns the selected absolute filename or `undefined` when canceled.
 - `readTextFile(fileName: String): String?` - UTF-8 text, or `undefined` when the file cannot be read.

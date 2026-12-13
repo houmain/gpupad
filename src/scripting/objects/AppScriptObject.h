@@ -33,6 +33,8 @@ class AppScriptObject final : public QObject
     Q_PROPERTY(double timeDelta READ timeDelta NOTIFY timeDeltaChanged)
     Q_PROPERTY(QJSValue date READ date CONSTANT)
     Q_PROPERTY(QJSValue session READ session)
+    Q_PROPERTY(QString sessionFileName READ sessionFileName NOTIFY
+            sessionFileNameChanged)
     Q_PROPERTY(QJSValue mouse READ mouse CONSTANT)
     Q_PROPERTY(QJSValue keyboard READ keyboard CONSTANT)
     Q_PROPERTY(QJSValue web READ web CONSTANT)
@@ -61,6 +63,7 @@ public:
     double timeDelta() const { return mTimeDelta; }
     QJSValue date();
     QJSValue session();
+    QString sessionFileName();
     QJSValue mouse() { return mMouseProperty; }
     QJSValue keyboard() { return mKeyboardProperty; }
     QJSValue web() { return mWebProperty; }
@@ -79,8 +82,10 @@ public:
     Q_INVOKABLE QJSValue callAction(QString id, QJSValue arguments);
     Q_INVOKABLE void evaluateScript(QString fileName);
     Q_INVOKABLE QJSValue enumerateFiles(QString pattern);
-    Q_INVOKABLE QJSValue enumerateDirs(QString pattern);
+    Q_INVOKABLE QJSValue enumerateDirectories(QString pattern);
     Q_INVOKABLE bool makeDirectory(QString path);
+    Q_INVOKABLE bool removeDirectory(QString path);
+    Q_INVOKABLE bool removeFile(QString fileName);
     Q_INVOKABLE QJSValue writeTextFile(QString fileName, QString string);
     Q_INVOKABLE QJSValue appendTextFile(QString fileName, QString string);
     Q_INVOKABLE QJSValue writeBinaryFile(QString fileName, QJSValue data);
@@ -114,6 +119,7 @@ Q_SIGNALS:
     void frameChanged();
     void timeChanged();
     void timeDeltaChanged();
+    void sessionFileNameChanged();
     void currentEditorChanged();
     void paletteChanged();
     void messagesChanged();

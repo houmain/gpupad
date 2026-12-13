@@ -21,6 +21,7 @@
 #include <QApplication>
 #include <QCryptographicHash>
 #include <QDirIterator>
+#include <QFile>
 #include <QSaveFile>
 #include <QTemporaryDir>
 #include <QUuid>
@@ -95,6 +96,10 @@ AppScriptObject::AppScriptObject(const ScriptEnginePtr &enginePtr,
         connect(&Singletons::synchronizeLogic(),
             &SynchronizeLogic::currentEditorChanged, this,
             &AppScriptObject::currentEditorChanged);
+
+        connect(&Singletons::synchronizeLogic(),
+            &SynchronizeLogic::sessionFileNameChanged, this,
+            &AppScriptObject::sessionFileNameChanged);
 
         connect(&Singletons::synchronizeLogic(), &SynchronizeLogic::itemAdded,
             this, &AppScriptObject::handleItemAdded);
@@ -594,7 +599,7 @@ QJSValue AppScriptObject::enumerateFiles(QString pattern)
     return enumerate(pattern, false);
 }
 
-QJSValue AppScriptObject::enumerateDirs(QString pattern)
+QJSValue AppScriptObject::enumerateDirectories(QString pattern)
 {
     return enumerate(pattern, true);
 }
@@ -602,6 +607,36 @@ QJSValue AppScriptObject::enumerateDirs(QString pattern)
 bool AppScriptObject::makeDirectory(QString path)
 {
     return QDir().mkpath(getAbsolutePath(path));
+}
+
+bool AppScriptObject::removeDirectory(QString path)
+{
+    path = getAbsolutePath(path);
+    const auto fileInfo = QFileInfo(path);
+    if (FileDialog::isEmptyOrUntitled(path) || QDir(path).isRoot()
+        || fileInfo.fileName().isEmpty())
+        return false;
+    if (!fileInfo.exists() && !fileInfo.isSymLink())
+        return true;
+    if (fileInfo.isSymLink())
+        return QFile::remove(path);
+    return fileInfo.isDir() && QDir(path).removeRecursively();
+}
+
+bool AppScriptObject::removeFile(QString fileName)
+{
+    fileName = getAbsolutePath(fileName);
+    const auto fileInfo = QFileInfo(fileName);
+    if (FileDialog::isEmptyOrUntitled(fileName))
+        return false;
+    if (!fileInfo.exists() && !fileInfo.isSymLink())
+        return true;
+    if (fileInfo.isDir() && !fileInfo.isSymLink())
+        return false;
+    if (!QFile::remove(fileName))
+        return false;
+    Singletons::fileCache().invalidateFile(fileName);
+    return true;
 }
 
 QJSValue AppScriptObject::writeTextFile(QString fileName, QString string)

@@ -23,6 +23,15 @@ bool AppScriptObject::isSessionAvailable() const
     return (onMainThread() || mRenderSession);
 }
 
+QString AppScriptObject::sessionFileName()
+{
+    auto fileName = QString();
+    dispatchToMainThread([&]() {
+        fileName = Singletons::synchronizeLogic().sessionFileName();
+    });
+    return fileName;
+}
+
 SessionModel &AppScriptObject::threadSessionModel()
 {
     if (onMainThread()) {

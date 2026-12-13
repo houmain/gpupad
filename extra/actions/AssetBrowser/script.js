@@ -8,6 +8,8 @@ const catalogUrl =
   "https://github.com/houmain/gpupad-assets/releases/latest/download/catalog.json"
 const collections = ["sessions", "actions", "libs"]
 const assetIdPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
+const sha256Pattern = /^[a-f0-9]{64}$/i
+const revisionFileName = ".gpupad-archive.sha256"
 
 function normalizedPath(path) {
   return String(path).replace(/\\/g, "/").replace(/\/$/, "")
@@ -30,6 +32,14 @@ function baseName(path) {
 function parentDirectory(path) {
   const value = normalizedPath(path)
   return value.substring(0, value.lastIndexOf("/"))
+}
+
+function sameFile(left, right) {
+  left = normalizedPath(left)
+  right = normalizedPath(right)
+  if (/^[a-z]:\//i.test(left) && /^[a-z]:\//i.test(right))
+    return left.toLowerCase() === right.toLowerCase()
+  return left === right
 }
 
 function catalogAssetFile(directory, collection, id, name, relativePath) {
@@ -112,10 +122,14 @@ class AssetBrowser {
     const result = new Map()
     for (const collection of collections) {
       const userDirectory = normalizedPath(app.userAssetDirectory(collection))
-      for (const root of app.assetDirectories(collection)) {
+      const roots = Array.from(app.assetDirectories(collection))
+      const userIndex = roots.findIndex(root => sameFile(root, userDirectory))
+      if (userIndex > 0)
+        roots.unshift(roots.splice(userIndex, 1)[0])
+      for (const root of roots) {
         const normalizedRoot = normalizedPath(root)
         for (const directory of
-          app.enumerateDirs(joinPath(normalizedRoot, "*"))) {
+          app.enumerateDirectories(joinPath(normalizedRoot, "*"))) {
           const readmeFile = findNamedFile(directory, "readme.md")
           if (!readmeFile)
             continue
@@ -132,13 +146,20 @@ class AssetBrowser {
               continue
 
             const previewFile = findNamedFile(directory, "preview.png")
+            const userInstalled = sameFile(normalizedRoot, userDirectory)
+            const revision = userInstalled
+              ? app.readTextFile(joinPath(directory, revisionFileName))
+              : undefined
             const localAsset = Object.assign({}, metadata, {
               id,
               entry: baseName(entry),
               localEntry: entry,
               collection,
               installed: true,
-              bundled: normalizedRoot !== userDirectory,
+              userInstalled,
+              bundled: !userInstalled,
+              installedSha256: revision === undefined
+                ? "" : revision.trim().toLowerCase(),
               readmeText: readmeBody(readmeText),
             })
             if (previewFile)
@@ -153,6 +174,24 @@ class AssetBrowser {
       }
     }
     return result
+  }
+
+  withLocalState(asset, localAsset) {
+    const installedSha256 = localAsset?.installedSha256 || ""
+    const remoteSha256 = asset.archive?.sha256 || ""
+    return Object.assign({}, asset, {
+      installed: !!localAsset,
+      userInstalled: !!localAsset?.userInstalled,
+      bundled: !!localAsset?.bundled,
+      localEntry: localAsset?.localEntry,
+      installedSha256,
+      updateAvailable: !!localAsset
+        && sha256Pattern.test(installedSha256)
+        && sha256Pattern.test(remoteSha256)
+        && installedSha256.toLowerCase() !== remoteSha256.toLowerCase(),
+      preview: localAsset?.preview || asset.catalogPreview,
+      readmeText: localAsset?.readmeText,
+    })
   }
 
   catalogBundleCached(catalog, directory) {
@@ -233,11 +272,8 @@ class AssetBrowser {
         for (const remoteAsset of (catalog[collection] || [])) {
           const key = collection + "/" + remoteAsset.id
           const localAsset = local.get(key)
-          const asset = Object.assign({}, remoteAsset, {
+          let asset = Object.assign({}, remoteAsset, {
             collection,
-            installed: !!localAsset,
-            bundled: !!localAsset?.bundled,
-            localEntry: localAsset?.localEntry,
           })
           if (remoteAsset.preview !== undefined) {
             if (typeof remoteAsset.preview !== "string")
@@ -246,7 +282,7 @@ class AssetBrowser {
               remoteAsset.id, "preview.png", remoteAsset.preview)
             if (!previewFile)
               throw new Error("Invalid preview path for " + key)
-            asset.preview = { url: fileUrl(previewFile) }
+            asset.catalogPreview = { url: fileUrl(previewFile) }
           }
           if (typeof remoteAsset.readme !== "string")
             throw new Error("Invalid README path for " + key)
@@ -254,10 +290,7 @@ class AssetBrowser {
             remoteAsset.id, "readme.md", remoteAsset.readme)
           if (!asset.readmeFile)
             throw new Error("Invalid README path for " + key)
-          if (localAsset?.preview)
-            asset.preview = localAsset.preview
-          if (localAsset?.readmeText !== undefined)
-            asset.readmeText = localAsset.readmeText
+          asset = this.withLocalState(asset, localAsset)
           assets.push(asset)
           local.delete(key)
         }
@@ -268,7 +301,10 @@ class AssetBrowser {
     }
 
     for (const asset of local.values())
-      assets.push(asset)
+      assets.push(Object.assign({}, asset, {
+        catalogPreview: asset.preview,
+        updateAvailable: false,
+      }))
 
     assets.sort((left, right) =>
       left.name.localeCompare(right.name)
@@ -293,19 +329,30 @@ class AssetBrowser {
     try {
       if (!assetIdPattern.test(asset.id))
         throw new Error("Invalid asset id: " + asset.id)
+      if (!sha256Pattern.test(asset.archive.sha256 || ""))
+        throw new Error("Invalid asset archive checksum")
       const archive = app.web.getBinary(asset.archive.url)
+      if (asset.updateAvailable)
+        this.closeAssetSession(asset)
       const directory = app.extractArchive(
         joinPath(app.userAssetDirectory(asset.collection), asset.id),
-        archive, asset.archive.sha256 || "")
+        archive, asset.archive.sha256)
+      if (!app.writeTextFile(joinPath(directory, revisionFileName),
+          asset.archive.sha256.toLowerCase() + "\n"))
+        throw new Error("Writing the installed asset revision failed")
       const entry = joinPath(directory, asset.entry)
       const installedAsset = Object.assign({}, asset, {
         installed: true,
+        userInstalled: true,
         bundled: false,
         localEntry: entry,
+        installedSha256: asset.archive.sha256.toLowerCase(),
+        updateAvailable: false,
       })
-      this.ui.setInstalled(installedAsset)
+      this.ui.setAsset(installedAsset)
       this.ui.busy = false
-      this.ui.statusText = "Installed " + asset.name
+      this.ui.statusText = (asset.updateAvailable ? "Updated " : "Installed ")
+        + asset.name
       if (loadAfter && asset.collection === "sessions") {
         app.loadSession(entry)
         return
@@ -326,6 +373,38 @@ class AssetBrowser {
       return
     }
     this.install(asset, true)
+  }
+
+  closeAssetSession(asset) {
+    if (asset?.collection === "sessions" && asset.localEntry
+        && sameFile(app.sessionFileName, asset.localEntry))
+      app.closeSession()
+  }
+
+  remove(asset) {
+    if (!asset?.userInstalled)
+      return
+
+    this.ui.busy = true
+    this.ui.statusText = "Removing " + asset.name + "..."
+    try {
+      this.closeAssetSession(asset)
+      const directory = joinPath(
+        app.userAssetDirectory(asset.collection), asset.id)
+      if (!app.removeDirectory(directory))
+        throw new Error("Removing the asset failed")
+      const localAsset = this.localAssets().get(
+        asset.collection + "/" + asset.id)
+      const updatedAsset = this.withLocalState(asset, localAsset)
+      this.ui.setAsset(updatedAsset)
+      this.ui.busy = false
+      this.ui.statusText = "Removed " + asset.name
+    }
+    catch (error) {
+      this.ui.busy = false
+      this.ui.statusText = "Removing " + asset.name + " failed: "
+        + String(error.message || error)
+    }
   }
 
   collectionTitle(asset) {
