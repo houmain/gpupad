@@ -661,20 +661,18 @@ bool EditorManager::promptSaveAllEditors()
     return true;
 }
 
-bool EditorManager::closeAllEditors(bool promptSave, bool keepMarkedOpen)
+bool EditorManager::closeAllEditors(bool promptSave)
 {
     if (promptSave) {
-        for (auto [dock, editor] : mDocks)
-            if ((!keepMarkedOpen || !editor->keepOpen())
-                && !promptSaveDock(dock))
+        for (const auto &dockAndEditor : mDocks)
+            if (!promptSaveDock(dockAndEditor.first))
                 return false;
     }
 
     auto docks = QList<QDockWidget *>();
     docks.reserve(static_cast<qsizetype>(mDocks.size()));
-    for (auto [dock, editor] : mDocks)
-        if (!keepMarkedOpen || !editor->keepOpen())
-            docks.append(dock);
+    for (const auto &dockAndEditor : mDocks)
+        docks.append(dockAndEditor.first);
     for (auto dock : std::as_const(docks))
         closeDock(dock);
 

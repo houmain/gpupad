@@ -7,6 +7,7 @@
 #include "editors/source/SourceEditor.h"
 #include "session/SessionModel.h"
 #include "../IScriptRenderSession.h"
+#include "../ScriptEngine.h"
 #include "render/ProcessSource.h"
 #include <QApplication>
 #include <QJSEngine>
@@ -533,7 +534,7 @@ void AppScriptObject::loadSession(QString fileName)
         return loadSessionNow(fileName);
 
     const auto self = QPointer<AppScriptObject>(this);
-    QMetaObject::invokeMethod(mMainThreadObject,
+    QMetaObject::invokeMethod(QApplication::instance(),
         [self, fileName]() {
             if (self)
                 self->loadSessionNow(fileName);
@@ -544,15 +545,19 @@ void AppScriptObject::loadSession(QString fileName)
 void AppScriptObject::loadSessionNow(const QString &fileName)
 {
     Q_ASSERT(onMainThread());
+    const auto enginePtr = mEnginePtr;
     auto &sync = Singletons::synchronizeLogic();
     sync.setEvaluationMode(EvaluationMode::Paused);
     sync.finishEvaluation();
 
-    Singletons::editorManager().closeAllEditors(false, true);
     closeSession();
+    Singletons::editorManager().closeAllEditors(false);
 
-    if (!sync.loadSession(fileName))
-        return throwJsError("Loading session failed: " + fileName);
+    if (!sync.loadSession(fileName)) {
+        if (const auto engine = enginePtr.lock())
+            engine->jsEngine().throwError(
+                "Loading session failed: " + fileName);
+    }
 }
 
 void AppScriptObject::saveSession(QString fileName)

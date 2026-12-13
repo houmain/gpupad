@@ -14,7 +14,7 @@ ThemedScrollView {
   property bool initializing: true
   readonly property bool hasVideo: Number(comboValue(texture)) != 0
 
-  implicitWidth: 620
+  implicitWidth: 420
   implicitHeight: Math.min(620, form.implicitHeight + 32)
   contentWidth: availableWidth
   contentHeight: form.implicitHeight + 32

@@ -92,8 +92,7 @@ public:
     bool closeEditor();
     bool closeEditor(const QString &fileName, bool promptSave = true);
     bool promptSaveAllEditors();
-    bool closeAllEditors(
-        bool promptSave = true, bool keepMarkedOpen = false);
+    bool closeAllEditors(bool promptSave = true);
     QString getEditorObjectName(const IEditor *editor) const;
     void setEditorObjectName(IEditor *editor, const QString &name);
     void pasteInNewEditor();

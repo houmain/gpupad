@@ -19,22 +19,27 @@ ThemedPane {
   property string readmeText: ""
   property bool busy: false
   property string statusText: ""
-  property alias keepOpen: keepOpen.checked
+  property bool listMode: true
 
-  function setCatalog(assets, tags, selectedId) {
+  function setCatalog(assets) {
     allAssets = assets
-    applyFilters(selectedId)
+    applyFilters()
+  }
+
+  function setInstalled(asset) {
+    allAssets = allAssets.map(value =>
+      value.id === asset.id && value.collection === asset.collection
+        ? asset : value)
+    applyFilters(asset.id)
   }
 
   function applyFilters(preferredId) {
     const collection = collectionFilter.currentValue
-    const query = search.text.trim().toLowerCase()
+    const terms = search.text.trim().toLowerCase().split(/\s+/).filter(Boolean)
     filteredAssets = allAssets.filter(asset =>
       (!collection || asset.collection === collection)
-      && (!query || asset.name.toLowerCase().includes(query)
-        || asset.description.toLowerCase().includes(query)
-        || asset.id.includes(query)
-        || asset.tags.some(value => value.includes(query))))
+      && terms.every(term => [asset.name, asset.description, asset.id]
+        .concat(asset.tags).some(value => value.toLowerCase().includes(term))))
 
     const selectedId = preferredId || selectedAsset?.id
     selectAsset(filteredAssets.find(asset => asset.id === selectedId)
@@ -48,6 +53,17 @@ ThemedPane {
       value.id === asset.id && value.collection === asset.collection) : -1
     if (assetGrid.currentIndex !== index)
       assetGrid.currentIndex = index
+    if (assetList.currentIndex !== index)
+      assetList.currentIndex = index
+  }
+
+  function focusAssetView() {
+    Qt.callLater(() => (listMode ? assetList : assetGrid).forceActiveFocus())
+  }
+
+  function filterTag(tag) {
+    search.text = tag
+    search.forceActiveFocus()
   }
 
   function isSelected(asset) {
@@ -57,7 +73,7 @@ ThemedPane {
 
   Component.onCompleted: {
     script.initializeUi(root)
-    assetGrid.forceActiveFocus()
+    focusAssetView()
   }
 
   ColumnLayout {
@@ -77,26 +93,29 @@ ThemedPane {
           { text: "Actions", value: "actions" },
           { text: "Libraries", value: "libs" }
         ]
-        onCurrentValueChanged: root.applyFilters()
+        onCurrentValueChanged: {
+          root.applyFilters()
+          root.focusAssetView()
+        }
       }
 
       TextField {
         id: search
         Layout.fillWidth: true
         placeholderText: "Search name, description, or tag"
+        placeholderTextColor: Qt.rgba(
+          palette.text.r, palette.text.g, palette.text.b, 0.45)
         onTextChanged: root.applyFilters()
       }
 
-      CheckBox {
-        id: keepOpen
-        text: "Keep open"
-        onToggled: script.setKeepOpen(checked)
-      }
-
       Button {
-        text: "Refresh"
-        enabled: !root.busy
-        onClicked: script.refresh(root.selectedAsset?.id || "")
+        id: viewToggle
+        Layout.preferredWidth: 50
+        text: root.listMode ? "List" : "Grid"
+        onClicked: {
+          root.listMode = !root.listMode
+          root.focusAssetView()
+        }
       }
     }
 
@@ -113,8 +132,9 @@ ThemedPane {
         GridView {
           id: assetGrid
           anchors.fill: parent
+          visible: !root.listMode
           clip: true
-          focus: true
+          focus: visible
           activeFocusOnTab: true
           keyNavigationEnabled: true
           boundsBehavior: Flickable.StopAtBounds
@@ -201,7 +221,7 @@ ThemedPane {
               id: mouse
               anchors.fill: parent
               hoverEnabled: true
-              onClicked: {
+              onPressed: {
                 assetGrid.currentIndex = index
                 assetGrid.forceActiveFocus()
               }
@@ -216,6 +236,129 @@ ThemedPane {
           Label {
             anchors.centerIn: parent
             visible: assetGrid.count === 0
+            text: "No matching assets"
+            opacity: 0.7
+          }
+        }
+
+        ListView {
+          id: assetList
+          anchors.fill: parent
+          visible: root.listMode
+          clip: true
+          focus: visible
+          activeFocusOnTab: true
+          keyNavigationEnabled: true
+          boundsBehavior: Flickable.StopAtBounds
+          highlightMoveDuration: 0
+          spacing: 4
+          model: root.filteredAssets
+
+          onCurrentIndexChanged: {
+            if (currentIndex >= 0 && currentIndex < root.filteredAssets.length)
+              root.selectAsset(root.filteredAssets[currentIndex])
+          }
+
+          Keys.onPressed: event => {
+            if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
+                && currentIndex >= 0) {
+              script.open(root.filteredAssets[currentIndex])
+              event.accepted = true
+            }
+          }
+
+          ScrollBar.vertical: ScrollBar {}
+
+          delegate: Rectangle {
+            required property int index
+            required property var modelData
+            width: assetList.width
+            height: 74
+            radius: 5
+            color: listMouse.containsMouse
+              ? root.palette.alternateBase : root.palette.base
+            border.width: root.isSelected(modelData) ? 2 : 1
+            border.color: root.isSelected(modelData)
+              ? root.palette.highlight : root.palette.mid
+
+            Row {
+              anchors.fill: parent
+              anchors.margins: 6
+              spacing: 10
+
+              Rectangle {
+                width: 96
+                height: parent.height
+                radius: 3
+                color: root.palette.alternateBase
+                clip: true
+
+                Image {
+                  anchors.fill: parent
+                  anchors.margins: 2
+                  source: modelData.preview?.url || ""
+                  fillMode: Image.PreserveAspectCrop
+                  asynchronous: true
+                  cache: true
+                  mipmap: true
+                  smooth: true
+                  visible: source !== ""
+                }
+
+                Label {
+                  anchors.centerIn: parent
+                  visible: !modelData.preview?.url
+                  text: script.collectionTitle(modelData)
+                  opacity: 0.5
+                }
+              }
+
+              Column {
+                width: parent.width - 106
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 2
+
+                Label {
+                  width: parent.width
+                  text: modelData.name
+                  font.bold: true
+                  elide: Text.ElideRight
+                }
+
+                Label {
+                  width: parent.width
+                  text: modelData.tags.join(" · ")
+                  opacity: 0.65
+                  elide: Text.ElideRight
+                }
+
+                Label {
+                  width: parent.width
+                  text: modelData.description
+                  opacity: 0.75
+                  elide: Text.ElideRight
+                }
+              }
+            }
+
+            MouseArea {
+              id: listMouse
+              anchors.fill: parent
+              hoverEnabled: true
+              onPressed: {
+                assetList.currentIndex = index
+                assetList.forceActiveFocus()
+              }
+              onDoubleClicked: {
+                assetList.currentIndex = index
+                script.open(modelData)
+              }
+            }
+          }
+
+          Label {
+            anchors.centerIn: parent
+            visible: assetList.count === 0
             text: "No matching assets"
             opacity: 0.7
           }
@@ -267,18 +410,37 @@ ThemedPane {
 
             Label {
               Layout.fillWidth: true
-              visible: !!root.selectedAsset
+              visible: !!root.selectedAsset && root.readmeText === ""
               text: root.selectedAsset?.description || ""
               wrapMode: Text.Wrap
             }
 
-            Label {
+            Flow {
               Layout.fillWidth: true
               visible: !!root.selectedAsset
-              text: root.selectedAsset
-                ? root.selectedAsset.tags.join("  ·  ") : ""
-              wrapMode: Text.Wrap
-              opacity: 0.7
+              spacing: 12
+              Layout.preferredHeight: childrenRect.height
+
+              Repeater {
+                model: root.selectedAsset?.tags || []
+
+                delegate: Label {
+                  required property string modelData
+                  text: modelData
+                  color: tagMouse.containsMouse
+                    ? root.palette.highlight : root.palette.text
+                  opacity: tagMouse.containsMouse ? 1.0 : 0.7
+                  font.underline: tagMouse.containsMouse
+
+                  MouseArea {
+                    id: tagMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.filterTag(parent.modelData)
+                  }
+                }
+              }
             }
 
             Label {
@@ -288,6 +450,11 @@ ThemedPane {
               textFormat: Text.MarkdownText
               wrapMode: Text.Wrap
               onLinkActivated: link => Qt.openUrlExternally(link)
+
+              HoverHandler {
+                cursorShape: parent.linkAt(point.position.x, point.position.y)
+                  ? Qt.PointingHandCursor : Qt.ArrowCursor
+              }
             }
           }
         }

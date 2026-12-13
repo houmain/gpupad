@@ -21,14 +21,35 @@ function fileUrl(fileName) {
   return encodeURI("file://" + (path.startsWith("/") ? "" : "/") + path)
 }
 
-function parentDirectory(fileName) {
-  const path = normalizedPath(fileName)
-  return path.substring(0, path.lastIndexOf("/"))
-}
-
 function baseName(path) {
   const value = normalizedPath(path)
   return value.substring(value.lastIndexOf("/") + 1)
+}
+
+function findNamedFile(directory, name) {
+  const foldedName = name.toLowerCase()
+  return app.enumerateFiles(joinPath(directory, "*")).find(fileName =>
+    baseName(fileName).toLowerCase() === foldedName)
+}
+
+function readmeBody(readme) {
+  const match = /^\ufeff?#\s+(.+?)\s*\r?\n\s*`tags:\s*([^`\r\n]+)`\s*(?:\r?\n|$)/i
+    .exec(readme)
+  return (match ? readme.substring(match[0].length) : readme).trim()
+}
+
+function parseReadme(readme) {
+  const match = /^\ufeff?#\s+(.+?)\s*\r?\n\s*`tags:\s*([^`\r\n]+)`\s*(?:\r?\n|$)/i
+    .exec(readme)
+  if (!match)
+    return undefined
+
+  const name = match[1].trim()
+  const tags = match[2].split(",").map(tag => tag.trim()).filter(Boolean)
+  const text = readmeBody(readme).replace(/\s+/g, " ")
+  if (!name || !tags.length || !text)
+    return undefined
+  return { name, tags, description: text }
 }
 
 function titleForCollection(collection) {
@@ -42,11 +63,7 @@ class AssetBrowser {
   initializeUi(ui) {
     this.ui = ui
     this.readmeCache = new Map()
-    this.refresh()
-  }
-
-  setKeepOpen(keepOpen) {
-    this.editor.keepOpen = keepOpen
+    this.loadCatalog()
   }
 
   readme(asset) {
@@ -59,7 +76,7 @@ class AssetBrowser {
     if (!this.readmeCache.has(asset.readme.url)) {
       try {
         this.readmeCache.set(asset.readme.url,
-          app.web.getText(asset.readme.url))
+          readmeBody(app.web.getText(asset.readme.url)))
       }
       catch (error) {
         console.warn("Loading asset README failed:", asset.readme.url,
@@ -89,25 +106,24 @@ class AssetBrowser {
       const userDirectory = normalizedPath(app.userAssetDirectory(collection))
       for (const root of app.assetDirectories(collection)) {
         const normalizedRoot = normalizedPath(root)
-        for (const metadataFile of
-          app.enumerateFiles(joinPath(normalizedRoot, "**/asset.json"))) {
+        for (const directory of
+          app.enumerateDirs(joinPath(normalizedRoot, "*"))) {
+          const readmeFile = findNamedFile(directory, "readme.md")
+          if (!readmeFile)
+            continue
           try {
-            const directory = parentDirectory(metadataFile)
             const id = baseName(directory)
             const key = collection + "/" + id
             if (result.has(key))
               continue
 
-            const metadata = JSON.parse(app.readTextFile(metadataFile))
+            const readmeText = app.readTextFile(readmeFile)
+            const metadata = parseReadme(readmeText)
             const entry = this.findEntry(collection, directory)
-            if (!entry || !metadata.name || !metadata.description
-              || !Array.isArray(metadata.tags))
+            if (!entry || !metadata)
               continue
 
-            const readmeFiles = app.enumerateFiles(
-              joinPath(directory, "README.md"))
-            const previewFiles = app.enumerateFiles(
-              joinPath(directory, "preview.png"))
+            const previewFile = findNamedFile(directory, "preview.png")
             const localAsset = Object.assign({}, metadata, {
               id,
               entry: baseName(entry),
@@ -115,15 +131,14 @@ class AssetBrowser {
               collection,
               installed: true,
               bundled: normalizedRoot !== userDirectory,
+              readmeText: readmeBody(readmeText),
             })
-            if (readmeFiles.length)
-              localAsset.readmeText = app.readTextFile(readmeFiles[0])
-            if (previewFiles.length)
-              localAsset.preview = { url: fileUrl(previewFiles[0]) }
+            if (previewFile)
+              localAsset.preview = { url: fileUrl(previewFile) }
             result.set(key, localAsset)
           }
           catch (error) {
-            console.warn("Ignoring invalid local asset metadata:", metadataFile,
+            console.warn("Ignoring invalid local asset README:", readmeFile,
               String(error))
           }
         }
@@ -132,7 +147,7 @@ class AssetBrowser {
     return result
   }
 
-  refresh(selectedId = "") {
+  loadCatalog() {
     this.ui.busy = true
     this.ui.statusText = "Loading asset catalog..."
     this.readmeCache.clear()
@@ -175,12 +190,7 @@ class AssetBrowser {
       || left.collection.localeCompare(right.collection)
       || left.id.localeCompare(right.id))
 
-    const tagSet = new Set()
-    for (const asset of assets)
-      for (const tag of (asset.tags || []))
-        tagSet.add(tag)
-    const tags = Array.from(tagSet).sort()
-    this.ui.setCatalog(assets, tags, selectedId)
+    this.ui.setCatalog(assets)
     this.ui.busy = false
     if (networkError)
       this.ui.statusText = "Online catalog unavailable: " + networkError
@@ -203,12 +213,18 @@ class AssetBrowser {
         joinPath(app.userAssetDirectory(asset.collection), asset.id),
         archive, asset.archive.sha256 || "")
       const entry = joinPath(directory, asset.entry)
+      const installedAsset = Object.assign({}, asset, {
+        installed: true,
+        bundled: false,
+        localEntry: entry,
+      })
+      this.ui.setInstalled(installedAsset)
+      this.ui.busy = false
+      this.ui.statusText = "Installed " + asset.name
       if (loadAfter && asset.collection === "sessions") {
         app.loadSession(entry)
         return
       }
-      this.refresh(asset.id)
-      this.ui.statusText = "Installed " + asset.name
     }
     catch (error) {
       this.ui.busy = false
