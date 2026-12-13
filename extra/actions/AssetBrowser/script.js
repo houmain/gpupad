@@ -7,6 +7,7 @@ const manifest = {
 const catalogUrl =
   "https://github.com/houmain/gpupad-assets/releases/latest/download/catalog.json"
 const collections = ["sessions", "actions", "libs"]
+const assetIdPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 
 function normalizedPath(path) {
   return String(path).replace(/\\/g, "/").replace(/\/$/, "")
@@ -24,6 +25,18 @@ function fileUrl(fileName) {
 function baseName(path) {
   const value = normalizedPath(path)
   return value.substring(value.lastIndexOf("/") + 1)
+}
+
+function parentDirectory(path) {
+  const value = normalizedPath(path)
+  return value.substring(0, value.lastIndexOf("/"))
+}
+
+function catalogAssetFile(directory, collection, id, name, relativePath) {
+  if (!assetIdPattern.test(id))
+    return undefined
+  const expected = collection + "/" + id + "/" + name
+  return relativePath === expected ? joinPath(directory, expected) : undefined
 }
 
 function findNamedFile(directory, name) {
@@ -71,20 +84,15 @@ class AssetBrowser {
       return ""
     if (asset.readmeText !== undefined)
       return asset.readmeText
-    if (!asset.readme?.url)
-      return ""
-    if (!this.readmeCache.has(asset.readme.url)) {
-      try {
-        this.readmeCache.set(asset.readme.url,
-          readmeBody(app.web.getText(asset.readme.url)))
+    if (asset.readmeFile) {
+      if (!this.readmeCache.has(asset.readmeFile)) {
+        const readme = app.readTextFile(asset.readmeFile)
+        this.readmeCache.set(asset.readmeFile,
+          readme === undefined ? "" : readmeBody(readme))
       }
-      catch (error) {
-        console.warn("Loading asset README failed:", asset.readme.url,
-          String(error))
-        this.readmeCache.set(asset.readme.url, "")
-      }
+      return this.readmeCache.get(asset.readmeFile)
     }
-    return this.readmeCache.get(asset.readme.url)
+    return ""
   }
 
   findEntry(collection, directory) {
@@ -147,6 +155,65 @@ class AssetBrowser {
     return result
   }
 
+  catalogBundleCached(catalog, directory) {
+    const sha256 = catalog.bundle?.sha256 || ""
+    if (!/^[a-f0-9]{64}$/i.test(sha256))
+      return false
+    const marker = app.readTextFile(joinPath(directory, "bundle.sha256"))
+    return marker !== undefined
+      && marker.trim().toLowerCase() === sha256.toLowerCase()
+  }
+
+  ensureCatalogBundle(catalog, directory) {
+    const bundle = catalog.bundle
+    if (!bundle?.url || !/^[a-f0-9]{64}$/i.test(bundle.sha256 || ""))
+      throw new Error("Invalid catalog bundle descriptor")
+    if (this.catalogBundleCached(catalog, directory))
+      return
+
+    const archive = app.web.getBinary(bundle.url)
+    app.extractArchive(directory, archive, bundle.sha256)
+    if (!app.writeTextFile(joinPath(directory, "bundle.sha256"),
+        bundle.sha256 + "\n"))
+      throw new Error("Writing the catalog bundle marker failed")
+  }
+
+  remoteCatalog() {
+    const directory = joinPath(
+      parentDirectory(app.userAssetDirectory("sessions")), "asset-catalog")
+    const cachedCatalogFile = joinPath(directory, "catalog.json")
+    const cachedText = app.readTextFile(cachedCatalogFile)
+    let remoteText
+    let warning = ""
+    try {
+      remoteText = app.web.getText(catalogUrl)
+    }
+    catch (error) {
+      warning = String(error.message || error)
+    }
+
+    if (remoteText !== undefined) {
+      try {
+        const catalog = JSON.parse(remoteText)
+        this.ensureCatalogBundle(catalog, directory)
+        if (!app.writeTextFile(cachedCatalogFile, remoteText))
+          throw new Error("Caching the asset catalog failed")
+        return { catalog, directory, warning }
+      }
+      catch (error) {
+        warning = String(error.message || error)
+        if (cachedText === undefined)
+          throw error
+      }
+    }
+
+    if (cachedText === undefined)
+      throw new Error(warning || "Asset catalog is unavailable")
+    const catalog = JSON.parse(cachedText)
+    this.ensureCatalogBundle(catalog, directory)
+    return { catalog, directory, warning }
+  }
+
   loadCatalog() {
     this.ui.busy = true
     this.ui.statusText = "Loading asset catalog..."
@@ -157,7 +224,10 @@ class AssetBrowser {
     let generatedAt = ""
     let networkError = ""
     try {
-      const catalog = JSON.parse(app.web.getText(catalogUrl))
+      const remote = this.remoteCatalog()
+      const catalog = remote.catalog
+      const catalogDirectory = remote.directory
+      networkError = remote.warning
       generatedAt = catalog.generatedAt || ""
       for (const collection of collections) {
         for (const remoteAsset of (catalog[collection] || [])) {
@@ -169,6 +239,21 @@ class AssetBrowser {
             bundled: !!localAsset?.bundled,
             localEntry: localAsset?.localEntry,
           })
+          if (remoteAsset.preview !== undefined) {
+            if (typeof remoteAsset.preview !== "string")
+              throw new Error("Invalid preview path for " + key)
+            const previewFile = catalogAssetFile(catalogDirectory, collection,
+              remoteAsset.id, "preview.png", remoteAsset.preview)
+            if (!previewFile)
+              throw new Error("Invalid preview path for " + key)
+            asset.preview = { url: fileUrl(previewFile) }
+          }
+          if (typeof remoteAsset.readme !== "string")
+            throw new Error("Invalid README path for " + key)
+          asset.readmeFile = catalogAssetFile(catalogDirectory, collection,
+            remoteAsset.id, "readme.md", remoteAsset.readme)
+          if (!asset.readmeFile)
+            throw new Error("Invalid README path for " + key)
           if (localAsset?.preview)
             asset.preview = localAsset.preview
           if (localAsset?.readmeText !== undefined)
@@ -206,7 +291,7 @@ class AssetBrowser {
     this.ui.busy = true
     this.ui.statusText = "Downloading " + asset.name + "..."
     try {
-      if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(asset.id))
+      if (!assetIdPattern.test(asset.id))
         throw new Error("Invalid asset id: " + asset.id)
       const archive = app.web.getBinary(asset.archive.url)
       const directory = app.extractArchive(
