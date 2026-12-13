@@ -41,12 +41,12 @@ namespace {
     {
         if (!fileName.endsWith(".md", Qt::CaseInsensitive))
             return fileName;
-        for (const auto &directory : getApplicationDirectories("qml")) {
+        for (const auto &directory : getApplicationDirectories(QmlDir)) {
             const auto path = directory.filePath("MarkdownView.qml");
             if (QFileInfo::exists(path))
                 return path;
         }
-        return {};
+        return { };
     }
 
     QString toAbsolutePath(const QUrl &url)
@@ -170,8 +170,8 @@ QmlView::QmlView(QString fileName, QScriptEnginePtr enginePtr, QWidget *parent)
         mEnginePtr = ScriptEngine::make(basePath, thread(), this);
     }
     if (fileName.endsWith(".md", Qt::CaseInsensitive)) {
-        mEnginePtr->jsEngine().globalObject().setProperty(
-            "markdownFileName", fileName);
+        mEnginePtr->jsEngine().globalObject().setProperty("markdownFileName",
+            fileName);
         addDependency(fileName);
     }
 
@@ -188,7 +188,7 @@ QmlView::QmlView(QString fileName, QScriptEnginePtr enginePtr, QWidget *parent)
     static UrlInterceptor sUrlInterceptor;
     qmlEngine->addUrlInterceptor(&sUrlInterceptor);
 
-    auto qmlDirs = getApplicationDirectories("qml");
+    auto qmlDirs = getApplicationDirectories(QmlDir);
     std::reverse(qmlDirs.begin(), qmlDirs.end());
     for (const auto &dir : std::as_const(qmlDirs))
         qmlEngine->addImportPath(dir.path());

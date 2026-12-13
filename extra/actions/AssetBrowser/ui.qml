@@ -30,15 +30,23 @@ ThemedPane {
     if (!asset.installed && !asset.archive) {
       allAssets = allAssets.filter(value =>
         value.id !== asset.id || value.collection !== asset.collection)
-    } else {
-      allAssets = allAssets.map(value =>
-        value.id === asset.id && value.collection === asset.collection
-          ? asset : value)
+      applyFilters()
+      return
     }
-    applyFilters(asset.id)
+
+    const storedAsset = allAssets.find(value =>
+      value.id === asset.id && value.collection === asset.collection)
+    if (!storedAsset)
+      return
+    const selected = isSelected(storedAsset)
+    Object.assign(storedAsset, asset)
+    if (selected) {
+      selectedAsset = null
+      selectAsset(storedAsset)
+    }
   }
 
-  function applyFilters(preferredId) {
+  function applyFilters(preferredAsset) {
     const collection = collectionFilter.currentValue
     const terms = search.text.trim().toLowerCase().split(/\s+/).filter(Boolean)
     filteredAssets = allAssets.filter(asset =>
@@ -46,8 +54,10 @@ ThemedPane {
       && terms.every(term => [asset.name, asset.description, asset.id]
         .concat(asset.tags).some(value => value.toLowerCase().includes(term))))
 
-    const selectedId = preferredId || selectedAsset?.id
-    selectAsset(filteredAssets.find(asset => asset.id === selectedId)
+    const preferred = preferredAsset || selectedAsset
+    selectAsset(filteredAssets.find(asset =>
+      asset.id === preferred?.id
+        && asset.collection === preferred?.collection)
       || filteredAssets[0] || null)
   }
 
@@ -399,6 +409,7 @@ ThemedPane {
                 enabled: !root.busy && !!root.selectedAsset?.archive
                   && (!root.selectedAsset?.installed
                     || root.selectedAsset?.updateAvailable)
+                opacity: enabled ? 1.0 : 0.45
                 text: root.selectedAsset?.updateAvailable
                   ? "Update" : "Install"
                 onClicked: script.install(root.selectedAsset)
@@ -406,16 +417,16 @@ ThemedPane {
 
               Button {
                 visible: root.selectedAsset?.collection === "sessions"
-                enabled: !root.busy
-                  && ((!!root.selectedAsset?.installed
-                      && !!root.selectedAsset?.localEntry)
-                    || !!root.selectedAsset?.archive?.url)
+                enabled: !root.busy && !!root.selectedAsset?.installed
+                  && !!root.selectedAsset?.localEntry
+                opacity: enabled ? 1.0 : 0.45
                 text: "Open"
                 onClicked: script.open(root.selectedAsset)
               }
 
               Button {
                 enabled: !root.busy && !!root.selectedAsset?.userInstalled
+                opacity: enabled ? 1.0 : 0.45
                 text: "Remove"
                 onClicked: script.remove(root.selectedAsset)
               }

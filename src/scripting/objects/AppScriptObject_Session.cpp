@@ -538,7 +538,9 @@ void AppScriptObject::loadSession(QString fileName)
         return throwJsError(
             "Sessions can only be loaded from a main-thread script");
 
-    fileName = toNativeCanonicalAbsoluteFilePath(fileName);
+    fileName = getAbsolutePath(fileName);
+    if (!verifyPathAccess(fileName))
+        return;
     if (Singletons::isHeadless())
         return loadSessionNow(fileName);
 
@@ -575,7 +577,9 @@ void AppScriptObject::saveSession(QString fileName)
         return throwJsError(
             "Sessions can only be saved from a main-thread script");
 
-    fileName = toNativeCanonicalAbsoluteFilePath(fileName);
+    fileName = getAbsolutePath(fileName);
+    if (!verifyPathAccess(fileName))
+        return;
     auto &sync = Singletons::synchronizeLogic();
     if (!sync.saveSession(fileName))
         return throwJsError("Saving session failed: " + fileName);
@@ -639,6 +643,8 @@ void AppScriptObject::deleteItem(QJSValue itemIdent)
 QJSValue AppScriptObject::openEditor(QString fileName)
 {
     fileName = getAbsolutePath(fileName);
+    if (!verifyPathAccess(fileName))
+        return QJSValue::UndefinedValue;
     if (auto editor = tryGetEditorObject(fileName); !editor.isUndefined())
         return editor;
 
@@ -687,6 +693,9 @@ void AppScriptObject::setBufferData(QJSValue itemIdent, QJSValue data)
     const auto buffer = findSessionItem<Buffer>(itemIdent);
     if (!buffer)
         return throwJsError("Invalid Buffer item");
+    if (!buffer->fileName.isEmpty()
+        && !verifyPathAccess(buffer->fileName))
+        return;
 
     auto bufferData = QByteArray();
     if (!getBinaryData(data, &bufferData))
@@ -724,6 +733,10 @@ void AppScriptObject::setBlockData(QJSValue itemIdent, QJSValue data)
     const auto block = findSessionItem<Block>(itemIdent);
     if (!block)
         return throwJsError("Invalid Block item");
+    const auto buffer = castItem<Buffer>(block->parent);
+    if (buffer && !buffer->fileName.isEmpty()
+        && !verifyPathAccess(buffer->fileName))
+        return;
 
     auto bufferData = QByteArray();
     if (!getBinaryData(data, &bufferData))
@@ -758,6 +771,9 @@ void AppScriptObject::setTextureData(QJSValue itemIdent, QJSValue data)
     const auto texture = findSessionItem<Texture>(itemIdent);
     if (!texture)
         return throwJsError("Invalid Texture item");
+    if (!texture->fileName.isEmpty()
+        && !verifyPathAccess(texture->fileName))
+        return;
 
     auto bytes = QByteArray();
     if (!getBinaryData(data, &bytes))
@@ -800,6 +816,9 @@ QJSValue AppScriptObject::getItemData(QJSValue itemIdent)
     }
 
     if (const auto buffer = castItem<Buffer>(item)) {
+        if (buffer->fileName.isEmpty()
+            || !verifyPathAccess(buffer->fileName))
+            return QJSValue::UndefinedValue;
         auto bytes = QByteArray{ };
         if (!Singletons::fileCache().getBinary(buffer->fileName, &bytes))
             return QJSValue::UndefinedValue;
@@ -807,6 +826,9 @@ QJSValue AppScriptObject::getItemData(QJSValue itemIdent)
     }
 
     if (const auto texture = castItem<Texture>(item)) {
+        if (texture->fileName.isEmpty()
+            || !verifyPathAccess(texture->fileName))
+            return QJSValue::UndefinedValue;
         auto data = TextureData{ };
         const auto source = MediaSource{ texture->fileName,
             texture->sourceType, texture->target,
@@ -831,6 +853,9 @@ void AppScriptObject::setShaderSource(QJSValue itemIdent, QJSValue data)
     const auto shader = findSessionItem<Shader>(itemIdent);
     if (!shader)
         return throwJsError("Invalid Shader item");
+    if (!shader->fileName.isEmpty()
+        && !verifyPathAccess(shader->fileName))
+        return;
 
     withSessionModel([shaderId = shader->id, data = data.toString(),
                          fileName = QString()](SessionModel &session) mutable {
@@ -847,6 +872,9 @@ void AppScriptObject::setScriptSource(QJSValue itemIdent, QJSValue data)
     const auto script = findSessionItem<Script>(itemIdent);
     if (!script)
         return throwJsError("Invalid Script item");
+    if (!script->fileName.isEmpty()
+        && !verifyPathAccess(script->fileName))
+        return;
 
     withSessionModel([scriptId = script->id, data = data.toString(),
                          fileName = QString()](SessionModel &session) mutable {
@@ -867,6 +895,9 @@ QJSValue AppScriptObject::getItemSource(QJSValue itemIdent)
         throwJsError("Invalid Shader or Script item");
         return QJSValue::UndefinedValue;
     }
+    if (item->fileName.isEmpty()
+        || !verifyPathAccess(item->fileName))
+        return QJSValue::UndefinedValue;
 
     auto source = QString{ };
     if (!Singletons::fileCache().getSource(item->fileName, &source))
@@ -894,19 +925,26 @@ QJSValue AppScriptObject::processItemShader(QJSValue itemIdent,
     QString processType)
 {
     auto result = QVariant();
-    if (const auto shader = findSessionItem<Shader>(itemIdent))
+    if (const auto shader = findSessionItem<Shader>(itemIdent)) {
+        if (shader->fileName.isEmpty()
+            || !verifyPathAccess(shader->fileName))
+            return QJSValue::UndefinedValue;
         result = processShader(shader->fileName, getSourceType(*shader),
             processType);
+    }
     return (result.isValid() ? QJSValue(jsEngine().toManagedValue(result))
                              : QJSValue::UndefinedValue);
 }
 
 QJSValue AppScriptObject::processShader(QString fileName, QString processType)
 {
+    fileName = getAbsolutePath(fileName);
+    if (!verifyPathAccess(fileName))
+        return QJSValue::UndefinedValue;
     auto result = QVariant();
     dispatchToMainThread([&]() {
         if (auto editor = Singletons::editorManager().getSourceEditor(
-                getAbsolutePath(fileName)))
+                fileName))
             result = processShader(editor->fileName(), editor->sourceType(),
                 processType);
     });

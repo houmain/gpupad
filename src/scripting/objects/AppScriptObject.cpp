@@ -26,6 +26,7 @@
 #include <QTemporaryDir>
 #include <QUuid>
 #include <QQmlEngine>
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 
@@ -66,6 +67,44 @@ namespace {
         Singletons::fileCache().invalidateFile(fileName);
         return true;
     }
+
+    QString canonicalAccessPath(QString path)
+    {
+        if (FileDialog::isEmptyOrUntitled(path))
+            return { };
+
+        path = QDir::cleanPath(QFileInfo(path).absoluteFilePath());
+        auto missingComponents = QStringList();
+        while (true) {
+            const auto fileInfo = QFileInfo(path);
+            if (fileInfo.isSymLink() && !fileInfo.exists())
+                return { };
+            if (fileInfo.exists()) {
+                path = fileInfo.canonicalFilePath();
+                if (path.isEmpty())
+                    return { };
+                for (const auto &component : missingComponents)
+                    path = QDir(path).filePath(component);
+                return QDir::cleanPath(path);
+            }
+
+            const auto component = fileInfo.fileName();
+            const auto parent = fileInfo.absoluteDir().absolutePath();
+            if (component.isEmpty() || parent == path)
+                return { };
+            missingComponents.prepend(component);
+            path = parent;
+        }
+    }
+
+    bool isWithinDirectory(const QString &path, const QString &directory)
+    {
+        auto relative = QDir(directory).relativeFilePath(path);
+        relative = QDir::fromNativeSeparators(QDir::cleanPath(relative));
+        return relative == "."
+            || (!QDir::isAbsolutePath(relative) && relative != ".."
+                && !relative.startsWith("../"));
+    }
 } // namespace
 
 AppScriptObject::AppScriptObject(const ScriptEnginePtr &enginePtr,
@@ -79,6 +118,17 @@ AppScriptObject::AppScriptObject(const ScriptEnginePtr &enginePtr,
     , mWebScriptObject(new WebScriptObject(mJsEngine, this))
 {
     Q_ASSERT(mBasePath.isAbsolute());
+    for (const auto &directoryName :
+        { SessionsDir, ActionsDir, LibrariesDir, QmlDir }) {
+        for (const auto &directory : getApplicationDirectories(directoryName)) {
+            const auto path = canonicalAccessPath(directory.absolutePath());
+            if (path.isEmpty())
+                continue;
+            const auto root = canonicalAccessPath(QFileInfo(path).path());
+            if (!root.isEmpty() && !mApplicationDirectoryPaths.contains(root))
+                mApplicationDirectoryPaths.append(root);
+        }
+    }
     mMouseProperty = mJsEngine->newQObject(mMouseScriptObject);
     mKeyboardProperty = mJsEngine->newQObject(mKeyboardScriptObject);
     mWebProperty = mJsEngine->newQObject(mWebScriptObject);
@@ -163,6 +213,38 @@ QString AppScriptObject::getAbsolutePath(const QString &fileName) const
     if (FileDialog::isEmptyOrUntitled(fileName))
         return fileName;
     return toNativeCanonicalFilePath(mBasePath.filePath(fileName));
+}
+
+bool AppScriptObject::isPathAccessible(const QString &path)
+{
+    const auto canonicalPath = canonicalAccessPath(path);
+    if (canonicalPath.isEmpty())
+        return false;
+
+    const auto currentSessionFile = sessionFileName();
+    const auto sessionDirectory =
+        canonicalAccessPath(FileDialog::isEmptyOrUntitled(currentSessionFile)
+                ? QDir::currentPath()
+                : QFileInfo(currentSessionFile).absolutePath());
+    if (!sessionDirectory.isEmpty()
+        && isWithinDirectory(canonicalPath, sessionDirectory))
+        return true;
+
+    return std::any_of(mApplicationDirectoryPaths.cbegin(),
+        mApplicationDirectoryPaths.cend(), [&](const QString &directory) {
+            return isWithinDirectory(canonicalPath, directory);
+        });
+}
+
+bool AppScriptObject::verifyPathAccess(const QString &path)
+{
+    if (FileDialog::isUntitled(path))
+        return true;
+    if (isPathAccessible(path))
+        return true;
+    throwJsError(
+        "Path is outside the session and application directories: " + path);
+    return false;
 }
 
 void AppScriptObject::dispatchToMainThread(
@@ -368,6 +450,13 @@ QJSValue AppScriptObject::createSessionRenderer(QVariantMap options)
 
 QJSValue AppScriptObject::createMediaEncoder(QVariantMap options)
 {
+    auto outputFile = options.value("outputFile").toString().trimmed();
+    if (!outputFile.isEmpty()) {
+        outputFile = getAbsolutePath(outputFile);
+        if (!verifyPathAccess(outputFile))
+            return QJSValue::UndefinedValue;
+        options["outputFile"] = outputFile;
+    }
     auto object = new MediaEncoderScriptObject(options);
     QQmlEngine::setObjectOwnership(object, QQmlEngine::JavaScriptOwnership);
     return jsEngine().newQObject(object);
@@ -384,6 +473,8 @@ QJSValue AppScriptObject::currentEditor()
     dispatchToMainThread([&]() {
         fileName = Singletons::editorManager().currentEditorFileName();
     });
+    if (!fileName.isEmpty() && !verifyPathAccess(fileName))
+        return QJSValue::UndefinedValue;
     return getEditorObject(fileName);
 }
 
@@ -456,8 +547,7 @@ QJSValue AppScriptObject::loadLibrary(QString name)
     return library;
 }
 
-QString AppScriptObject::findJsLibrary(QString name,
-    const QList<QDir> &libDirs)
+QString AppScriptObject::findJsLibrary(QString name, const QList<QDir> &libDirs)
 {
     for (const auto &dir : std::as_const(libDirs)) {
         auto candidates = QStringList{ name };
@@ -466,15 +556,21 @@ QString AppScriptObject::findJsLibrary(QString name,
             candidates += fileInfo.completeBaseName() + "/" + name;
 
         for (const auto &candidate : std::as_const(candidates)) {
-            if (dir.exists(candidate))
-                return toNativeCanonicalFilePath(dir.filePath(candidate));
+            if (dir.exists(candidate)) {
+                const auto fileName =
+                    toNativeCanonicalFilePath(dir.filePath(candidate));
+                if (isPathAccessible(fileName))
+                    return fileName;
+            }
         }
     }
-    return {};
+    return { };
 }
 
 QJSValue AppScriptObject::loadJsLibrary(const QString &fileName)
 {
+    if (!verifyPathAccess(fileName))
+        return QJSValue::UndefinedValue;
     auto source = QString();
     if (!Singletons::fileCache().getSource(fileName, &source))
         return QJSValue::UndefinedValue;
@@ -482,8 +578,8 @@ QJSValue AppScriptObject::loadJsLibrary(const QString &fileName)
     const auto wrapperSource =
         QStringLiteral("(function(module, exports, require) {%1\n})")
             .arg(source);
-    auto wrapper = engine().evaluateScript(
-        wrapperSource, fileName, mCurrentItemId, false);
+    auto wrapper =
+        engine().evaluateScript(wrapperSource, fileName, mCurrentItemId, false);
     if (wrapper.isError()) {
         jsEngine().throwError(wrapper);
         return QJSValue::UndefinedValue;
@@ -495,8 +591,8 @@ QJSValue AppScriptObject::loadJsLibrary(const QString &fileName)
     auto require = jsEngine().evaluate(
         "(function(name) { throw new Error(\"CommonJS dependency '\" + name "
         "+ \"' is not supported by app.loadLibrary\") })");
-    auto result = engine().call(
-        wrapper, { module, exports, require }, mCurrentItemId, false);
+    auto result = engine().call(wrapper, { module, exports, require },
+        mCurrentItemId, false);
     if (result.isError()) {
         jsEngine().throwError(result);
         return QJSValue::UndefinedValue;
@@ -504,12 +600,16 @@ QJSValue AppScriptObject::loadJsLibrary(const QString &fileName)
     return module.property("exports");
 }
 
-QJSValue AppScriptObject::loadNativeLibrary(QString name,
-    QList<QDir> libDirs)
+QJSValue AppScriptObject::loadNativeLibrary(QString name, QList<QDir> libDirs)
 {
+    if (QFileInfo(name).fileName() != name) {
+        throwJsError("Native library name must not contain a path");
+        return QJSValue::UndefinedValue;
+    }
     auto searchPaths = QStringList();
     for (const auto &dir : std::as_const(libDirs))
-        searchPaths += dir.path();
+        if (isPathAccessible(dir.absolutePath()))
+            searchPaths += dir.path();
 
     auto library = std::make_unique<LibraryScriptObject>();
     if (library->load(&jsEngine(), name, searchPaths))
@@ -520,7 +620,9 @@ QJSValue AppScriptObject::loadNativeLibrary(QString name,
 
 void AppScriptObject::evaluateScript(QString fileName)
 {
-    fileName = toNativeCanonicalAbsoluteFilePath(fileName);
+    fileName = getAbsolutePath(fileName);
+    if (!verifyPathAccess(fileName))
+        return;
     auto source = QString();
     if (!Singletons::fileCache().getSource(fileName, &source))
         return throwJsError(
@@ -578,19 +680,24 @@ QJSValue AppScriptObject::enumerate(QString pattern, bool directories)
 {
     const auto fileInfo = QFileInfo(getAbsolutePath(pattern));
     auto dir = fileInfo.dir();
-    auto flags = QDirIterator::IteratorFlags{ QDirIterator::FollowSymlinks };
+    auto flags = QDirIterator::IteratorFlags{ };
     if (dir.dirName() == "**") {
         dir.cdUp();
         flags |= QDirIterator::Subdirectories;
     }
+    if (!verifyPathAccess(dir.absolutePath()))
+        return QJSValue::UndefinedValue;
     dir.setFilter(directories ? QDir::Dirs | QDir::NoDotAndDotDot
                               : QDir::Files);
     dir.setNameFilters({ fileInfo.fileName() });
     dir.setSorting(QDir::Name);
     auto it = QDirIterator(dir, flags);
     auto result = jsEngine().newArray();
-    for (auto i = 0; it.hasNext();)
-        result.setProperty(i++, it.next());
+    for (auto i = 0; it.hasNext();) {
+        const auto path = it.next();
+        if (isPathAccessible(path))
+            result.setProperty(i++, path);
+    }
     return result;
 }
 
@@ -606,12 +713,15 @@ QJSValue AppScriptObject::enumerateDirectories(QString pattern)
 
 bool AppScriptObject::makeDirectory(QString path)
 {
-    return QDir().mkpath(getAbsolutePath(path));
+    path = getAbsolutePath(path);
+    return verifyPathAccess(path) && QDir().mkpath(path);
 }
 
 bool AppScriptObject::removeDirectory(QString path)
 {
     path = getAbsolutePath(path);
+    if (!verifyPathAccess(path))
+        return false;
     const auto fileInfo = QFileInfo(path);
     if (FileDialog::isEmptyOrUntitled(path) || QDir(path).isRoot()
         || fileInfo.fileName().isEmpty())
@@ -626,6 +736,8 @@ bool AppScriptObject::removeDirectory(QString path)
 bool AppScriptObject::removeFile(QString fileName)
 {
     fileName = getAbsolutePath(fileName);
+    if (!verifyPathAccess(fileName))
+        return false;
     const auto fileInfo = QFileInfo(fileName);
     if (FileDialog::isEmptyOrUntitled(fileName))
         return false;
@@ -641,17 +753,22 @@ bool AppScriptObject::removeFile(QString fileName)
 
 QJSValue AppScriptObject::writeTextFile(QString fileName, QString string)
 {
+    fileName = getAbsolutePath(fileName);
+    if (!verifyPathAccess(fileName))
+        return false;
     return writeFile(fileName, string.toUtf8(), QFile::WriteOnly | QFile::Text);
 }
 
 QJSValue AppScriptObject::appendTextFile(QString fileName, QString string)
 {
+    fileName = getAbsolutePath(fileName);
+    if (!verifyPathAccess(fileName))
+        return false;
     return writeFile(fileName, string.toUtf8(),
         QFile::WriteOnly | QFile::Append | QFile::Text);
 }
 
-bool AppScriptObject::getBinaryData(
-    const QJSValue &data, QByteArray *binary)
+bool AppScriptObject::getBinaryData(const QJSValue &data, QByteArray *binary)
 {
     auto variant = data.toVariant();
     if (variant.metaType() == QMetaType::fromType<QByteArray>()) {
@@ -695,6 +812,9 @@ QJSValue AppScriptObject::writeBinaryFile(QString fileName, QJSValue data)
     auto binary = QByteArray();
     if (!getBinaryData(data, &binary))
         return false;
+    fileName = getAbsolutePath(fileName);
+    if (!verifyPathAccess(fileName))
+        return false;
     return writeFile(fileName, binary, QFile::WriteOnly);
 }
 
@@ -702,6 +822,9 @@ QJSValue AppScriptObject::appendBinaryFile(QString fileName, QJSValue data)
 {
     auto binary = QByteArray();
     if (!getBinaryData(data, &binary))
+        return false;
+    fileName = getAbsolutePath(fileName);
+    if (!verifyPathAccess(fileName))
         return false;
     return writeFile(fileName, binary, QFile::WriteOnly | QFile::Append);
 }
@@ -711,7 +834,9 @@ QJSValue AppScriptObject::readTextFile(QString fileName)
     if (fileName.isEmpty())
         return { };
 
-    fileName = toNativeCanonicalAbsoluteFilePath(fileName);
+    fileName = getAbsolutePath(fileName);
+    if (!verifyPathAccess(fileName))
+        return QJSValue::UndefinedValue;
     auto source = QString{ };
     if (!Singletons::fileCache().getSource(fileName, &source))
         return QJSValue::UndefinedValue;
@@ -723,7 +848,9 @@ QJSValue AppScriptObject::readBinaryFile(QString fileName)
     if (fileName.isEmpty())
         return { };
 
-    fileName = toNativeCanonicalAbsoluteFilePath(fileName);
+    fileName = getAbsolutePath(fileName);
+    if (!verifyPathAccess(fileName))
+        return QJSValue::UndefinedValue;
     auto binary = QByteArray{ };
     if (!Singletons::fileCache().getBinary(fileName, &binary))
         return QJSValue::UndefinedValue;
@@ -744,7 +871,7 @@ QStringList AppScriptObject::assetDirectories(QString collection)
     const auto directoryName = getAssetDirectoryName(collection);
     if (!directoryName) {
         throwJsError("Invalid asset collection: " + collection);
-        return {};
+        return { };
     }
 
     auto result = QStringList();
@@ -758,7 +885,7 @@ QString AppScriptObject::userAssetDirectory(QString collection)
     const auto directoryName = getAssetDirectoryName(collection);
     if (!directoryName) {
         throwJsError("Invalid asset collection: " + collection);
-        return {};
+        return { };
     }
     const auto directory = getUserDirectory(*directoryName);
     return directory ? directory->absolutePath() : QString();
@@ -767,26 +894,28 @@ QString AppScriptObject::userAssetDirectory(QString collection)
 QString AppScriptObject::extractArchive(QString directory, QJSValue archive,
     QString sha256)
 {
-    directory = toNativeCanonicalAbsoluteFilePath(directory);
+    directory = getAbsolutePath(directory);
+    if (!verifyPathAccess(directory))
+        return { };
     const auto targetInfo = QFileInfo(directory);
     if (directory.isEmpty() || FileDialog::isUntitled(directory)
         || QDir(directory).isRoot() || targetInfo.fileName().isEmpty()) {
         throwJsError("Invalid archive destination: " + directory);
-        return {};
+        return { };
     }
 
     auto data = QByteArray();
     if (!getBinaryData(archive, &data)) {
         throwJsError("Archive must be an ArrayBuffer");
-        return {};
+        return { };
     }
 
     if (!sha256.isEmpty()) {
-        const auto actual = QCryptographicHash::hash(
-            data, QCryptographicHash::Sha256).toHex();
+        const auto actual =
+            QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex();
         if (actual.compare(sha256.toLatin1(), Qt::CaseInsensitive) != 0) {
             throwJsError("Archive checksum mismatch");
-            return {};
+            return { };
         }
     }
 
@@ -794,28 +923,28 @@ QString AppScriptObject::extractArchive(QString directory, QJSValue archive,
     if (!QDir().mkpath(parentDirectory.absolutePath())) {
         throwJsError("Creating the archive destination failed: "
             + parentDirectory.absolutePath());
-        return {};
+        return { };
     }
 
     auto temporaryDirectory = QTemporaryDir(
         parentDirectory.filePath(QStringLiteral(".extract-XXXXXX")));
     if (!temporaryDirectory.isValid()) {
         throwJsError("Creating the archive extraction directory failed");
-        return {};
+        return { };
     }
     auto rootDirectory = QString();
     auto error = QString();
-    if (!extractZipArchive(
-            data, temporaryDirectory.path(), &rootDirectory, &error)) {
+    if (!extractZipArchive(data, temporaryDirectory.path(), &rootDirectory,
+            &error)) {
         throwJsError(error);
-        return {};
+        return { };
     }
 
     const auto extractedPath = temporaryDirectory.filePath(rootDirectory);
     const auto targetPath = targetInfo.absoluteFilePath();
     if (QFileInfo::exists(targetPath) && !QFileInfo(targetPath).isDir()) {
         throwJsError("Archive destination is not a directory: " + targetPath);
-        return {};
+        return { };
     }
 
     auto backupPath = QString();
@@ -824,9 +953,9 @@ QString AppScriptObject::extractArchive(QString directory, QJSValue archive,
                 .arg(targetInfo.fileName(),
                     QUuid::createUuid().toString(QUuid::Id128)));
         if (!QDir().rename(targetPath, backupPath)) {
-            throwJsError("Replacing the archive destination failed: "
-                + targetPath);
-            return {};
+            throwJsError(
+                "Replacing the archive destination failed: " + targetPath);
+            return { };
         }
     }
 
@@ -834,7 +963,7 @@ QString AppScriptObject::extractArchive(QString directory, QJSValue archive,
         if (!backupPath.isEmpty())
             QDir().rename(backupPath, targetPath);
         throwJsError("Moving the extracted archive failed: " + targetPath);
-        return {};
+        return { };
     }
 
     if (!backupPath.isEmpty())

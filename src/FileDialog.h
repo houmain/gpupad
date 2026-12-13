@@ -68,6 +68,7 @@ private:
 extern const QString SessionsDir;
 extern const QString ActionsDir;
 extern const QString LibrariesDir;
+extern const QString QmlDir;
 
 bool isNativeCanonicalFilePath(const QString &fileName);
 QString toNativeCanonicalAbsoluteFilePath(const QString &fileName);

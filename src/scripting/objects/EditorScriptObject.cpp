@@ -75,6 +75,9 @@ QJsonValue EditorScriptObject::viewportSize() const
 
 bool EditorScriptObject::save()
 {
+    if (!mAppScriptObject
+        || !mAppScriptObject->verifyPathAccess(mFileName))
+        return false;
     auto result = false;
     dispatchToMainThread([&]() {
         Singletons::synchronizeLogic().finishEvaluation();
@@ -85,9 +88,14 @@ bool EditorScriptObject::save()
 
 bool EditorScriptObject::exportTo(QString fileName)
 {
+    if (!mAppScriptObject
+        || !mAppScriptObject->verifyPathAccess(mFileName))
+        return false;
+    fileName = mAppScriptObject->getAbsolutePath(fileName);
+    if (!mAppScriptObject->verifyPathAccess(fileName))
+        return false;
     auto result = false;
     dispatchToMainThread([&]() {
-        fileName = mAppScriptObject->getAbsolutePath(fileName);
         Singletons::synchronizeLogic().finishEvaluation();
         result =
             Singletons::editorManager().exportEditorTo(mFileName, fileName);
@@ -97,6 +105,9 @@ bool EditorScriptObject::exportTo(QString fileName)
 
 bool EditorScriptObject::reload()
 {
+    if (!mAppScriptObject
+        || !mAppScriptObject->verifyPathAccess(mFileName))
+        return false;
     auto result = false;
     dispatchToMainThread([&]() {
         result = Singletons::editorManager().reloadEditor(mFileName);

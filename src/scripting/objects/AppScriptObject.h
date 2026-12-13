@@ -107,6 +107,8 @@ public:
 
     const QDir &basePath() const { return mBasePath; }
     QString getAbsolutePath(const QString &fileName) const;
+    bool isPathAccessible(const QString &path);
+    bool verifyPathAccess(const QString &path);
     void deregisterEditorScriptObject(EditorScriptObject *object);
     void update();
     bool usesMouseState() const;
@@ -235,6 +237,7 @@ private:
     WeakScriptEnginePtr mEnginePtr;
     QJSEngine *mJsEngine{ };
     QDir mBasePath;
+    QStringList mApplicationDirectoryPaths;
     MouseScriptObject *mMouseScriptObject{ };
     KeyboardScriptObject *mKeyboardScriptObject{ };
     WebScriptObject *mWebScriptObject{ };

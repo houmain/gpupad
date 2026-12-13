@@ -13,7 +13,7 @@ this.makeViewMatrix = function(time) {
 
 Binding Expressions still evaluate directly in the shared state and publish their named values there.
 
-File paths returned by GPUpad are absolute native paths. Relative paths used by `openEditor` and file enumeration are resolved against the script engine's base directory; for a session Script this is normally the session directory.
+File paths returned by GPUpad are absolute native paths. Relative paths used by filesystem functions are resolved against the script engine's base directory; for a session Script this is normally the session directory. Scripts can only access paths within the current session directory and GPUpad's application directories.
 
 GPUpad provides `Int64` and `Uint64` scalar values since ECMAScript `BigInt` types are not available. Construct one from two unsigned 32-bit words `(low, high)`; omitted words default to zero. The read-only `low` and `high` properties expose those words. `Int64Array` and `Uint64Array` are array views for those values. Construct one from an element count, an `ArrayBuffer` with optional `byteOffset` and `length`, or an array-like collection of matching scalar values. Each element occupies eight bytes in native byte order. The views expose their `ArrayBuffer` as `buffer`, along with `byteOffset`, `byteLength`, `length`, and `BYTES_PER_ELEMENT`, and provide `get(index)`, `set(index, value)`, `subarray(begin, end)`, and `toArray()`. They are not native ECMAScript typed arrays, so elements are accessed with `get` and `set`, not bracket indexing.
 

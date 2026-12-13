@@ -1,6 +1,7 @@
 
 #include "LibraryScriptObject.h"
 #include "scripting/ScriptValue64.h"
+#include <QDir>
 #include <QJSEngine>
 #include <cmath>
 #include <limits>
@@ -424,8 +425,10 @@ bool LibraryScriptObject::load(QJSEngine *engine, const QString &fileName,
         if (library->load(qUtf8Printable(searchPath), qUtf8Printable(fileName)))
             break;
 #else
+        const auto absoluteFileName =
+            QDir(searchPath).absoluteFilePath(fileName);
         if (library->load(qUtf16Printable(searchPath),
-                qUtf16Printable(fileName)))
+                qUtf16Printable(absoluteFileName)))
             break;
 #endif
     }
