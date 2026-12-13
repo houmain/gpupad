@@ -239,6 +239,9 @@ MainWindow::MainWindow(QWidget *parent)
         &MainWindow::openContainingFolder);
     connect(mUi->actionOnlineHelp, &QAction::triggered, this,
         &MainWindow::openOnlineHelp);
+    connect(mUi->actionAssetBrowser, &QAction::triggered, []() {
+        Singletons::customActions().applyAction("AssetBrowser");
+    });
     connect(mUi->menuWindowThemes, &QMenu::aboutToShow, this,
         &MainWindow::populateThemesMenu);
     connect(mUi->menuEditorThemes, &QMenu::aboutToShow, this,

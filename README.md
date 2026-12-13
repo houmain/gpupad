@@ -33,7 +33,7 @@ A lightweight editor for GLSL and HLSL shaders and a fully-featured IDE for deve
 * Editor for structured binary files.
 * Advanced hot reloading of externally modified files.
 * [Base16](https://github.com/chriskempson/base16-schemes-source) theme support.
-* Sample sessions in the Help menu.
+* Asset Browser for discovering and installing sessions, actions and libraries.
 
 ## Screenshots
 
@@ -43,9 +43,9 @@ A lightweight editor for GLSL and HLSL shaders and a fully-featured IDE for deve
 ## Introduction
 
 ### Getting Started
-To get started, you can open and play around with the sample sessions in the *Help* menu.
+Open *Help → Asset Browser...* to browse the available assets. Sample sessions can be installed and opened from there.
 
-The sample sessions can also be used as templates - saving a session As... copies all the dependencies to the new location.
+The sessions can also be used as templates - saving a session As... copies all the dependencies to the new location.
 
 ### Automation
 GPUpad can evaluate sessions and produce outputs without opening the main window using [headless mode](docs/headless.md). External tools and LLMs can inspect and modify a running instance through the [MCP bridge](docs/mcp.md).

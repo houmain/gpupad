@@ -89,6 +89,22 @@ ThemedPane {
   Component.onCompleted: {
     script.initializeUi(root)
     focusAssetView()
+    cacheTimer.start()
+  }
+
+  Timer {
+    id: cacheTimer
+    interval: 100
+    onTriggered: {
+      script.loadCachedCatalog()
+      refreshTimer.start()
+    }
+  }
+
+  Timer {
+    id: refreshTimer
+    interval: 50
+    onTriggered: script.refreshCatalog()
   }
 
   ColumnLayout {
@@ -171,7 +187,10 @@ ThemedPane {
             }
           }
 
-          ScrollBar.vertical: ScrollBar {}
+          ScrollBar.vertical: ScrollBar {
+            policy: ScrollBar.AlwaysOn
+            visible: size < 1.0
+          }
 
           delegate: Rectangle {
             required property int index
@@ -245,14 +264,6 @@ ThemedPane {
                 script.open(modelData)
               }
             }
-
-          }
-
-          Label {
-            anchors.centerIn: parent
-            visible: assetGrid.count === 0
-            text: "No matching assets"
-            opacity: 0.7
           }
         }
 
@@ -282,7 +293,10 @@ ThemedPane {
             }
           }
 
-          ScrollBar.vertical: ScrollBar {}
+          ScrollBar.vertical: ScrollBar {
+            policy: ScrollBar.AlwaysOn
+            visible: size < 1.0
+          }
 
           delegate: Rectangle {
             required property int index
@@ -370,13 +384,6 @@ ThemedPane {
               }
             }
           }
-
-          Label {
-            anchors.centerIn: parent
-            visible: assetList.count === 0
-            text: "No matching assets"
-            opacity: 0.7
-          }
         }
       }
 
@@ -399,7 +406,7 @@ ThemedPane {
 
               Label {
                 Layout.fillWidth: true
-                text: root.selectedAsset?.name || "Select an asset"
+                text: root.selectedAsset?.name || ""
                 font.pixelSize: 22
                 font.bold: true
                 wrapMode: Text.Wrap

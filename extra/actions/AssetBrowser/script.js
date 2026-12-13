@@ -86,7 +86,9 @@ class AssetBrowser {
   initializeUi(ui) {
     this.ui = ui
     this.readmeCache = new Map()
-    this.loadCatalog()
+    this.catalogLoaded = false
+    this.ui.busy = true
+    this.ui.statusText = "Loading cached asset catalog..."
   }
 
   readme(asset) {
@@ -194,79 +196,68 @@ class AssetBrowser {
     })
   }
 
-  catalogBundleCached(catalog, directory) {
-    const sha256 = catalog.bundle?.sha256 || ""
-    if (!/^[a-f0-9]{64}$/i.test(sha256))
-      return false
-    const marker = app.readTextFile(joinPath(directory, "bundle.sha256"))
-    return marker !== undefined
-      && marker.trim().toLowerCase() === sha256.toLowerCase()
+  catalogCache() {
+    const directory = joinPath(
+      parentDirectory(app.userAssetDirectory("sessions")), "asset-catalog")
+    return {
+      directory,
+      catalogFile: joinPath(directory, "catalog.json"),
+      contentsDirectory: directory,
+    }
   }
 
-  ensureCatalogBundle(catalog, directory) {
+  catalogBundle(catalog) {
     const bundle = catalog.bundle
     if (!bundle?.url || !/^[a-f0-9]{64}$/i.test(bundle.sha256 || ""))
       throw new Error("Invalid catalog bundle descriptor")
-    if (this.catalogBundleCached(catalog, directory))
-      return
+    return bundle
+  }
 
-    const archive = app.web.getBinary(bundle.url)
-    app.extractArchive(directory, archive, bundle.sha256)
-    if (!app.writeTextFile(joinPath(directory, "bundle.sha256"),
-        bundle.sha256 + "\n"))
-      throw new Error("Writing the catalog bundle marker failed")
+  cachedCatalog() {
+    const cache = this.catalogCache()
+    const text = app.readTextFile(cache.catalogFile)
+    if (text === undefined)
+      return undefined
+    const catalog = JSON.parse(text)
+    this.catalogBundle(catalog)
+    return { catalog, directory: cache.contentsDirectory, text }
   }
 
   remoteCatalog() {
-    const directory = joinPath(
-      parentDirectory(app.userAssetDirectory("sessions")), "asset-catalog")
-    const cachedCatalogFile = joinPath(directory, "catalog.json")
-    const cachedText = app.readTextFile(cachedCatalogFile)
-    let remoteText
-    let warning = ""
+    const cache = this.catalogCache()
+    const cachedText = app.readTextFile(cache.catalogFile)
+    const text = app.web.getText(catalogUrl)
+    const catalog = JSON.parse(text)
+    const bundle = this.catalogBundle(catalog)
+    let cachedBundleSha256 = ""
     try {
-      remoteText = app.web.getText(catalogUrl)
+      cachedBundleSha256 = JSON.parse(cachedText)?.bundle?.sha256 || ""
     }
-    catch (error) {
-      warning = String(error.message || error)
+    catch (_) {
     }
-
-    if (remoteText !== undefined) {
-      try {
-        const catalog = JSON.parse(remoteText)
-        this.ensureCatalogBundle(catalog, directory)
-        if (!app.writeTextFile(cachedCatalogFile, remoteText))
-          throw new Error("Caching the asset catalog failed")
-        return { catalog, directory, warning }
-      }
-      catch (error) {
-        warning = String(error.message || error)
-        if (cachedText === undefined)
-          throw error
-      }
+    if (cachedBundleSha256.toLowerCase() !== bundle.sha256.toLowerCase()) {
+      const archive = app.web.getBinary(bundle.url)
+      app.extractArchive(
+        cache.contentsDirectory, archive, bundle.sha256)
     }
-
-    if (cachedText === undefined)
-      throw new Error(warning || "Asset catalog is unavailable")
-    const catalog = JSON.parse(cachedText)
-    this.ensureCatalogBundle(catalog, directory)
-    return { catalog, directory, warning }
+    if (!app.writeTextFile(cache.catalogFile, text))
+      throw new Error("Caching the asset catalog failed")
+    return { catalog, directory: cache.contentsDirectory, text,
+      changed: text !== cachedText }
   }
 
-  loadCatalog() {
+  showCatalog(source, warning = "") {
     this.ui.busy = true
-    this.ui.statusText = "Loading asset catalog..."
     this.readmeCache.clear()
 
     const local = this.localAssets()
     const assets = []
     let generatedAt = ""
-    let networkError = ""
     try {
-      const remote = this.remoteCatalog()
-      const catalog = remote.catalog
-      const catalogDirectory = remote.directory
-      networkError = remote.warning
+      const catalog = source?.catalog
+      const catalogDirectory = source?.directory
+      if (!catalog)
+        throw new Error(warning || "Cached asset catalog is unavailable")
       generatedAt = catalog.generatedAt || ""
       for (const collection of collections) {
         for (const remoteAsset of (catalog[collection] || [])) {
@@ -297,7 +288,7 @@ class AssetBrowser {
       }
     }
     catch (error) {
-      networkError = String(error.message || error)
+      warning = String(error.message || error)
     }
 
     for (const asset of local.values())
@@ -313,11 +304,44 @@ class AssetBrowser {
 
     this.ui.setCatalog(assets)
     this.ui.busy = false
-    if (networkError)
-      this.ui.statusText = "Online catalog unavailable: " + networkError
+    this.catalogLoaded = !!source
+    if (warning)
+      this.ui.statusText = "Asset catalog unavailable: " + warning
     else
       this.ui.statusText = assets.length + " assets"
         + (generatedAt ? " · catalog " + generatedAt : "")
+  }
+
+  loadCachedCatalog() {
+    try {
+      const source = this.cachedCatalog()
+      this.showCatalog(source,
+        source ? "" : "No cached catalog")
+    }
+    catch (error) {
+      this.showCatalog(undefined, String(error.message || error))
+    }
+  }
+
+  refreshCatalog() {
+    this.ui.busy = true
+    this.ui.statusText = "Checking for asset catalog updates..."
+    try {
+      const source = this.remoteCatalog()
+      if (source.changed || !this.catalogLoaded)
+        this.showCatalog(source)
+      else {
+        this.ui.busy = false
+        const generatedAt = source.catalog.generatedAt || ""
+        this.ui.statusText = this.ui.allAssets.length + " assets"
+          + (generatedAt ? " · catalog " + generatedAt : "")
+      }
+    }
+    catch (error) {
+      this.ui.busy = false
+      this.ui.statusText = "Online catalog unavailable: "
+        + String(error.message || error)
+    }
   }
 
   install(asset, loadAfter = false) {
