@@ -326,7 +326,7 @@ IEditor *EditorManager::openEditor(const QString &fileName, bool asBinaryFile)
         return nullptr;
 
     if (!asBinaryFile) {
-        if (fileName.endsWith(".qml", Qt::CaseInsensitive)) {
+        if (QmlView::supportsFileName(fileName)) {
             const auto modifiers = QApplication::queryKeyboardModifiers();
             if (!(modifiers & Qt::ControlModifier))
                 if (auto editor = openQmlView(fileName))

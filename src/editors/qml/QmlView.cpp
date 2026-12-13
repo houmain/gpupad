@@ -9,6 +9,7 @@
 QmlView::QmlView(QString fileName, QScriptEnginePtr enginePtr, QWidget *parent)
     : QFrame(parent)
     , mFileName(fileName)
+    , mSourceFileName(fileName)
     , mEnginePtr(std::move(enginePtr))
 {
 }
@@ -36,6 +37,18 @@ void QmlView::reset() { }
 #  include <cstring>
 
 namespace {
+    QString getViewSourceFileName(const QString &fileName)
+    {
+        if (!fileName.endsWith(".md", Qt::CaseInsensitive))
+            return fileName;
+        for (const auto &directory : getApplicationDirectories("qml")) {
+            const auto path = directory.filePath("MarkdownView.qml");
+            if (QFileInfo::exists(path))
+                return path;
+        }
+        return {};
+    }
+
     QString toAbsolutePath(const QUrl &url)
     {
         auto fileName = url.toString(QUrl::RemoveScheme);
@@ -136,6 +149,7 @@ namespace {
 QmlView::QmlView(QString fileName, QScriptEnginePtr enginePtr, QWidget *parent)
     : QFrame(parent)
     , mFileName(fileName)
+    , mSourceFileName(getViewSourceFileName(fileName))
     , mEnginePtr(std::move(enginePtr))
     , mQuickWidget(new WindowWidget(false, this))
 {
@@ -149,8 +163,17 @@ QmlView::QmlView(QString fileName, QScriptEnginePtr enginePtr, QWidget *parent)
         return true;
     }();
 
-    if (!mEnginePtr)
-        mEnginePtr = ScriptEngine::make(fileName, thread(), this);
+    if (!mEnginePtr) {
+        const auto basePath = fileName.endsWith(".md", Qt::CaseInsensitive)
+            ? QFileInfo(fileName).absoluteDir()
+            : QDir(fileName);
+        mEnginePtr = ScriptEngine::make(basePath, thread(), this);
+    }
+    if (fileName.endsWith(".md", Qt::CaseInsensitive)) {
+        mEnginePtr->jsEngine().globalObject().setProperty(
+            "markdownFileName", fileName);
+        addDependency(fileName);
+    }
 
     auto layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
@@ -249,7 +272,7 @@ void QmlView::reset()
 
     Singletons::fileCache().synchronizeEditors();
 
-    mQuickView->setSource(QUrl::fromLocalFile(mFileName));
+    mQuickView->setSource(QUrl::fromLocalFile(mSourceFileName));
     mQuickWidget->setWidgetWindow(mQuickView);
     layout()->addWidget(mQuickWidget);
 }
@@ -273,6 +296,12 @@ void QmlView::updateMinimumSizeHint()
 #endif // defined(QMLVIEW_ENABLED)
 
 QmlView::~QmlView() = default;
+
+bool QmlView::supportsFileName(const QString &fileName)
+{
+    return fileName.endsWith(".qml", Qt::CaseInsensitive)
+        || fileName.endsWith(".md", Qt::CaseInsensitive);
+}
 
 QList<QMetaObject::Connection> QmlView::connectEditActions(
     const EditActions &actions)

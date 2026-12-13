@@ -4,6 +4,7 @@
 #include "CallProperties.h"
 #include "SessionProperties.h"
 #include "FileCache.h"
+#include "FileDialog.h"
 #include "../SessionModel.h"
 #include "Settings.h"
 #include "Singletons.h"
@@ -57,6 +58,16 @@ namespace {
     {
         ptr.reset(new T());
     }
+
+    QString findFileIgnoringCase(const QDir &directory, const QString &name)
+    {
+        for (const auto &file : directory.entryInfoList(QDir::Files))
+            if (file.fileName().compare(name, Qt::CaseInsensitive) == 0)
+                return toNativeCanonicalAbsoluteFilePath(
+                    file.absoluteFilePath());
+        return { };
+    }
+
 } // namespace
 
 QString splitPascalCase(QString str)
@@ -438,7 +449,8 @@ void PropertiesEditor::updateTypeLabel(Item::Type itemType,
 void PropertiesEditor::updateSessionInterfaceControl(const QModelIndex &index,
     Item::Type itemType)
 {
-    const auto canBeInSessionInterface = mModel.itemCanBeInSessionInterface(index);
+    const auto canBeInSessionInterface =
+        mModel.itemCanBeInSessionInterface(index);
     mSessionInterface->setVisible(canBeInSessionInterface);
     if (canBeInSessionInterface)
         mMapper->addMapping(mSessionInterface, SessionModel::SessionInterface);
@@ -707,6 +719,17 @@ IEditor *PropertiesEditor::openEditor(const FileItem &fileItem)
 IEditor *PropertiesEditor::openItemEditor(const QModelIndex &index)
 {
     const auto &item = mModel.getItem(index);
+
+    if (castItem<Session>(item)) {
+        const auto sessionFileName =
+            Singletons::synchronizeLogic().sessionFileName();
+        if (FileDialog::isEmptyOrUntitled(sessionFileName))
+            return nullptr;
+        const auto readmeFileName = findFileIgnoringCase(
+            QFileInfo(sessionFileName).absoluteDir(), "readme.md");
+        return Singletons::editorManager().openEditor(readmeFileName);
+    }
+
     const auto *resolvedItem = mModel.resolveComponentInput(&item);
     if (!resolvedItem)
         return nullptr;

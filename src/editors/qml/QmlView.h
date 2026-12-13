@@ -16,6 +16,7 @@ class QmlView : public QFrame, public IEditor
     Q_OBJECT
 
 public:
+    static bool supportsFileName(const QString &fileName);
     explicit QmlView(QString fileName, QScriptEnginePtr enginePtr = nullptr,
         QWidget *parent = nullptr);
     ~QmlView();
@@ -43,6 +44,7 @@ private:
     void reset();
 
     const QString mFileName;
+    const QString mSourceFileName;
     QScriptEnginePtr mEnginePtr;
     MessageList mMessages;
     QSet<QString> mDependencies;
