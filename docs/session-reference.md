@@ -45,18 +45,9 @@ Every object in the tree is an Item. An Item has the following common properties
 - `type: ItemType` - Concrete item type. The root is a `Session`. On a child, an omitted type becomes the parent's standard child type (`Block` in a Buffer, `Field` in a Block, `Shader` in a Program, `Record` in a ShaderTable, `Binding` in a Record, `Attribute` in a Stream, `Attachment` in a Target, `Instance` in an AccelerationStructure, or `Geometry` in an Instance or GeometrySet); otherwise it becomes `Group`. The property cannot be changed after insertion.
 - `name: String` - The name the item has in the session tree. Scripting functions can find items by name. `Binding` and `Attribute` items bind values to shader resources by this name. Defaults to the `type`.
 - `custom: Object` - Allows scripts to set custom properties which are serialized in the session.
-- `sessionInterface: Interface = Internal` - Marks the item as an imported Component input or output when this session is used as a Component source.
-- `componentInterface: Interface = Internal` - Generated from `sessionInterface` during Component import rather than normally being authored in a source session.
-- `inputItemId: Item-ID` - For a non-Binding Component input, references the visible same-typed item that replaces the imported input. `0` leaves the input unresolved. Binding inputs use their own editable properties instead.
 - `items: [Item]` - Ordered child items. The allowed combinations are listed under [Hierarchy](#hierarchy).
 
-**ItemType:** `"Session|Group|Component|Buffer|Block|Field|Texture|Program|Shader|ShaderTable|Record|Binding|Stream|Attribute|Target|Attachment|Call|Script|GeometrySet|Geometry|AccelerationStructure|Instance"`
-
-**Interface:**
-
-- `"Internal"` - Not part of a Component's public interface.
-- `"Input"` - Supplied or edited by the importing session.
-- `"Output"` - Exposed to following items in the importing session.
+**ItemType:** `"Session|Group|Buffer|Block|Field|Texture|Program|Shader|ShaderTable|Record|Binding|Stream|Attribute|Target|Attachment|Call|Script|GeometrySet|Geometry|AccelerationStructure|Instance"`
 
 All properties have defaults unless stated otherwise: `Number` and ID properties default to `0`, `String` properties to `""`, `Boolean` properties to `false`, arrays to `[]`, objects to `{}`, and enums to their first listed value.
 
@@ -68,7 +59,7 @@ Shader, script, buffer, texture, and media contents live in separate files named
 
 Only these parent-child combinations are valid:
 
-- `Session`, `Group`, and `Component` contain scope items: `Group`, `Component`, `Buffer`, `Texture`, `Program`, `ShaderTable`, `Binding`, `Stream`, `Target`, `Call`, `Script`, `AccelerationStructure`, and `GeometrySet`.
+- `Session` and `Group` can contain `Group`, `Buffer`, `Texture`, `Program`, `ShaderTable`, `Binding`, `Stream`, `Target`, `Call`, `Script`, `AccelerationStructure`, and `GeometrySet`.
 - `Buffer` contains `Block`; `Block` contains `Field`.
 - `Program` contains `Shader`.
 - `ShaderTable` contains `Record`; `Record` contains `Binding`.
@@ -83,7 +74,7 @@ Evaluation traverses the item tree from top to bottom and executes Calls in that
 
 Ordinary Scripts and Uniform Binding Expressions present when evaluation begins are evaluated once in tree order before the Call command sequence. They share JavaScript state, so a Binding Expression may only reference globals defined by ordinary Scripts and Bindings that precede it. Uniform Bindings inserted into a dynamic Group by a Script are evaluated later, while the command sequence is built. Uniform Bindings inside active ShaderTable Records are evaluated after the ordinary items and may use globals established by them, but record-local names are not written back as globals. A scalar property uses the first numeric result. Uniform Expressions may return scalars or nested arrays; arrays are recursively flattened before being passed to the shader.
 
-`Component` and non-inline `Group` items open binding scopes. A Binding applies to subsequent Calls in the current scope, and a later Binding with the same name replaces it. Bindings inside a ShaderTable `Record` are local to that Record and do not change ordinary binding state. Item scopes are binding and resource scopes, not JavaScript scopes.
+Non-inline `Group` items open binding scopes. A Binding applies to subsequent Calls in the current scope, and a later Binding with the same name replaces it. Bindings inside a ShaderTable `Record` are local to that Record and do not change ordinary binding state. Item scopes are binding and resource scopes, not JavaScript scopes.
 
 Resource references resolve to compatible items in enclosing scopes or earlier items in the current scope. Contents of a non-inline Group are hidden from the parent scope, while contents of an inline Group are visible to following items there. Later siblings are not visible.
 
@@ -145,19 +136,6 @@ A Group orders related items and optionally gives them a private binding and res
 - `iterations: Expression = "1"` - Evaluated once when the command sequence is built. `0` skips the Group; positive values repeat its Bindings and Calls, up to 1000 times. Scripts and Uniform expressions are not re-evaluated for each iteration.
 - `inlineScope: Boolean` - When `false`, the Group opens a private binding/resource scope. When `true`, its children behave as if they were direct children of the parent, and resources they create are visible to following items there.
 - `dynamic: Boolean` - When `true`, the Group is intended to be populated by a Script, commonly on reset. Generated children are runtime state and are not serialized.
-
-### Component
-
-A Component embeds a snapshot of another session's children behind a scope and can expose selected imported items as inputs and outputs.
-
-- `source: String` - Literal filename of the session from which this Component was imported. It records provenance rather than a live link, so changes to the source file are not automatically re-imported.
-
-An item marked `sessionInterface: Input` or `Output` in the source session is materialized as a direct child of the component and receives the corresponding `componentInterface`. Nested interface items are moved to that top level during import. The following item types may be exported as an interface:
-
-- `Buffer`, `Texture`, `Program`, `ShaderTable`, `Stream`, `Target`, `GeometrySet`, and `AccelerationStructure`.
-- A top-level `Group`, `Binding`, `Call`, or `Script`. These types cannot be exported from a nested scope because moving them would change execution behavior.
-
-For a non-Binding input, `inputItemId` selects an item of the same type outside the component. All references to the imported input inside the component are replaced with that item during evaluation. Chained component inputs are resolved transitively; missing, differently typed, or cyclic input references are invalid. An input `Binding` is not replaced by ID; its binding properties form the editable component input. Component outputs are visible to items after the component. Other component contents are internal and hidden.
 
 ### Buffer
 

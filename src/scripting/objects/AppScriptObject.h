@@ -166,7 +166,6 @@ private:
     // session
     bool isSessionAvailable() const;
     SessionModel &threadSessionModel();
-    const Item &sessionRootItem();
     std::shared_ptr<void> setCurrentItemId(ItemId itemId);
     JsonObject toJsonObject(const QJSValue &object);
     void withSessionModel(UpdateSessionFunction &&updateFunction);

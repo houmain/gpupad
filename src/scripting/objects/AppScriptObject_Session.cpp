@@ -96,18 +96,7 @@ QJSValue AppScriptObject::session()
         return QJSValue::UndefinedValue;
     }
 
-    return makeItemObject(sessionRootItem().id);
-}
-
-const Item &AppScriptObject::sessionRootItem()
-{
-    const auto &session = threadSessionModel();
-    for (auto item = session.findItem(mCurrentItemId); item;
-        item = item->parent) {
-        if (item->type == Item::Type::Component)
-            return *item;
-    }
-    return session.sessionItem();
+    return makeItemObject(threadSessionModel().sessionItem().id);
 }
 
 std::shared_ptr<void> AppScriptObject::setCurrentItemId(ItemId itemId)
@@ -164,7 +153,7 @@ QJSValue AppScriptObject::insertItemAt(const Item *parent, int row,
 QJSValue AppScriptObject::insertItem(QJSValue parentIdent, QJSValue object)
 {
     const auto parent = (parentIdent.isUndefined()
-            ? &sessionRootItem()
+            ? &threadSessionModel().sessionItem()
             : findSessionItem(parentIdent));
     if (!parent) {
         throwJsError("Invalid parent");
@@ -278,7 +267,7 @@ QModelIndex AppScriptObject::getOriginIndex(QJSValue originIdent)
 {
     const auto &session = threadSessionModel();
     if (originIdent.isUndefined())
-        return session.getIndex(&sessionRootItem());
+        return session.sessionItemIndex();
 
     const auto origin = findSessionItem(originIdent);
     if (!origin) {
@@ -321,8 +310,7 @@ const Item *AppScriptObject::findSessionItem(QJSValue itemIdent,
 const Item *AppScriptObject::findSessionItem(QJSValue itemIdent)
 {
     const auto &session = threadSessionModel();
-    return findSessionItem(itemIdent, session.getIndex(&sessionRootItem()),
-        true);
+    return findSessionItem(itemIdent, session.sessionItemIndex(), true);
 }
 
 QList<const Item *> AppScriptObject::findSessionItems(QJSValue itemIdent,

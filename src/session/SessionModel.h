@@ -26,9 +26,6 @@ public:
         int column, const QModelIndex &parent) override;
     bool removeRows(int row, int count,
         const QModelIndex &parent = QModelIndex()) override;
-    void deleteItem(const QModelIndex &index);
-    bool isComponentContent(const QModelIndex &index) const;
-    bool isComponentOrContent(const QModelIndex &index) const;
 
     QList<QMetaObject::Connection> connectUndoActions(QAction *undo,
         QAction *redo);
@@ -39,7 +36,6 @@ public:
     QIcon getTypeIcon(Item::Type type) const;
     QString getItemName(ItemId id) const;
     QString getFullItemName(ItemId id) const;
-    bool itemCanBeInSessionInterface(const QModelIndex &index) const;
     QString ensureFileName(const FileItem &item, QString hint = { });
     void setActiveItems(QSet<ItemId> itemIds);
     void setActiveItemColor(QColor color);
@@ -49,10 +45,6 @@ public:
     JsonArray getJson(const QModelIndexList &indexes,
         bool serializingScriptItem = false) const;
     void dropJson(const JsonArray &json, int row, const QModelIndex &parent);
-    QModelIndex insertComponent(const QString &fileName,
-        const QModelIndex &parent, int row = -1);
-    const Item *resolveComponentInput(const Item *item) const;
-    QSet<ItemId> resolveComponentInputs();
     bool save(const QString &fileName);
     bool load(const QString &fileName, bool strictProperties = false,
         QString *errorMessage = nullptr);
@@ -109,10 +101,7 @@ public:
     {
         const auto &pos = getItem(index);
         if (pos.parent)
-            forEachItemRecUp(*pos.parent, pos, [&](const Item &item) {
-                if (isItemVisibleInScope(pos, item))
-                    function(item);
-            });
+            forEachItemRecUp(*pos.parent, pos, function);
     }
 
     template <typename F> // F(const FileItem&)
@@ -141,11 +130,8 @@ private:
     enum class DropMode {
         Insert,
         Update,
-        ComponentContent,
-        ComponentImport,
     };
 
-    bool isItemVisibleInScope(const Item &current, const Item &candidate) const;
     bool shouldSerializeColumn(const Item &item, ColumnType column) const;
     JsonArray generateJsonFromUrls(QModelIndex target,
         const QList<QUrl> &urls) const;

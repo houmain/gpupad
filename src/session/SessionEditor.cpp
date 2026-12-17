@@ -15,7 +15,6 @@ SessionEditor::SessionEditor(QWidget *parent)
     : QTreeView(parent)
     , mModel(Singletons::sessionModel())
     , mContextMenu(new QMenu(this))
-    , mComponentContextMenu(new QMenu(this))
 {
     setModel(&mModel);
     setFrameShape(QFrame::NoFrame);
@@ -40,17 +39,6 @@ SessionEditor::SessionEditor(QWidget *parent)
         &SessionEditor::handleItemCollapsed);
     connect(this, &QTreeView::customContextMenuRequested, this,
         &SessionEditor::openContextMenu);
-    connect(&mModel, &SessionModel::rowsInserted, this,
-        [this](const QModelIndex &parent, int first, int last) {
-            hideComponentContent(parent);
-            for (auto row = first; row <= last; ++row)
-                hideComponentContent(mModel.index(row, 0, parent));
-        });
-    connect(&mModel, &SessionModel::dataChanged, this,
-        [this](const QModelIndex &topLeft, const QModelIndex &) {
-            if (topLeft.column() == SessionModel::ComponentInterface)
-                hideComponentContent(topLeft.parent());
-        });
 
     auto usedLetters = QSet<QChar>();
     auto addAction = [&](auto &action, auto type) {
@@ -91,11 +79,6 @@ SessionEditor::SessionEditor(QWidget *parent)
         Item::Type::AccelerationStructure);
     addAction(mAddInstanceAction, Item::Type::Instance);
 
-    mAddComponentAction = new QAction(mModel.getTypeIcon(Item::Type::Component),
-        tr("Add &Component..."), this);
-    connect(mAddComponentAction, &QAction::triggered, this,
-        &SessionEditor::addComponent);
-
     addItemActions(mContextMenu);
 
     // WORKAROUND: checkbox border is too dark in dark theme
@@ -131,7 +114,6 @@ void SessionEditor::addItemActions(QMenu *menu)
     menu->addAction(mAddScriptAction);
     menu->addAction(mAddGeometrySetAction);
     menu->addAction(mAddAccelerationStructureAction);
-    menu->addAction(mAddComponentAction);
 }
 
 void SessionEditor::updateItemActions()
@@ -188,14 +170,11 @@ QList<QMetaObject::Connection> SessionEditor::connectEditActions(
     const auto updateEditActions = [this, actions]() {
         const auto isItemSelected = hasFocus() && currentIndex().isValid()
             && mModel.getItemType(currentIndex()) != Item::Type::Session;
-        const auto isComponentContent =
-            mModel.isComponentContent(currentIndex());
-        actions.cut->setEnabled(isItemSelected && !isComponentContent);
+        actions.cut->setEnabled(isItemSelected);
         actions.copy->setEnabled(isItemSelected);
-        actions.delete_->setEnabled(isItemSelected && !isComponentContent);
+        actions.delete_->setEnabled(isItemSelected);
         actions.rename->setEnabled(isItemSelected);
-        actions.paste->setEnabled(hasFocus() && canPaste()
-            && !isComponentContent);
+        actions.paste->setEnabled(hasFocus() && canPaste());
     };
     c += connect(selectionModel(), &QItemSelectionModel::currentChanged,
         updateEditActions);
@@ -204,22 +183,15 @@ QList<QMetaObject::Connection> SessionEditor::connectEditActions(
         updateEditActions);
     updateEditActions();
 
-    const auto addEditActions = [&actions](QMenu *menu) {
-        const auto pos = (menu->actions().isEmpty()
-                ? nullptr
-                : menu->actions().constFirst());
-        if (pos == actions.undo)
-            return;
-        menu->insertAction(pos, actions.undo);
-        menu->insertAction(pos, actions.redo);
-        menu->insertSeparator(pos);
-        menu->insertActions(pos,
+    const auto pos = mContextMenu->actions().constFirst();
+    if (pos != actions.undo) {
+        mContextMenu->insertAction(pos, actions.undo);
+        mContextMenu->insertAction(pos, actions.redo);
+        mContextMenu->insertSeparator(pos);
+        mContextMenu->insertActions(pos,
             { actions.cut, actions.copy, actions.paste, actions.delete_ });
-        if (pos)
-            menu->insertSeparator(pos);
-    };
-    addEditActions(mContextMenu);
-    addEditActions(mComponentContextMenu);
+        mContextMenu->insertSeparator(pos);
+    }
     return c;
 }
 
@@ -411,18 +383,11 @@ void SessionEditor::openContextMenu(const QPoint &pos)
         selectSession();
 
     updateItemActions();
-
-    auto *menu = (mModel.isComponentOrContent(currentIndex())
-            ? mComponentContextMenu
-            : mContextMenu);
-    menu->popup(mapToGlobal(pos));
+    mContextMenu->popup(mapToGlobal(pos));
 }
 
 void SessionEditor::addItem(Item::Type type)
 {
-    if (mModel.isComponentOrContent(currentIndex()))
-        return;
-
     mModel.beginUndoMacro("Add");
 
     const auto index = mModel.insertItem(type, currentIndex(), -1);
@@ -453,49 +418,6 @@ void SessionEditor::addItem(Item::Type type)
     Q_EMIT itemAdded(index);
 }
 
-void SessionEditor::addComponent()
-{
-    if (mModel.isComponentOrContent(currentIndex()))
-        return;
-
-    auto &dialog = Singletons::fileDialog();
-    if (!dialog.exec(FileDialog::SessionExtensions))
-        return;
-
-    const auto index =
-        mModel.insertComponent(dialog.fileName(), currentIndex());
-    if (!index.isValid())
-        return;
-
-    setCurrentIndex(index);
-    setExpanded(index, true);
-    Q_EMIT itemAdded(index);
-}
-
-void SessionEditor::hideComponentContent(const QModelIndex &index)
-{
-    if (!mModel.item<Component>(index)) {
-        if (!mModel.item<Component>(index.parent())
-            || mModel.getItem(index).componentInterface
-                == Item::Interface::Internal)
-            return;
-        for (auto row = 0; row < mModel.rowCount(index); ++row)
-            setRowHidden(row, index, true);
-        return;
-    }
-
-    for (auto row = 0; row < mModel.rowCount(index); ++row) {
-        const auto child = mModel.index(row, 0, index);
-        const auto interface = mModel.getItem(child).componentInterface;
-        setRowHidden(row, index, interface == Item::Interface::Internal);
-        if (interface != Item::Interface::Internal) {
-            setExpanded(child, false);
-            for (auto i = 0; i < mModel.rowCount(child); ++i)
-                setRowHidden(i, child, true);
-        }
-    }
-}
-
 void SessionEditor::activateFirstTextureItem()
 {
     auto index = QModelIndex{ };
@@ -515,7 +437,7 @@ void SessionEditor::handleItemCollapsed(const QModelIndex &index)
 
 void SessionEditor::handleItemActivated(const QModelIndex &index)
 {
-    if (mModel.item<Group>(index) || mModel.item<Component>(index)) {
+    if (mModel.item<Group>(index)) {
         setExpanded(index, !isExpanded(index));
     } else {
         Q_EMIT itemActivated(index);

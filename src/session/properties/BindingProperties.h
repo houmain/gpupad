@@ -20,7 +20,7 @@ public:
     explicit BindingProperties(PropertiesEditor *propertiesEditor);
     ~BindingProperties();
 
-    void addMappings(QDataWidgetMapper &mapper, bool isComponentInput);
+    void addMappings(QDataWidgetMapper &mapper);
     Binding::BindingType currentType() const;
     Binding::Editor currentEditor() const;
     TextureKind currentTextureKind() const;
@@ -39,6 +39,5 @@ private:
     PropertiesEditor &mPropertiesEditor;
     Ui::BindingProperties *mUi;
     QStringList mValues;
-    bool mIsComponentInput{ };
     bool mSuspendSetValues{ };
 };

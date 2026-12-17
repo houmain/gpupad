@@ -12,9 +12,6 @@ public:
         Name = 0,
         Custom,
         FileName,
-        SessionInterface,
-        ComponentInterface,
-        InputItemId,
 
         SessionRenderer,
         SessionApiVersion,
@@ -31,7 +28,6 @@ public:
         GroupInlineScope,
         GroupIterations,
         GroupDynamic,
-        ComponentSource,
         BlockOffset,
         BlockRowCount,
         FieldDataType,

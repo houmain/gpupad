@@ -20,7 +20,6 @@
     ADD(GroupInlineScope, Group, inlineScope)                                 \
     ADD(GroupDynamic, Group, dynamic)                                         \
     ADD(GroupIterations, Group, iterations)                                   \
-    ADD(ComponentSource, Component, source)                                   \
     ADD(BlockOffset, Block, offset)                                           \
     ADD(BlockRowCount, Block, rowCount)                                       \
     ADD(FieldDataType, Field, dataType)                                       \

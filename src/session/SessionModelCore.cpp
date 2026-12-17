@@ -88,7 +88,6 @@ namespace {
         case Item::Type::Root:        break;
         case Item::Type::Session:     return new Session();
         case Item::Type::Group:       return new Group();
-        case Item::Type::Component:   return new Component();
         case Item::Type::Buffer:      return new Buffer();
         case Item::Type::Block:       return new Block();
         case Item::Type::Field:       return new Field();
@@ -123,8 +122,6 @@ namespace {
                 return new Session(static_cast<const Session &>(item));
             case Item::Type::Group:
                 return new Group(static_cast<const Group &>(item));
-            case Item::Type::Component:
-                return new Component(static_cast<const Component &>(item));
             case Item::Type::Buffer:
                 return new Buffer(static_cast<const Buffer &>(item));
             case Item::Type::Block:
@@ -228,10 +225,8 @@ bool SessionModelCore::canContainType(const QModelIndex &index,
     case Item::Type::Root: return (type == Item::Type::Session);
     case Item::Type::Session:
     case Item::Type::Group:
-    case Item::Type::Component:
         switch (type) {
         case Item::Type::Group:
-        case Item::Type::Component:
         case Item::Type::Buffer:
         case Item::Type::Texture:
         case Item::Type::Program:
@@ -327,11 +322,6 @@ QVariant SessionModelCore::data(const QModelIndex &index, int role) const
     switch (column) {
     case ColumnType::Name:   return item.name;
     case ColumnType::Custom: return item.custom;
-    case ColumnType::SessionInterface:
-        return static_cast<int>(item.sessionInterface);
-    case ColumnType::ComponentInterface:
-        return static_cast<int>(item.componentInterface);
-    case ColumnType::InputItemId: return item.inputItemId;
 
     case ColumnType::FileName:
         if (auto fileItem = castItem<FileItem>(item))
@@ -386,20 +376,6 @@ bool SessionModelCore::setData(const QModelIndex &index, const QVariant &value,
         undoableAssignment(index, &item.custom, value.toMap());
         return true;
     }
-
-    case ColumnType::SessionInterface:
-        undoableAssignment(index, &item.sessionInterface,
-            fromVariant<Item::Interface>(value));
-        return true;
-
-    case ColumnType::ComponentInterface:
-        undoableAssignment(index, &item.componentInterface,
-            fromVariant<Item::Interface>(value));
-        return true;
-
-    case ColumnType::InputItemId:
-        undoableAssignment(index, &item.inputItemId, value.toInt());
-        return true;
 
     case ColumnType::FileName:
         if (castItem<FileItem>(item)) {

@@ -169,10 +169,8 @@ BindingProperties::~BindingProperties()
     delete mUi;
 }
 
-void BindingProperties::addMappings(QDataWidgetMapper &mapper,
-    bool isComponentInput)
+void BindingProperties::addMappings(QDataWidgetMapper &mapper)
 {
-    mIsComponentInput = isComponentInput;
     mapper.addMapping(mUi->type, SessionModel::BindingType);
     mapper.addMapping(mUi->editor, SessionModel::BindingEditor);
     mapper.addMapping(mUi->texture, SessionModel::BindingTextureId);
@@ -271,10 +269,6 @@ void BindingProperties::updateWidgets()
 
     mSuspendSetValues = true;
 
-    setFormVisibility(mUi->formLayout, mUi->labelName, mUi->name,
-        !mIsComponentInput);
-    setFormVisibility(mUi->formLayout, mUi->labelType, mUi->type,
-        !mIsComponentInput);
     setFormVisibility(mUi->formLayout, mUi->labelEditor, mUi->editor, uniform);
     setFormVisibility(mUi->formLayout, mUi->labelExpressions, mUi->expressions,
         uniform && !color);

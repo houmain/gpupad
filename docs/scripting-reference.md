@@ -25,7 +25,7 @@ GPUpad provides `Int64` and `Uint64` scalar values since ECMAScript `BigInt` typ
 
 ### Session
 
-- `session: Item` - Root Session Item, or the nearest Component root while a Script or expression inside that Component is being evaluated.
+- `session: Item` - Root Session Item.
 - `loadSession(fileName: String): void` - Pauses evaluation, closes editors, clears the current Session, and loads `fileName`. Unless running in headless mode, this executes asynchronously.
 - `sessionFileName: String` - Absolute filename of the active Session, or an empty string when no Session file is active.
 - `saveSession(fileName: String): void` - Saves the current Session to `fileName` and makes it the active Session file.
