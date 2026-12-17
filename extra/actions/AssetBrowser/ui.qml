@@ -27,29 +27,8 @@ ThemedPane {
     applyFilters()
   }
 
-  function setAsset(asset) {
-    if (!asset.installed && !asset.archive) {
-      allAssets = allAssets.filter(value =>
-        value.id !== asset.id || value.collection !== asset.collection)
-      applyFilters()
-      return
-    }
-
-    const storedAsset = allAssets.find(value =>
-      value.id === asset.id && value.collection === asset.collection)
-    if (!storedAsset)
-      return
-    const selected = isSelected(storedAsset)
-    Object.assign(storedAsset, asset)
-    if (selected) {
-      selectedAsset = null
-      selectAsset(storedAsset)
-    }
-    else if (selectedAsset)
-      pendingInstalls = script.pendingInstalls(selectedAsset)
-  }
-
-  function applyFilters(preferredAsset) {
+  function applyFilters() {
+    const preferredKey = selectedAsset?.key
     const collection = collectionFilter.currentValue
     const terms = search.text.trim().toLowerCase().split(/\s+/).filter(Boolean)
     filteredAssets = allAssets.filter(asset =>
@@ -57,10 +36,7 @@ ThemedPane {
       && terms.every(term => [asset.name, asset.description, asset.id]
         .concat(asset.tags).some(value => value.toLowerCase().includes(term))))
 
-    const preferred = preferredAsset || selectedAsset
-    selectAsset(filteredAssets.find(asset =>
-      asset.id === preferred?.id
-        && asset.collection === preferred?.collection)
+    selectAsset(filteredAssets.find(asset => asset.key === preferredKey)
       || filteredAssets[0] || null)
   }
 
@@ -68,8 +44,7 @@ ThemedPane {
     selectedAsset = asset
     pendingInstalls = asset ? script.pendingInstalls(asset) : []
     readmeText = script.readme(asset)
-    const index = asset ? filteredAssets.findIndex(value =>
-      value.id === asset.id && value.collection === asset.collection) : -1
+    const index = asset ? filteredAssets.findIndex(value => value.key === asset.key) : -1
     if (assetGrid.currentIndex !== index)
       assetGrid.currentIndex = index
     if (assetList.currentIndex !== index)
@@ -86,8 +61,7 @@ ThemedPane {
   }
 
   function isSelected(asset) {
-    return selectedAsset?.id === asset.id
-      && selectedAsset?.collection === asset.collection
+    return selectedAsset?.key === asset.key
   }
 
   Component.onCompleted: {
@@ -418,7 +392,7 @@ ThemedPane {
 
               Button {
                 enabled: !root.busy && (root.pendingInstalls.length > 0
-                  || (!!root.selectedAsset?.archive
+                  || (!!root.selectedAsset?.available
                     && (!root.selectedAsset.installed || root.selectedAsset.updateAvailable)))
                 opacity: enabled ? 1.0 : 0.45
                 text: root.selectedAsset?.updateAvailable ? "Update"
@@ -428,9 +402,7 @@ ThemedPane {
               }
 
               Button {
-                visible: root.selectedAsset?.collection === "libs"
-                  && root.selectedAsset.entry === "CMakeLists.txt"
-                  && root.selectedAsset.userInstalled
+                visible: !!root.selectedAsset?.native && root.selectedAsset.userInstalled
                 enabled: !root.busy
                 text: "Rebuild"
                 onClicked: script.rebuild(root.selectedAsset)

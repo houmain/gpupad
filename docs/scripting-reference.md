@@ -31,22 +31,28 @@ GPUpad provides `Int64` and `Uint64` scalar values since ECMAScript `BigInt` typ
 - `saveSession(fileName: String): void` - Saves the current Session to `fileName` and makes it the active Session file.
 - `closeSession(): void` - Clears the current Session and invalidates existing Item trackers and wrappers.
 - `messages: [Message]` - Current snapshot of application diagnostics, not an append-only log. Each Message has a process-wide monotonically increasing `id: Number`, `severity: "INFO|WARNING|ERROR"`, and `text: String`, with optional `fileName: String`, `line: Number`, and `itemId: Number`. A message remains while its evaluator, compiler, or resource retains it and may disappear when that producer is reset, recompiled, replaced, or removed. IDs are not reused during the process lifetime, so clients can compare snapshots without mistaking an older diagnostic for a new one.
+- `selection: [Item]` - Session-tree selection supplied to an action.
 
 ### Evaluation and time
 
-- `evaluation: String` - Read/write evaluation mode. Can be `"Paused|Automatic|Steady"`.
-- `evaluate(reset: Boolean = false): void` - Triggers a manual evaluation, or a reset evaluation when `reset` is `true`.
+- `evaluation: String` - Read/write session evaluation mode. Can be `"Paused|Automatic|Steady"`.
+- `evaluate(reset: Boolean = false): void` - Triggers a manual session evaluation, or resets evaluation when `reset` is `true`.
 - `frame: Number` - Read/write input frame index.
 - `time: Number` - Read/write input time in seconds.
 - `soundTime: Number` - Audio-generation time in seconds when sound is being generated, otherwise `time`.
 - `timeDelta: Number` - Difference between the current and previous `time` values.
 - `date: [year, month, day, secondsSinceMidnight]` - Current local wall-clock date and time, refreshed when read.
-
-### Scripts and actions
-
-- `selection: [Item]` - Session-tree selection supplied to a custom action.
 - `evaluateScript(fileName: String): void` - Evaluates a JavaScript file in the current state.
-- `callAction(id: String, arguments: any = {}): any` - Executes a custom action. Its global `arguments` receives the supplied value, and the action's global `result` becomes the return value. Failure to find or apply the action throws.
+- `callAction(id: String, arguments: any = {}): any` - Executes an action. Its global `arguments` receives the supplied value, and the action's global `result` becomes the return value. Failure to find or apply the action throws.
+- `loadLibrary(name: String): Object` - Loads a named library once per JavaScript state. Search starts in the script base directory and application library directories. Loading or evaluation failure throws.
+
+    For example, to consume the bundled `gl-matrix` exports explicitly:
+
+    ```js
+    const { mat4, vec3 } = app.loadLibrary("gl-matrix")
+    ```
+
+The bundled [assets library](assets.md) can be used to discover and install sessions, actions and libraries.
 
 ### Editors and input
 
@@ -58,7 +64,7 @@ GPUpad provides `Int64` and `Uint64` scalar values since ECMAScript `BigInt` typ
 
 ### Files and dialogs
 
-- `isUntitled(fileName: String): Boolean` - Whether `fileName` is GPUpad's untitled-file name.
+- `isUntitled(fileName: String): Boolean` - Whether `fileName` identifies an untitled file.
 - `getFileTitle(fileName: String): String` - Display title derived from a path.
 - `makeDirectory(path: String): Boolean` - Creates the directory and any missing parents.
 - `removeDirectory(path: String): Boolean` - Recursively removes a directory. Directory symlinks are removed without traversing them. Returns `true` when the path is already absent.
@@ -86,25 +92,7 @@ GPUpad provides `Int64` and `Uint64` scalar values since ECMAScript `BigInt` typ
 - `"json"` - Reflection data as a JSON string.
 - `"programBinary"` - OpenGL program binary representation; available only where an OpenGL program can be linked.
 
-### Libraries
-
-- `loadLibrary(name: String): Object` - Loads a named library once per JavaScript state. Search starts in the script base directory and application library directories. Loading or evaluation failure throws.
-
-For example, consume the bundled `gl-matrix` exports explicitly:
-
-```js
-const { mat4, vec3 } = app.loadLibrary("gl-matrix")
-```
-
-Native libraries use the same name as their directory. For example,
-`app.loadLibrary("generate-mesh")` loads `libs/generate-mesh/generate-mesh.dll`
-on Windows or `libs/generate-mesh/generate-mesh.so` on Linux.
-
-The Asset Browser builds native libraries from their own `CMakeLists.txt` during
-installation. Install CMake on PATH and a compiler toolchain with its build tools
-(e.g. Visual Studio Build Tools with Desktop development with C++ on Windows,
-or GCC and Make on Linux). GPUpad sets `GPUPAD_INCLUDE_DIR` to the directory
-containing the installed `include/dllreflect.h`.
+-----
 
 <details>
 <summary>Support functionality for advanced actions</summary>
@@ -113,8 +101,8 @@ containing the installed `include/dllreflect.h`.
 
 - `assetDirectories(collection: "sessions|actions|libs"): [String]` - Application directories searched for the selected asset collection, in precedence order.
 - `userAssetDirectory(collection: "sessions|actions|libs"): String` - Writable user directory for the selected asset collection.
-- `buildNativeLibrary(directory: String)` - Prompts to build the directory's CMake project. Checks for the expected library file and writes it beside `CMakeLists.txt` on success.
 - `extractArchive(directory: String, archive: ArrayBuffer, sha256: String = ""): String` - Validates a single-root ZIP archive and atomically replaces `directory` with its contents. When supplied, `sha256` must match the archive. Returns the installed directory.
+- `buildNativeLibrary(directory: String)` - Prompts to build a [native library](assets.md#native-libraries) from the CMake project in `directory`.
 
 ### Web
 
@@ -142,12 +130,14 @@ The device ID is matched first. If it is absent or unavailable, the `.camera` fi
 
 - `enumerateCameras(): [Camera]` - Available video inputs, or an empty array when multimedia support is absent.
 
-Each object returned by `app.enumerateCameras()` has:
+**Camera:**
 
 - `name: String` - Device description.
 - `id: String` - Persistent device identifier where provided by the platform.
 - `isDefault: Boolean?` - Present and true for the default device.
 - `formats: [CameraFormat]` - Supported capture modes.
+
+**CameraFormat:**
 
 Each CameraFormat has `pixelFormat: String`, `resolutionX: Number`, `resolutionY: Number`, `minFrameRate: Number`, and `maxFrameRate: Number`.
 
@@ -308,7 +298,6 @@ Reading keyboard state marks the Script as dependent on keyboard changes.
 
 ## Known defects
 
-- `app.selection` is populated for custom actions but is not currently exposed as an App property.
 - `console.log(item)` and `console.log(app.session)` currently attempt JSON serialization of an Item and can produce a serialization error instead of an object dump.
 - Assigning `Item.id` updates the wrapper value and can update another Item or insert a new Item with that ID instead of rejecting the assignment. Assigning `Item.type` can leave the wrapper showing the assigned type even though the Session retains the original type.
 - A path string passed to `Item.trackItems` finds the initial Item but is not matched correctly on later changes; numeric IDs, Item objects, and predicates continue to track correctly.

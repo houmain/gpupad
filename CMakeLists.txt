@@ -918,6 +918,7 @@ endif()
 
 # install -------------------------
 set(DOC_FILES LICENSE CHANGELOG.md THIRD-PARTY.md
+  docs/assets.md
   docs/mcp.md
   docs/headless.md
   docs/scripting-reference.md

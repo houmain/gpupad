@@ -49,7 +49,7 @@ For example, this launches a persistent windowless instance with a session alrea
 }
 ```
 
-`eval` code has access to `app`, the current Session, editors, files, shader processing, and the other objects described in the [scripting reference](scripting-reference.md). Session Item types and properties are described in the [session item reference](session-reference.md). Successive `eval` calls share one persistent main-thread JavaScript state for the lifetime of the instance. This state is separate from the state in which Session Scripts and Binding Expressions run: declarations made by `eval` are not visible to them, and their declarations are not visible to `eval`. Put rendering helpers in a Script Item when Expressions need to use them.
+`eval` code has access to `app`, the current Session, editors, files, shader processing, and the other objects described in the [scripting reference](scripting-reference.md). Session Item types and properties are described in the [session item reference](session-reference.md). The [assets library](assets.md) (`gpupad://assets`) can be used to discover and install assets. Successive `eval` calls share one persistent main-thread JavaScript state for the lifetime of the instance. This state is separate from the state in which Session Scripts and Binding Expressions run: declarations made by `eval` are not visible to them, and their declarations are not visible to `eval`. Put rendering helpers in a Script Item when Expressions need to use them.
 
 An evaluation can inspect state:
 
@@ -137,9 +137,10 @@ void main()
 
 ## Resources
 
-The MCP server publishes four Markdown resources:
+The MCP server publishes these Markdown resources:
 
 - `gpupad://mcp` - MCP bridge behavior and usage.
+- `gpupad://assets` - [Asset discovery, documentation and installation](assets.md).
 - `gpupad://scripting-reference` - The scripting API.
 - `gpupad://session-reference` - Session Item types, hierarchy, properties, and enum values.
 - `gpupad://headless` - Headless execution and strict session validation.
@@ -156,7 +157,7 @@ Only one JSON value can be returned by an evaluation, but it can contain nested 
 
 ## Manual check
 
-An MCP client's tool inspector should show all six tools and all four resources. The protocol can also be checked directly by sending one JSON-RPC request to the MCP process. For example, PowerShell can list the tools with:
+An MCP client's tool inspector should show all tools and resources. The protocol can also be checked directly by sending one JSON-RPC request to the MCP process. For example, PowerShell can list the tools with:
 
 ```powershell
 '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' | & 'C:\path\to\gpupad.exe' --mcp

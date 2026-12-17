@@ -43,7 +43,7 @@ A lightweight editor for GLSL and HLSL shaders and a fully-featured IDE for deve
 ## Introduction
 
 ### Getting Started
-Open *Help → Asset Browser...* to browse the available assets. Sample sessions can be installed and opened from there.
+Open *Help → Asset Browser...* to browse the available assets and install or open sample sessions. See the [assets guide](docs/assets.md) to learn how to manage assets from scripts or create your own.
 
 The sessions can also be used as templates - saving a session As... copies all the dependencies to the new location.
 

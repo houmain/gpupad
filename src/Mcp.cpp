@@ -35,6 +35,7 @@ namespace {
     constexpr auto responseTimeout = 30000;
     constexpr auto launchTimeout = 30000;
     constexpr auto mcpReferenceUri = "gpupad://mcp";
+    constexpr auto assetsReferenceUri = "gpupad://assets";
     constexpr auto scriptingReferenceUri = "gpupad://scripting-reference";
     constexpr auto sessionReferenceUri = "gpupad://session-reference";
     constexpr auto headlessReferenceUri = "gpupad://headless";
@@ -115,6 +116,8 @@ namespace {
         auto fileName = QString();
         if (uri == mcpReferenceUri)
             fileName = "mcp.md";
+        else if (uri == assetsReferenceUri)
+            fileName = "assets.md";
         else if (uri == scriptingReferenceUri)
             fileName = "scripting-reference.md";
         else if (uri == sessionReferenceUri)
@@ -480,6 +483,7 @@ namespace {
                         "gpupad://scripting-reference and "
                         "gpupad://session-reference for the API, and "
                         "gpupad://headless for session validation. "
+                        "See gpupad://assets to discover and install assets. "
                         "Call shutdown when finished with GPUpad." },
                 });
         }
@@ -496,6 +500,13 @@ namespace {
                                 { "uri", mcpReferenceUri },
                                 { "name", "GPUpad MCP bridge" },
                                 { "description", "MCP bridge usage" },
+                                { "mimeType", "text/markdown" },
+                            },
+                            QJsonObject{
+                                { "uri", assetsReferenceUri },
+                                { "name", "GPUpad assets library" },
+                                { "description",
+                                    "Discover and install assets using eval" },
                                 { "mimeType", "text/markdown" },
                             },
                             QJsonObject{
@@ -525,7 +536,8 @@ namespace {
 
         if (method == "resources/read") {
             const auto uri = params.value("uri").toString();
-            if (uri != mcpReferenceUri && uri != scriptingReferenceUri
+            if (uri != mcpReferenceUri && uri != assetsReferenceUri
+                && uri != scriptingReferenceUri
                 && uri != sessionReferenceUri && uri != headlessReferenceUri)
                 return errorResponse(id, -32602, "Unknown resource URI");
             const auto reference = referenceContent(uri);
@@ -646,7 +658,8 @@ namespace {
                                     "gpupad://scripting-reference, "
                                     "gpupad://session-reference, and "
                                     "gpupad://headless before creating or "
-                                    "validating sessions." },
+                                    "validating sessions. See gpupad://assets "
+                                    "to discover and install assets." },
                                 { "inputSchema",
                                     QJsonObject{
                                         { "type", "object" },
