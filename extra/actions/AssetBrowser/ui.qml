@@ -16,6 +16,7 @@ ThemedPane {
   property var allAssets: []
   property var filteredAssets: []
   property var selectedAsset: null
+  property var pendingInstalls: []
   property string readmeText: ""
   property bool busy: false
   property string statusText: ""
@@ -44,6 +45,8 @@ ThemedPane {
       selectedAsset = null
       selectAsset(storedAsset)
     }
+    else if (selectedAsset)
+      pendingInstalls = script.pendingInstalls(selectedAsset)
   }
 
   function applyFilters(preferredAsset) {
@@ -63,6 +66,7 @@ ThemedPane {
 
   function selectAsset(asset) {
     selectedAsset = asset
+    pendingInstalls = asset ? script.pendingInstalls(asset) : []
     readmeText = script.readme(asset)
     const index = asset ? filteredAssets.findIndex(value =>
       value.id === asset.id && value.collection === asset.collection) : -1
@@ -413,13 +417,23 @@ ThemedPane {
               }
 
               Button {
-                enabled: !root.busy && !!root.selectedAsset?.archive
-                  && (!root.selectedAsset?.installed
-                    || root.selectedAsset?.updateAvailable)
+                enabled: !root.busy && (root.pendingInstalls.length > 0
+                  || (!!root.selectedAsset?.archive
+                    && (!root.selectedAsset.installed || root.selectedAsset.updateAvailable)))
                 opacity: enabled ? 1.0 : 0.45
-                text: root.selectedAsset?.updateAvailable
-                  ? "Update" : "Install"
+                text: root.selectedAsset?.updateAvailable ? "Update"
+                  : root.selectedAsset?.installed && root.pendingInstalls.length
+                    ? "Install dependencies" : "Install"
                 onClicked: script.install(root.selectedAsset)
+              }
+
+              Button {
+                visible: root.selectedAsset?.collection === "libs"
+                  && root.selectedAsset.entry === "CMakeLists.txt"
+                  && root.selectedAsset.userInstalled
+                enabled: !root.busy
+                text: "Rebuild"
+                onClicked: script.rebuild(root.selectedAsset)
               }
 
               Button {
@@ -437,6 +451,20 @@ ThemedPane {
                 text: "Remove"
                 onClicked: script.remove(root.selectedAsset)
               }
+            }
+
+            Label {
+              Layout.fillWidth: true
+              visible: root.pendingInstalls.length > 0
+              text: "Also installs " + root.pendingInstalls.join(", ")
+              wrapMode: Text.Wrap
+            }
+
+            Label {
+              Layout.fillWidth: true
+              visible: !!root.selectedAsset?.needsBuild
+              text: "The native library needs to be built."
+              wrapMode: Text.Wrap
             }
 
             Label {
@@ -499,6 +527,9 @@ ThemedPane {
         Layout.fillWidth: true
         text: root.statusText
         elide: Text.ElideMiddle
+        ToolTip.visible: statusHover.hovered && truncated
+        ToolTip.text: root.statusText
+        HoverHandler { id: statusHover }
         opacity: 0.75
       }
 

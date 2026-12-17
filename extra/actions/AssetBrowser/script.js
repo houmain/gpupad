@@ -55,15 +55,15 @@ function findNamedFile(directory, name) {
     baseName(fileName).toLowerCase() === foldedName)
 }
 
+const readmeHeader = /^\ufeff?#\s+(.+?)\s*\r?\n\s*`tags:\s*([^`\r\n]+)`[ \t]*(?:\r?\n|$)(?:[ \t]*`dependencies:[ \t]*([^`\r\n]*)`[ \t]*(?:\r?\n|$))?/i
+
 function readmeBody(readme) {
-  const match = /^\ufeff?#\s+(.+?)\s*\r?\n\s*`tags:\s*([^`\r\n]+)`\s*(?:\r?\n|$)/i
-    .exec(readme)
+  const match = readmeHeader.exec(readme)
   return (match ? readme.substring(match[0].length) : readme).trim()
 }
 
 function parseReadme(readme) {
-  const match = /^\ufeff?#\s+(.+?)\s*\r?\n\s*`tags:\s*([^`\r\n]+)`\s*(?:\r?\n|$)/i
-    .exec(readme)
+  const match = readmeHeader.exec(readme)
   if (!match)
     return undefined
 
@@ -72,7 +72,49 @@ function parseReadme(readme) {
   const text = readmeBody(readme).replace(/\s+/g, " ")
   if (!name || !tags.length || !text)
     return undefined
-  return { name, tags, description: text }
+  const dependencies = match[3] ? match[3].split(",").map(key => key.trim()) : []
+  return { name, tags, dependencies, description: text }
+}
+
+function isNative(asset) {
+  return asset.collection === "libs" && asset.entry === "CMakeLists.txt"
+}
+
+function findNativeLibrary(directory, id) {
+  return app.enumerateFiles(joinPath(directory, id + ".*"))
+    .find(path => /\.(dll|so)$/i.test(path))
+}
+
+function assetKey(asset) {
+  return asset.collection + "/" + asset.id
+}
+
+function installationPlan(assets, target, update) {
+  const catalog = new Map()
+  for (const asset of assets)
+    catalog.set(assetKey(asset), asset)
+  const plan = []
+  const visiting = new Set()
+  const visited = new Set()
+  function visit(key) {
+    if (visited.has(key))
+      return
+    if (visiting.has(key))
+      throw new Error("Circular dependency: " + key)
+    const asset = catalog.get(key)
+    if (!asset)
+      throw new Error("Missing dependency: " + key)
+    visiting.add(key)
+    for (const dependency of asset.dependencies || [])
+      visit(dependency)
+    visiting.delete(key)
+    visited.add(key)
+    if (!asset.installed || asset.needsBuild
+        || (update && key === assetKey(target) && asset.updateAvailable))
+      plan.push(asset)
+  }
+  visit(assetKey(target))
+  return plan
 }
 
 function titleForCollection(collection) {
@@ -113,8 +155,12 @@ class AssetBrowser {
       pattern = "*.gpjs"
     else if (collection === "actions")
       pattern = "script.js"
-    else
+    else {
+      const projects = app.enumerateFiles(joinPath(directory, "CMakeLists.txt"))
+      if (projects.length)
+        return projects[0]
       pattern = "*.js"
+    }
 
     const entries = app.enumerateFiles(joinPath(directory, pattern))
     return entries.length ? entries[0] : undefined
@@ -149,6 +195,11 @@ class AssetBrowser {
 
             const previewFile = findNamedFile(directory, "preview.png")
             const userInstalled = sameFile(normalizedRoot, userDirectory)
+            const needsBuild = collection === "libs" && baseName(entry) === "CMakeLists.txt"
+              && !findNativeLibrary(directory, id)
+            // A source checkout alone does not provide a loadable library.
+            if (needsBuild && !userInstalled)
+              continue
             const revision = userInstalled
               ? app.readTextFile(joinPath(directory, revisionFileName))
               : undefined
@@ -159,6 +210,7 @@ class AssetBrowser {
               collection,
               installed: true,
               userInstalled,
+              needsBuild,
               bundled: !userInstalled,
               installedSha256: revision === undefined
                 ? "" : revision.trim().toLowerCase(),
@@ -183,6 +235,7 @@ class AssetBrowser {
     const remoteSha256 = asset.archive?.sha256 || ""
     return Object.assign({}, asset, {
       installed: !!localAsset,
+      needsBuild: !!localAsset?.needsBuild,
       userInstalled: !!localAsset?.userInstalled,
       bundled: !!localAsset?.bundled,
       localEntry: localAsset?.localEntry,
@@ -340,58 +393,97 @@ class AssetBrowser {
   }
 
   install(asset, loadAfter = false) {
-    if (!asset?.archive?.url)
+    if (!asset || this.ui.busy)
       return
 
     this.ui.busy = true
-    this.ui.statusText = "Downloading " + asset.name + "..."
+    let current = asset
     try {
-      if (!assetIdPattern.test(asset.id))
-        throw new Error("Invalid asset id: " + asset.id)
-      if (!sha256Pattern.test(asset.archive.sha256 || ""))
-        throw new Error("Invalid asset archive checksum")
-      const archive = app.web.getBinary(asset.archive.url)
-      if (asset.updateAvailable)
-        this.closeAssetSession(asset)
-      const directory = app.extractArchive(
-        joinPath(app.userAssetDirectory(asset.collection), asset.id),
-        archive, asset.archive.sha256)
-      if (!app.writeTextFile(joinPath(directory, revisionFileName),
-          asset.archive.sha256.toLowerCase() + "\n"))
-        throw new Error("Writing the installed asset revision failed")
-      const entry = joinPath(directory, asset.entry)
-      const installedAsset = Object.assign({}, asset, {
-        installed: true,
-        userInstalled: true,
-        bundled: false,
-        localEntry: entry,
-        installedSha256: asset.archive.sha256.toLowerCase(),
-        updateAvailable: false,
-      })
-      this.ui.setAsset(installedAsset)
-      this.ui.busy = false
-      this.ui.statusText = (asset.updateAvailable ? "Updated " : "Installed ")
-        + asset.name
-      if (loadAfter && asset.collection === "sessions") {
-        app.loadSession(entry)
-        return
+      const plan = installationPlan(this.ui.allAssets, asset, !loadAfter)
+      let entry = asset.localEntry
+      for (const item of plan) {
+        current = item
+        if (!item.needsBuild || item.updateAvailable)
+          current = this.installOne(item)
+        if (current.needsBuild)
+          this.rebuildLibrary(current)
+        if (assetKey(current) === assetKey(asset))
+          entry = current.localEntry
       }
+      this.ui.busy = false
+      if (plan.length)
+        this.ui.statusText = "Installed " + plan.map(assetKey).join(", ")
+      if (loadAfter && asset.collection === "sessions")
+        app.loadSession(entry)
     }
     catch (error) {
       this.ui.busy = false
-      this.ui.statusText = "Installing " + asset.name + " failed: "
+      const operation = current.needsBuild && !current.updateAvailable
+        ? "Building " : "Installing "
+      this.ui.statusText = operation + assetKey(current) + " failed: "
         + String(error.message || error)
     }
   }
 
-  open(asset) {
-    if (!asset || asset.collection !== "sessions")
-      return
-    if (asset.installed && asset.localEntry) {
-      app.loadSession(asset.localEntry)
-      return
+  pendingInstalls(asset) {
+    try {
+      return installationPlan(this.ui.allAssets, asset, true)
+        .filter(item => assetKey(item) !== assetKey(asset))
+        .map(assetKey)
     }
-    this.install(asset, true)
+    catch (error) {
+      return []
+    }
+  }
+
+  installOne(asset) {
+    if (!assetIdPattern.test(asset.id) || !asset.archive?.url
+        || !sha256Pattern.test(asset.archive.sha256 || ""))
+      throw new Error("Invalid asset archive")
+    this.ui.statusText = "Downloading " + assetKey(asset) + "..."
+    const archive = app.web.getBinary(asset.archive.url)
+    if (asset.updateAvailable)
+      this.closeAssetSession(asset)
+    const sha256 = asset.archive.sha256.toLowerCase()
+    const directory = app.extractArchive(
+      joinPath(app.userAssetDirectory(asset.collection), asset.id),
+      archive, sha256)
+    if (!app.writeTextFile(joinPath(directory, revisionFileName), sha256 + "\n"))
+      throw new Error("Writing the installed asset revision failed")
+    const installed = Object.assign({}, asset, {
+      installed: true,
+      needsBuild: isNative(asset),
+      userInstalled: true,
+      bundled: false,
+      localEntry: joinPath(directory, asset.entry),
+      installedSha256: sha256,
+      updateAvailable: false,
+    })
+    this.ui.setAsset(installed)
+    return installed
+  }
+
+  rebuildLibrary(asset) {
+    this.ui.statusText = "Building " + asset.id + "..."
+    app.buildNativeLibrary(parentDirectory(asset.localEntry))
+    this.ui.setAsset(Object.assign({}, asset, { needsBuild: false }))
+  }
+
+  rebuild(asset) {
+    this.ui.busy = true
+    try {
+      this.rebuildLibrary(asset)
+      this.ui.statusText = "Rebuilt " + asset.id
+    }
+    catch (error) {
+      this.ui.statusText = String(error.message || error)
+    }
+    this.ui.busy = false
+  }
+
+  open(asset) {
+    if (asset?.collection === "sessions")
+      this.install(asset, true)
   }
 
   closeAssetSession(asset) {
@@ -410,6 +502,10 @@ class AssetBrowser {
       this.closeAssetSession(asset)
       const directory = joinPath(
         app.userAssetDirectory(asset.collection), asset.id)
+      // Check for a locked DLL before deleting sources or installation metadata.
+      const binary = isNative(asset) && findNativeLibrary(directory, asset.id)
+      if (binary && !app.removeFile(binary))
+        throw new Error("Cannot remove the library. Restart GPUpad and retry.")
       if (!app.removeDirectory(directory))
         throw new Error("Removing the asset failed")
       const localAsset = this.localAssets().get(

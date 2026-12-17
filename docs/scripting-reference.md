@@ -96,6 +96,16 @@ For example, consume the bundled `gl-matrix` exports explicitly:
 const { mat4, vec3 } = app.loadLibrary("gl-matrix")
 ```
 
+Native libraries use the same name as their directory. For example,
+`app.loadLibrary("generate-mesh")` loads `libs/generate-mesh/generate-mesh.dll`
+on Windows or `libs/generate-mesh/generate-mesh.so` on Linux.
+
+The Asset Browser builds native libraries from their own `CMakeLists.txt` during
+installation. Install CMake on PATH and a compiler toolchain with its build tools
+(e.g. Visual Studio Build Tools with Desktop development with C++ on Windows,
+or GCC and Make on Linux). GPUpad sets `GPUPAD_INCLUDE_DIR` to the directory
+containing the installed `include/dllreflect.h`.
+
 <details>
 <summary>Support functionality for advanced actions</summary>
 
@@ -103,7 +113,8 @@ const { mat4, vec3 } = app.loadLibrary("gl-matrix")
 
 - `assetDirectories(collection: "sessions|actions|libs"): [String]` - Application directories searched for the selected asset collection, in precedence order.
 - `userAssetDirectory(collection: "sessions|actions|libs"): String` - Writable user directory for the selected asset collection.
-- `extractArchive(directory: String, archive: ArrayBuffer, sha256: String = ""): String` - Validates a single-root ZIP archive and atomically replaces `directory` with its contents. When supplied, `sha256` must match the archive. Returns the extracted directory.
+- `buildNativeLibrary(directory: String)` - Prompts to build the directory's CMake project. Checks for the expected library file and writes it beside `CMakeLists.txt` on success.
+- `extractArchive(directory: String, archive: ArrayBuffer, sha256: String = ""): String` - Validates a single-root ZIP archive and atomically replaces `directory` with its contents. When supplied, `sha256` must match the archive. Returns the installed directory.
 
 ### Web
 

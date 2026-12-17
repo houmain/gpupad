@@ -139,6 +139,7 @@ set(SOURCES
   src/scripting/ScriptTimeout.cpp
   src/scripting/CustomActions.cpp
   src/scripting/objects/AppScriptObject.cpp
+  src/scripting/objects/AppScriptObject_Assets.cpp
   src/scripting/objects/AppScriptObject_Session.cpp
   src/scripting/objects/ConsoleScriptObject.cpp
   src/scripting/objects/EditorScriptObject.cpp
@@ -382,6 +383,11 @@ set(CMAKE_AUTORCC OFF)
 set(BUILD_TESTING OFF)
 set(CMAKE_SHARED_LIBRARY_PREFIX "")
 
+# Native library assets use this header in both build and install trees.
+file(GENERATE OUTPUT "$<TARGET_FILE_DIR:${PROJECT_NAME}>/include/dllreflect.h"
+    INPUT "${CMAKE_CURRENT_SOURCE_DIR}/libs/dllreflect/include/dllreflect.h")
+install(FILES libs/dllreflect/include/dllreflect.h DESTINATION include COMPONENT Application)
+
 # Prevent unconditional installation of development files
 install(CODE [[
 if(POLICY CMP0219)
@@ -414,18 +420,6 @@ macro(file)
     endif()
 endmacro()
 ]] COMPONENT Application)
-
-# Actions -------------------------
-set(CMAKE_FOLDER Actions)
-file(GLOB ACTION_PATHS LIST_DIRECTORIES true "${CMAKE_CURRENT_SOURCE_DIR}/extra/actions/*")
-foreach(ACTION_PATH IN LISTS ACTION_PATHS)
-    if (EXISTS "${ACTION_PATH}/CMakeLists.txt")
-        get_filename_component(ACTION "${ACTION_PATH}" NAME)
-        add_subdirectory("${ACTION_PATH}" EXCLUDE_FROM_ALL)
-        add_dependencies(${PROJECT_NAME} ${ACTION})
-        set(ACTIONS ${ACTIONS} ${ACTION})
-    endif()
-endforeach()
 
 # build options of third party libraries ------------------
 if (MSVC)
@@ -940,9 +934,6 @@ if(NOT CMAKE_SYSTEM_NAME MATCHES "Windows")
     install(DIRECTORY extra/actions DESTINATION "share/gpupad" COMPONENT Actions)
     install(DIRECTORY extra/libs DESTINATION "share/gpupad" COMPONENT Actions)
     install(DIRECTORY extra/qml DESTINATION "share/gpupad" COMPONENT Actions)
-    foreach(ACTION ${ACTIONS})
-        install(TARGETS ${ACTION} DESTINATION "share/gpupad/actions/${ACTION}" COMPONENT Actions)
-    endforeach()
 
 else()
     install(TARGETS ${PROJECT_NAME} DESTINATION "bin")
@@ -952,9 +943,6 @@ else()
     install(DIRECTORY extra/actions DESTINATION . COMPONENT Actions)
     install(DIRECTORY extra/libs DESTINATION . COMPONENT Actions)
     install(DIRECTORY extra/qml DESTINATION . COMPONENT Actions)
-    foreach(ACTION ${ACTIONS})
-        install(TARGETS ${ACTION} DESTINATION "actions/${ACTION}" COMPONENT Actions)
-    endforeach()
 
     # install Qt dependencies
     set(DEPLOY_TOOL_OPTIONS "--qmldir ${CMAKE_CURRENT_SOURCE_DIR}/extra/qml")

@@ -95,6 +95,7 @@ public:
     Q_INVOKABLE QJSValue enumerateCameras();
     Q_INVOKABLE QStringList assetDirectories(QString collection);
     Q_INVOKABLE QString userAssetDirectory(QString collection);
+    Q_INVOKABLE void buildNativeLibrary(QString directory);
     Q_INVOKABLE QString extractArchive(QString directory, QJSValue archive,
         QString sha256 = {});
     Q_INVOKABLE QJSValue createSessionRenderer(QVariantMap options);
