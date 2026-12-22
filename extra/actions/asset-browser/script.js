@@ -1,9 +1,5 @@
 "use strict"
 
-const manifest = {
-  name: "&Asset Browser..."
-}
-
 const assets = app.loadLibrary("assets")
 
 class AssetBrowser {
@@ -120,10 +116,10 @@ class AssetBrowser {
 
 this.script = new AssetBrowser()
 for (const directory of app.assetDirectories("actions")) {
-  const uiFiles = app.enumerateFiles(directory + "/AssetBrowser/ui.qml")
+  const uiFiles = app.enumerateFiles(directory + "/asset-browser/ui.qml")
   if (uiFiles.length) {
     const editor = app.openEditor(uiFiles[0])
-    editor.title = manifest.name
+    editor.title = "Asset Browser"
     this.script.editor = editor
     break
   }

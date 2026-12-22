@@ -240,7 +240,7 @@ MainWindow::MainWindow(QWidget *parent)
     connect(mUi->actionOnlineHelp, &QAction::triggered, this,
         &MainWindow::openOnlineHelp);
     connect(mUi->actionAssetBrowser, &QAction::triggered, []() {
-        Singletons::customActions().applyAction("AssetBrowser");
+        Singletons::customActions().applyAction("asset-browser");
     });
     connect(mUi->menuWindowThemes, &QMenu::aboutToShow, this,
         &MainWindow::populateThemesMenu);
@@ -1236,7 +1236,7 @@ void MainWindow::updateCustomActionsMenu()
         mSessionEditor->selectionModel()->selectedIndexes());
 
     // keep actions referenced
-    const auto actionPtrs = customActions.getApplicableActions();
+    const auto actionPtrs = customActions.getActions();
     mUi->menuCustomActions->setProperty("actions",
         QVariant::fromValue(actionPtrs));
 

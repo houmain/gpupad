@@ -51,25 +51,34 @@ function findNamedFile(directory, name) {
     baseName(fileName).toLowerCase() === foldedName)
 }
 
-const readmeHeader = /^\ufeff?#\s+(.+?)\s*\r?\n\s*`tags:\s*([^`\r\n]+)`[ \t]*(?:\r?\n|$)(?:[ \t]*`dependencies:[ \t]*([^`\r\n]*)`[ \t]*(?:\r?\n|$))?/i
+function splitReadme(readme) {
+  const lines = readme.split("\n")
+  const heading = /^#\s+(.+)$/.exec(lines[0].trim())
+  if (!heading)
+    return undefined
 
-function readmeBody(readme) {
-  const match = readmeHeader.exec(readme)
-  return (match ? readme.substring(match[0].length) : readme).trim()
+  const fields = {}
+  let i = 1
+  for (; i < lines.length; ++i) {
+    const field = /^`(tags|dependencies|when):\s*([^`]*)`$/i.exec(lines[i].trim())
+    if (!field)
+      break
+    fields[field[1].toLowerCase()] = field[2]
+  }
+  return { name: heading[1].trim(), fields, body: lines.slice(i).join("\n").trim() }
 }
 
 function parseReadme(readme) {
-  const match = readmeHeader.exec(readme)
-  if (!match)
+  const parts = splitReadme(readme)
+  if (!parts)
     return undefined
 
-  const name = match[1].trim()
-  const tags = match[2].split(",").map(tag => tag.trim()).filter(Boolean)
-  const text = readmeBody(readme).replace(/\s+/g, " ")
-  if (!name || !tags.length || !text)
+  const { name, fields, body } = parts
+  if (!name || !body)
     return undefined
-  const dependencies = match[3] ? match[3].split(",").map(key => key.trim()) : []
-  return { name, tags, dependencies, description: text }
+  const tags = fields.tags?.split(",").map(tag => tag.trim()).filter(Boolean) || []
+  const dependencies = fields.dependencies?.split(",").map(key => key.trim()) || []
+  return { name, tags, dependencies, description: body.replace(/\s+/g, " ") }
 }
 
 function isNative(asset) {
@@ -216,7 +225,7 @@ function describe(asset) {
     id: asset.id,
     name: asset.name,
     description: asset.description,
-    tags: asset.tags.slice(),
+    tags: (asset.tags || []).slice(),
     dependencies: (asset.dependencies || []).slice(),
     entry: asset.entry,
     native: isNative(asset),
@@ -300,7 +309,7 @@ function readme(key) {
   const text = app.readTextFile(lookup(key).readmeFile)
   if (text === undefined)
     throw new Error("README unavailable for " + key)
-  return readmeBody(text)
+  return splitReadme(text)?.body ?? text.trim()
 }
 
 function installSteps(key, { update = true } = {}) {

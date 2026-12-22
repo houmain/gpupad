@@ -4,88 +4,61 @@
 #include "Singletons.h"
 #include "ScriptEngine.h"
 #include "editors/EditorManager.h"
+#include "editors/source/SourceEditor.h"
 #include "objects/AppScriptObject.h"
-#include <QDirIterator>
 #include <QApplication>
+#include <QFile>
+#include <QTextStream>
 
 namespace {
-    QString extractManifest(const QString &string)
+    QString actionScript(const QDir &dir)
     {
-        const auto begin = string.indexOf("manifest");
-        if (begin < 0)
-            return {};
-        auto it = begin;
-        const auto end = string.size();
-        auto level = 0;
-        for (; it < end; ++it) {
-            const auto c = string.at(it);
-            if (c == '{') {
-                ++level;
-            } else if (c == '}') {
-                if (--level == 0)
-                    return string.mid(begin, it - begin + 1);
-            }
-        }
-        return {};
-    }
-
-    QJSValue parseManifest(const QString &filePath, ScriptEngine &scriptEngine)
-    {
-        auto source = QString();
-        if (Singletons::fileCache().getSource(filePath, &source))
-            source = extractManifest(source);
-
-        auto manifest = QJSValue();
-        if (!source.isEmpty()) {
-            scriptEngine.evaluateScript(source, filePath);
-            manifest = scriptEngine.getGlobal("manifest");
-            scriptEngine.setGlobal("manifest", QJSValue::UndefinedValue);
-        }
-        if (!manifest.isObject())
-            manifest = scriptEngine.jsEngine().newObject();
-
-        return manifest;
+        const auto path = dir.filePath("script.js");
+        return QFileInfo(path).isFile() ? toNativeCanonicalFilePath(path)
+                                       : QString();
     }
 } // namespace
 
 CustomAction::CustomAction(const QString &filePath) : mFilePath(filePath)
 {
-    const auto fileInfo = QFileInfo(mFilePath);
-
-    const auto dirName = fileInfo.dir().dirName();
-    if (dirName != ActionsDir) {
-        setObjectName(dirName);
-        setText(dirName + "/" + fileInfo.baseName());
-    } else {
-        setObjectName(fileInfo.baseName());
-        setText(fileInfo.baseName());
+    const auto dir = QFileInfo(filePath).dir();
+    setObjectName(dir.dirName());
+    setText(objectName());
+    auto readme = QFile(dir.filePath("readme.md"));
+    if (readme.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        auto stream = QTextStream(&readme);
+        const auto heading = stream.readLine().trimmed();
+        if (heading.startsWith("# "))
+            setText(heading.mid(2).trimmed());
+        while (!stream.atEnd()) {
+            const auto line = stream.readLine().trimmed();
+            if (!line.startsWith('`') || !line.endsWith('`'))
+                break;
+            if (line.startsWith("`when:", Qt::CaseInsensitive)) {
+                mConditions = line.chopped(1).section(':', 1).split(',');
+                break;
+            }
+        }
     }
+}
+
+bool CustomAction::isApplicable(SourceType sourceType) const
+{
+    for (const auto &condition : mConditions) {
+        const auto name = condition.trimmed();
+        if (name == "script-editor" && sourceType == SourceType::JavaScript)
+            continue;
+        if (name == "glsl-fragment-shader"
+            && sourceType == SourceType::GLSL_FragmentShader)
+            continue;
+        return false;
+    }
+    return true;
 }
 
 void CustomAction::openInEditor()
 {
     Singletons::editorManager().openEditor(mFilePath);
-}
-
-bool CustomAction::updateManifest(ScriptEngine &scriptEngine)
-{
-    auto manifest = parseManifest(mFilePath, scriptEngine);
-    setEnabled(!manifest.isUndefined());
-    if (manifest.isUndefined())
-        return false;
-
-    auto name = manifest.property("name");
-    if (!name.isUndefined())
-        setText(name.toString());
-
-    auto applicable = manifest.property("applicable");
-    if (!applicable.isUndefined()) {
-        const auto result = (applicable.isCallable()
-                ? scriptEngine.call(applicable, {}, 0)
-                : applicable);
-        setEnabled(result.isBool() && result.toBool());
-    }
-    return true;
 }
 
 MessageList CustomAction::apply(const QModelIndexList &selection)
@@ -128,7 +101,7 @@ void CustomActions::actionTriggered()
     mMessages = action.apply(mSelection);
 }
 
-void CustomActions::updateActions()
+QList<CustomActionPtr> CustomActions::getActions()
 {
     Q_ASSERT(onMainThread());
     Singletons::fileCache().synchronizeEditors();
@@ -136,45 +109,36 @@ void CustomActions::updateActions()
     mMessages.clear();
     mActions.clear();
 
-    const auto dirs = getApplicationDirectories(ActionsDir);
-    for (const auto &dir : dirs) {
-        auto scriptEngine = ScriptEngine::make(dir);
-        scriptEngine->appScriptObject().setSelection(mSelection);
-
-        auto it = QDirIterator(dir.path(), QStringList() << "*.js", QDir::Files,
-            QDirIterator::Subdirectories);
-        while (it.hasNext()) {
-            const auto filePath = toNativeCanonicalFilePath(it.next());
-            auto action = std::make_shared<CustomAction>(filePath);
-            if (!action->updateManifest(*scriptEngine))
+    for (const auto &dir : getApplicationDirectories(ActionsDir)) {
+        for (const auto &id : dir.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+            if (mActions.contains(id))
                 continue;
-
+            const auto filePath = actionScript(dir.filePath(id));
+            if (filePath.isEmpty())
+                continue;
+            auto action = std::make_shared<CustomAction>(filePath);
             connect(action.get(), &QAction::triggered, this,
                 &CustomActions::actionTriggered);
-
-            // keep only first action with identical id
-            mActions.emplace(action->objectName(), std::move(action));
+            mActions.emplace(id, std::move(action));
         }
-        mMessages += scriptEngine->resetMessages();
     }
+    auto &editors = Singletons::editorManager();
+    const auto fileName = editors.currentEditorFileName();
+    const auto editor =
+        fileName.isEmpty() ? nullptr : editors.getSourceEditor(fileName);
+    const auto sourceType = editor ? editor->sourceType() : SourceType::PlainText;
+
+    auto actions = QList<CustomActionPtr>();
+    for (const auto &[id, action] : mActions)
+        if (action->isApplicable(sourceType))
+            actions += action;
+    return actions;
 }
 
 void CustomActions::setSelection(const QModelIndexList &selection)
 {
     Q_ASSERT(onMainThread());
     mSelection = selection;
-}
-
-QList<CustomActionPtr> CustomActions::getApplicableActions()
-{
-    Q_ASSERT(onMainThread());
-    updateActions();
-
-    auto actions = QList<CustomActionPtr>();
-    for (const auto &[name, action] : mActions)
-        if (action->isEnabled())
-            actions += action;
-    return actions;
 }
 
 bool CustomActions::applyAction(const QString &id)
@@ -190,16 +154,13 @@ bool CustomActions::applyAction(const QString &id)
 
 CustomActionPtr CustomActions::getActionById(const QString &id)
 {
-    const auto dirs = getApplicationDirectories(ActionsDir);
-    for (const auto &dir : dirs) {
-        auto it = QDirIterator(dir.path(), QStringList() << "*.js", QDir::Files,
-            QDirIterator::Subdirectories);
-        while (it.hasNext()) {
-            const auto filePath = toNativeCanonicalFilePath(it.next());
-            auto action = std::make_shared<CustomAction>(filePath);
-            if (action->objectName() == id)
-                return action;
-        }
+    if (id.isEmpty() || id == "." || id == ".." || id.contains('/')
+        || id.contains('\\') || id.contains(':'))
+        return nullptr;
+    for (const auto &dir : getApplicationDirectories(ActionsDir)) {
+        const auto path = actionScript(dir.filePath(id));
+        if (!path.isEmpty())
+            return std::make_shared<CustomAction>(path);
     }
     return nullptr;
 }

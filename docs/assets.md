@@ -120,9 +120,10 @@ Browser, add `preview.png` next to `readme.md`.
 
 ### README format and dependencies
 
-Write `readme.md` in UTF-8. Start with the display name and at least one
-tag. If the asset depends on other assets, list them on the next line.
-Keep the backticks around both metadata lines.
+Write `readme.md` in UTF-8. Only a level-one heading with the display name
+and a Markdown body are required. The optional fields `tags`, `dependencies`
+and `when` can appear in any order directly below the heading. Put each field
+on its own line in backticks and leave a blank line before the body.
 
 ```markdown
 # Generate Mesh
@@ -135,19 +136,42 @@ Generate a mesh and insert it into the current session.
 Separate tags and dependencies with commas and list each only once.
 Use the full key for each direct dependency. The installer follows indirect
 dependencies automatically. Omit the `dependencies` line when there are none.
-All keys must exist in the repository and dependencies must be free of cycles.
+GPUpad looks for dependencies in the application directories as well as the
+catalog. Dependencies must be free of cycles.
 
 The Markdown body is required. Start with a short summary of what the asset
 does. The catalog collapses whitespace and uses up to 240 characters for
 the description. Use the rest of the README for instructions and examples.
 
-### Actions and JavaScript libraries
+### Actions
 
-In an action's `script.js`, set the menu label with a declaration such as
-`const manifest = { name: "Generate Mesh" }`. For a custom interface, include
-a `ui.qml` file and open it with `app.openEditor("ui.qml")`. When another
-script calls `app.callAction(id, args)`, the action reads `this.arguments`
-and assigns its return value to `this.result`.
+GPUpad uses the directory name as the action id and the heading in
+`readme.md` as its menu label. Selecting the action runs `script.js`.
+For a custom interface, include a `ui.qml` file and open it with
+`app.openEditor("ui.qml")`. When another script calls
+`app.callAction(id, args)`, the action reads `this.arguments` and assigns
+its return value to `this.result`.
+
+Use `when` to show an action only in certain editors.
+
+```markdown
+# Evaluate Script
+`when: script-editor`
+
+Run the JavaScript file in the active editor.
+```
+
+| Condition | The active editor must contain |
+| --- | --- |
+| `script-editor` | A JavaScript file |
+| `glsl-fragment-shader` | A GLSL fragment shader |
+
+GPUpad checks the active editor's source type when the Actions menu opens.
+Omit `when` to always show the action. If you list several conditions separated
+by commas, all must match. An unknown condition hides the action.
+The menu filter does not affect `app.callAction()`.
+
+### JavaScript libraries
 
 In a JavaScript library, assign the functions and values you want to expose
 to `module.exports`. For example, `module.exports = { scale }` makes the

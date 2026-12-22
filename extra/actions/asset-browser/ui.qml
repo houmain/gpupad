@@ -224,6 +224,7 @@ ThemedPane {
               Label {
                 width: parent.width
                 text: modelData.tags.join(" · ")
+                visible: text.length > 0
                 opacity: 0.65
                 elide: Text.ElideRight
               }
@@ -335,6 +336,7 @@ ThemedPane {
                 Label {
                   width: parent.width
                   text: modelData.tags.join(" · ")
+                  visible: text.length > 0
                   opacity: 0.65
                   elide: Text.ElideRight
                 }
@@ -448,7 +450,7 @@ ThemedPane {
 
             Flow {
               Layout.fillWidth: true
-              visible: !!root.selectedAsset
+              visible: !!root.selectedAsset?.tags?.length
               spacing: 12
               Layout.preferredHeight: childrenRect.height
 

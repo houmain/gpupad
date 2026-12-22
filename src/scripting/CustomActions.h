@@ -5,6 +5,7 @@
 #include <QAction>
 
 class QAction;
+enum class SourceType;
 using ScriptEnginePtr = std::shared_ptr<class ScriptEngine>;
 using CustomActionPtr = std::shared_ptr<class CustomAction>;
 
@@ -13,14 +14,15 @@ class CustomAction final : public QAction
 public:
     explicit CustomAction(const QString &filePath);
 
+    bool isApplicable(SourceType sourceType) const;
     void openInEditor();
     MessageList apply(const QModelIndexList &selection);
 
-    bool updateManifest(ScriptEngine &scriptEngine);
     void applyInEngine(ScriptEngine &scriptEngine) const;
 
 private:
     const QString mFilePath;
+    QStringList mConditions;
     ScriptEnginePtr mScriptEngine;
 };
 
@@ -34,7 +36,7 @@ public:
     // main thread
     void setSelection(const QModelIndexList &selection);
     bool applyAction(const QString &id);
-    QList<CustomActionPtr> getApplicableActions();
+    QList<CustomActionPtr> getActions();
 
     // any thread
     static bool applyActionInEngine(const QString &id,
@@ -42,7 +44,6 @@ public:
 
 private:
     void actionTriggered();
-    void updateActions();
     static CustomActionPtr getActionById(const QString &id);
 
     std::map<QString, CustomActionPtr> mActions;
