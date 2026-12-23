@@ -3,6 +3,26 @@
 All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Version 4.11.0] - 2026-12-23
+
+### Added
+
+- Added `Asset Browser` action under *Help* to find and install sessions, actions and libraries from https://github.com/houmain/gpupad-assets. It replaces the *Samples* menu.
+- Added App script object `web` and `openArchive` which allow the `Asset Browser` to download and extract assets.
+- Activating the Session item opens its README if available.
+
+### Changed
+
+- Restricted script file access to the current session directory and GPUpad's application directories.
+- Unified JavaScript and native library loading. Native libraries now accept and return typed arrays for numeric data.
+- Removed the experimental `Component` item.
+- Improved theme support for QML views.
+
+### Fixed
+
+- Fixed initial keyboard focus in newly opened QML views.
+- Fixed automatic evaluation when scripts update file contents without changing item properties.
+
 ## [Version 4.10.0] - 2026-12-04
 
 ### Changed
@@ -1349,6 +1369,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Improved uniform not set warnings.
 - Source validation prepends headers.
 
+[version 4.11.0]: https://github.com/houmain/gpupad/compare/4.10.0...4.11.0
 [version 4.10.0]: https://github.com/houmain/gpupad/compare/4.9.0...4.10.0
 [version 4.9.0]: https://github.com/houmain/gpupad/compare/4.8.1...4.9.0
 [version 4.8.1]: https://github.com/houmain/gpupad/compare/4.8.0...4.8.1
