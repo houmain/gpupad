@@ -109,7 +109,7 @@ The bundled [assets library](assets.md) can be used to discover and install sess
 Use the object returned by `app.openArchive()` to read individual entries or extract the entire ZIP. Entry paths are case-sensitive and include the root folder. The 16 MiB per-entry limit applies to text and image reads.
 
 - `readTextFile(path: String): String?` - Reads UTF-8 text. Returns `undefined` for missing or unreadable entries.
-- `imageUrl(path: String): String` - Returns a URL for a QML `Image` in the same script engine.
+- `imageUrl(path: String): String` - Returns a URL for a QML `Image` in the same script engine, or an empty string if the file is missing or exceeds the size limit.
 - `extract(directory: String): String` - Validates a single-root ZIP and replaces `directory` with the contents of its root folder. Returns the installed directory.
 
 ### Web

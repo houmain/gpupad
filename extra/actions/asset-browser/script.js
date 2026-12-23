@@ -9,26 +9,23 @@ class AssetBrowser {
     this.ui.statusText = "Loading cached asset catalog..."
   }
 
-  loadCachedCatalog() {
-    this.showCatalog(() => assets.list({ offline: true }))
-  }
-
-  refreshCatalog() {
-    this.ui.statusText = "Checking for asset catalog updates..."
-    this.showCatalog(() => assets.refresh())
-  }
-
-  showCatalog(load) {
+  loadCatalog(refresh) {
     this.ui.busy = true
+    if (refresh)
+      this.ui.statusText = "Checking for asset catalog updates..."
     try {
-      const entries = load()
-      this.ui.setCatalog(entries)
+      const entries = refresh ? assets.refresh() : assets.list({ offline: true })
+      this.ui.allAssets = entries
       this.ui.statusText = entries.length + " assets"
     }
     catch (error) {
       this.ui.statusText = "Asset catalog unavailable: " + String(error.message || error)
     }
     this.ui.busy = false
+  }
+
+  getAsset(key) {
+    return assets.get(key)
   }
 
   readme(asset) {
@@ -62,9 +59,8 @@ class AssetBrowser {
       this.ui.statusText = String(error.message || error)
     }
     finally {
-      // Include dependencies and any sources left installed after a build failure.
       this.ui.busy = false
-      this.ui.setCatalog(assets.list({ offline: true }))
+      this.ui.updateDetails()
     }
   }
 

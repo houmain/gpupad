@@ -14,7 +14,6 @@ ThemedPane {
   }
 
   property var allAssets: []
-  property var filteredAssets: []
   property var selectedAsset: null
   property var pendingInstalls: []
   property string readmeText: ""
@@ -22,37 +21,47 @@ ThemedPane {
   property string statusText: ""
   property bool listMode: true
 
-  function setCatalog(assets) {
-    allAssets = assets
-    applyFilters()
-  }
-
-  function applyFilters() {
-    const preferredKey = selectedAsset?.key
+  readonly property var filteredAssets: {
     const collection = collectionFilter.currentValue
     const terms = search.text.trim().toLowerCase().split(/\s+/).filter(Boolean)
-    filteredAssets = allAssets.filter(asset =>
+    return allAssets.filter(asset =>
       (!collection || asset.collection === collection)
       && terms.every(term => [asset.name, asset.description, asset.id]
         .concat(asset.tags).some(value => value.toLowerCase().includes(term))))
-
-    selectAsset(filteredAssets.find(asset => asset.key === preferredKey)
-      || filteredAssets[0] || null)
   }
 
-  function selectAsset(asset) {
+  onFilteredAssetsChanged: {
+    // Find the selection before replacing the model resets the current item.
+    const index = filteredAssets.findIndex(asset => asset.key === selectedAsset?.key)
+    assetView.model = filteredAssets
+    assetView.currentIndex = index >= 0 ? index : filteredAssets.length ? 0 : -1
+  }
+
+  onListModeChanged: Qt.callLater(() => {
+    assetView.forceLayout()
+    if (assetView.currentIndex >= 0)
+      assetView.positionViewAtIndex(assetView.currentIndex, GridView.Contain)
+  })
+
+  function updateDetails() {
+    const item = assetView.currentItem?.modelData
+    const asset = item ? script.getAsset(item.key) : null
+    if (item && !asset) {
+      // Removing a local-only asset leaves no catalog entry to select.
+      const index = assetView.currentIndex
+      allAssets = allAssets.filter(row => row.key !== item.key)
+      assetView.currentIndex = Math.min(index, filteredAssets.length - 1)
+      return
+    }
+    if (item?.userInstalled && !item.available && asset.bundled) {
+      // Removing a local override can reveal different bundled metadata.
+      allAssets = allAssets.map(row => row.key === item.key ? asset : row)
+        .sort((a, b) => a.name.localeCompare(b.name) || a.key.localeCompare(b.key))
+      return
+    }
     selectedAsset = asset
     pendingInstalls = asset ? script.pendingInstalls(asset) : []
     readmeText = script.readme(asset)
-    const index = asset ? filteredAssets.findIndex(value => value.key === asset.key) : -1
-    if (assetGrid.currentIndex !== index)
-      assetGrid.currentIndex = index
-    if (assetList.currentIndex !== index)
-      assetList.currentIndex = index
-  }
-
-  function focusAssetView() {
-    Qt.callLater(() => (listMode ? assetList : assetGrid).forceActiveFocus())
   }
 
   function filterTag(tag) {
@@ -60,13 +69,22 @@ ThemedPane {
     search.forceActiveFocus()
   }
 
-  function isSelected(asset) {
-    return selectedAsset?.key === asset.key
+  function showDependency(key) {
+    const collection = collectionFilter.indexOfValue(key.split("/")[0])
+    if (collection < 0)
+      return
+    collectionFilter.currentIndex = collection
+    search.clear()
+    const index = filteredAssets.findIndex(asset => asset.key === key)
+    if (index >= 0) {
+      assetView.currentIndex = index
+      assetView.forceActiveFocus()
+    }
   }
 
   Component.onCompleted: {
     script.initializeUi(root)
-    focusAssetView()
+    assetView.forceActiveFocus()
     cacheTimer.start()
   }
 
@@ -74,7 +92,7 @@ ThemedPane {
     id: cacheTimer
     interval: 100
     onTriggered: {
-      script.loadCachedCatalog()
+      script.loadCatalog(false)
       refreshTimer.start()
     }
   }
@@ -82,7 +100,7 @@ ThemedPane {
   Timer {
     id: refreshTimer
     interval: 50
-    onTriggered: script.refreshCatalog()
+    onTriggered: script.loadCatalog(true)
   }
 
   ColumnLayout {
@@ -102,10 +120,7 @@ ThemedPane {
           { text: "Actions", value: "actions" },
           { text: "Libraries", value: "libs" }
         ]
-        onCurrentValueChanged: {
-          root.applyFilters()
-          root.focusAssetView()
-        }
+        onCurrentValueChanged: assetView.forceActiveFocus()
       }
 
       TextField {
@@ -114,7 +129,6 @@ ThemedPane {
         placeholderText: "Search name, description, or tag"
         placeholderTextColor: Qt.rgba(
           palette.text.r, palette.text.g, palette.text.b, 0.45)
-        onTextChanged: root.applyFilters()
       }
 
       Button {
@@ -123,7 +137,7 @@ ThemedPane {
         text: root.listMode ? "List" : "Grid"
         onClicked: {
           root.listMode = !root.listMode
-          root.focusAssetView()
+          assetView.forceActiveFocus()
         }
       }
     }
@@ -136,34 +150,23 @@ ThemedPane {
       Frame {
         SplitView.fillWidth: true
         SplitView.preferredHeight: 500
-        SplitView.minimumHeight: 200
+        SplitView.minimumHeight: 190 + topPadding + bottomPadding
 
         GridView {
-          id: assetGrid
+          id: assetView
           anchors.fill: parent
-          visible: !root.listMode
           clip: true
-          focus: visible
+          focus: true
           activeFocusOnTab: true
           keyNavigationEnabled: true
           boundsBehavior: Flickable.StopAtBounds
-          cellWidth: Math.max(190,
+          highlightMoveDuration: 0
+          cellWidth: root.listMode ? width : Math.max(190,
             Math.floor(width / Math.max(1, Math.floor(width / 220))))
-          cellHeight: 190
-          model: root.filteredAssets
-
-          onCurrentIndexChanged: {
-            if (currentIndex >= 0 && currentIndex < root.filteredAssets.length)
-              root.selectAsset(root.filteredAssets[currentIndex])
-          }
-
-          Keys.onPressed: event => {
-            if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
-                && currentIndex >= 0) {
-              script.open(root.filteredAssets[currentIndex])
-              event.accepted = true
-            }
-          }
+          cellHeight: root.listMode ? 78 : 190
+          onCurrentItemChanged: root.updateDetails()
+          Keys.onReturnPressed: script.open(root.selectedAsset)
+          Keys.onEnterPressed: script.open(root.selectedAsset)
 
           ScrollBar.vertical: ScrollBar {
             policy: ScrollBar.AlwaysOn
@@ -171,61 +174,75 @@ ThemedPane {
           }
 
           delegate: Rectangle {
+            id: tile
             required property int index
             required property var modelData
-            width: assetGrid.cellWidth - 8
-            height: assetGrid.cellHeight - 8
+            readonly property bool selected: GridView.isCurrentItem
+
+            width: assetView.cellWidth - (root.listMode ? 0 : 8)
+            height: assetView.cellHeight - (root.listMode ? 4 : 8)
             radius: 5
-            color: mouse.containsMouse
-              ? root.palette.alternateBase : root.palette.base
-            border.width: root.isSelected(modelData) ? 2 : 1
-            border.color: root.isSelected(modelData)
-              ? root.palette.highlight : root.palette.mid
+            color: mouse.containsMouse ? root.palette.alternateBase : root.palette.base
+            border.width: selected ? 2 : 1
+            border.color: selected ? root.palette.highlight : root.palette.mid
 
-            Column {
-              anchors.fill: parent
-              anchors.margins: 6
-              spacing: 5
+            Rectangle {
+              id: preview
+              x: 6
+              y: 6
+              width: root.listMode ? 96 : tile.width - 12
+              height: root.listMode ? tile.height - 12 : 118
+              radius: 3
+              color: root.palette.alternateBase
+              clip: true
 
-              Rectangle {
-                width: parent.width
-                height: 118
-                radius: 3
-                color: root.palette.alternateBase
-                clip: true
-
-                Image {
-                  anchors.fill: parent
-                  anchors.margins: 3
-                  source: modelData.preview?.url || ""
-                  fillMode: Image.PreserveAspectCrop
-                  asynchronous: true
-                  cache: true
-                  mipmap: true
-                  smooth: true
-                  visible: source !== ""
-                }
-
-                Label {
-                  anchors.centerIn: parent
-                  visible: !modelData.preview?.url
-                  text: script.collectionTitle(modelData)
-                  opacity: 0.5
-                }
+              Image {
+                anchors.fill: parent
+                anchors.margins: root.listMode ? 2 : 3
+                source: tile.modelData.previewUrl
+                fillMode: Image.PreserveAspectCrop
+                asynchronous: true
+                mipmap: true
               }
 
               Label {
+                anchors.centerIn: parent
+                visible: !tile.modelData.previewUrl
+                text: script.collectionTitle(tile.modelData)
+                opacity: 0.5
+              }
+            }
+
+            Column {
+              anchors.left: root.listMode ? preview.right : parent.left
+              anchors.leftMargin: root.listMode ? 10 : 6
+              anchors.right: parent.right
+              anchors.rightMargin: 6
+              anchors.top: root.listMode ? undefined : preview.bottom
+              anchors.topMargin: 5
+              anchors.verticalCenter: root.listMode ? parent.verticalCenter : undefined
+              spacing: root.listMode ? 2 : 5
+
+              Label {
                 width: parent.width
-                text: modelData.name
+                text: tile.modelData.name
                 font.bold: true
                 elide: Text.ElideRight
               }
 
               Label {
                 width: parent.width
-                text: modelData.tags.join(" · ")
+                text: tile.modelData.tags.join(" · ")
                 visible: text.length > 0
                 opacity: 0.65
+                elide: Text.ElideRight
+              }
+
+              Label {
+                width: parent.width
+                visible: root.listMode
+                text: tile.modelData.description
+                opacity: 0.75
                 elide: Text.ElideRight
               }
             }
@@ -235,133 +252,10 @@ ThemedPane {
               anchors.fill: parent
               hoverEnabled: true
               onPressed: {
-                assetGrid.currentIndex = index
-                assetGrid.forceActiveFocus()
+                assetView.currentIndex = tile.index
+                assetView.forceActiveFocus()
               }
-              onDoubleClicked: {
-                assetGrid.currentIndex = index
-                script.open(modelData)
-              }
-            }
-          }
-        }
-
-        ListView {
-          id: assetList
-          anchors.fill: parent
-          visible: root.listMode
-          clip: true
-          focus: visible
-          activeFocusOnTab: true
-          keyNavigationEnabled: true
-          boundsBehavior: Flickable.StopAtBounds
-          highlightMoveDuration: 0
-          spacing: 4
-          model: root.filteredAssets
-
-          onCurrentIndexChanged: {
-            if (currentIndex >= 0 && currentIndex < root.filteredAssets.length)
-              root.selectAsset(root.filteredAssets[currentIndex])
-          }
-
-          Keys.onPressed: event => {
-            if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
-                && currentIndex >= 0) {
-              script.open(root.filteredAssets[currentIndex])
-              event.accepted = true
-            }
-          }
-
-          ScrollBar.vertical: ScrollBar {
-            policy: ScrollBar.AlwaysOn
-            visible: size < 1.0
-          }
-
-          delegate: Rectangle {
-            required property int index
-            required property var modelData
-            width: assetList.width
-            height: 74
-            radius: 5
-            color: listMouse.containsMouse
-              ? root.palette.alternateBase : root.palette.base
-            border.width: root.isSelected(modelData) ? 2 : 1
-            border.color: root.isSelected(modelData)
-              ? root.palette.highlight : root.palette.mid
-
-            Row {
-              anchors.fill: parent
-              anchors.margins: 6
-              spacing: 10
-
-              Rectangle {
-                width: 96
-                height: parent.height
-                radius: 3
-                color: root.palette.alternateBase
-                clip: true
-
-                Image {
-                  anchors.fill: parent
-                  anchors.margins: 2
-                  source: modelData.preview?.url || ""
-                  fillMode: Image.PreserveAspectCrop
-                  asynchronous: true
-                  cache: true
-                  mipmap: true
-                  smooth: true
-                  visible: source !== ""
-                }
-
-                Label {
-                  anchors.centerIn: parent
-                  visible: !modelData.preview?.url
-                  text: script.collectionTitle(modelData)
-                  opacity: 0.5
-                }
-              }
-
-              Column {
-                width: parent.width - 106
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: 2
-
-                Label {
-                  width: parent.width
-                  text: modelData.name
-                  font.bold: true
-                  elide: Text.ElideRight
-                }
-
-                Label {
-                  width: parent.width
-                  text: modelData.tags.join(" · ")
-                  visible: text.length > 0
-                  opacity: 0.65
-                  elide: Text.ElideRight
-                }
-
-                Label {
-                  width: parent.width
-                  text: modelData.description
-                  opacity: 0.75
-                  elide: Text.ElideRight
-                }
-              }
-            }
-
-            MouseArea {
-              id: listMouse
-              anchors.fill: parent
-              hoverEnabled: true
-              onPressed: {
-                assetList.currentIndex = index
-                assetList.forceActiveFocus()
-              }
-              onDoubleClicked: {
-                assetList.currentIndex = index
-                script.open(modelData)
-              }
+              onDoubleClicked: script.open(tile.modelData)
             }
           }
         }
@@ -429,9 +323,42 @@ ThemedPane {
 
             Label {
               Layout.fillWidth: true
-              visible: root.pendingInstalls.length > 0
-              text: "Also installs " + root.pendingInstalls.join(", ")
+              visible: text.length > 0
+              textFormat: Text.StyledText
+              text: {
+                const asset = root.selectedAsset
+                const parts = []
+                if (asset?.size !== undefined) {
+                  const label = asset.archiveUrl?.startsWith("https://")
+                    ? '<a href="zip">Asset ZIP</a>' : "Asset ZIP"
+                  parts.push(label + " " + Qt.locale().formattedDataSize(asset.size))
+                }
+                if (asset?.updatedAt) {
+                  const date = new Date(asset.updatedAt)
+                  if (!isNaN(date.getTime()))
+                    parts.push("Updated " + date.toLocaleDateString(Qt.locale(), Locale.ShortFormat))
+                }
+                if (root.pendingInstalls.length) {
+                  const links = root.pendingInstalls.map((key, index) => {
+                    const label = key.replace(/&/g, "&amp;").replace(/</g, "&lt;")
+                    return '<a href="' + index + '">' + label + '</a>'
+                  })
+                  parts.push("Also installs " + links.join(", "))
+                }
+                return parts.join(" · ")
+              }
               wrapMode: Text.Wrap
+              onLinkActivated: link => {
+                if (link === "zip")
+                  Qt.openUrlExternally(root.selectedAsset.archiveUrl)
+                else
+                  root.showDependency(root.pendingInstalls[Number(link)])
+              }
+
+              HoverHandler {
+                cursorShape: parent.linkAt(point.position.x, point.position.y)
+                  ? Qt.PointingHandCursor : Qt.ArrowCursor
+              }
             }
 
             Label {
@@ -451,7 +378,7 @@ ThemedPane {
             Flow {
               Layout.fillWidth: true
               visible: !!root.selectedAsset?.tags?.length
-              spacing: 12
+              spacing: 2
               Layout.preferredHeight: childrenRect.height
 
               Repeater {
@@ -460,6 +387,7 @@ ThemedPane {
                 delegate: Label {
                   required property string modelData
                   text: modelData
+                  rightPadding: 10
                   color: tagMouse.containsMouse
                     ? root.palette.highlight : root.palette.text
                   opacity: tagMouse.containsMouse ? 1.0 : 0.7
@@ -509,7 +437,7 @@ ThemedPane {
 
       Label {
         text: '<a href="https://github.com/houmain/gpupad-assets">'
-          + 'https://github.com/houmain/gpupad-assets</a>'
+          + 'gpupad-assets</a>'
         textFormat: Text.RichText
         onLinkActivated: link => Qt.openUrlExternally(link)
 

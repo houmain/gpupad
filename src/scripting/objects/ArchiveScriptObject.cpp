@@ -24,12 +24,6 @@ namespace {
         bool isDirectory;
     };
 
-    void setError(QString *error, QString message)
-    {
-        if (error)
-            *error = std::move(message);
-    }
-
     size_t writeArchiveFile(void *opaque, mz_uint64 offset,
         const void *data, size_t size)
     {
@@ -42,14 +36,8 @@ namespace {
     }
 
     bool extractZipArchive(mz_zip_archive &zipReader,
-        const QString &destinationDirectory, QString *rootDirectory,
-        QString *error)
+        const QString &destinationDirectory, QString &rootDirectory, QString &error)
     {
-        if (rootDirectory)
-            rootDirectory->clear();
-        if (error)
-            error->clear();
-
         auto entries = QList<ArchiveEntry>();
         auto archiveRoot = QString();
         auto hasFiles = false;
@@ -66,19 +54,19 @@ namespace {
                        fileNameSize)
                     != fileNameSize
                 || fileName.back() != '\0') {
-                setError(error, "Reading ZIP archive entry failed");
+                error = "Reading ZIP archive entry failed";
                 return false;
             }
             fileName.chop(1);
             if (fileName.isEmpty() || fileName.contains('\0')
                 || !mz_zip_reader_file_stat(&zipReader, index, &stat)) {
-                setError(error, "Reading ZIP archive entry failed");
+                error = "Reading ZIP archive entry failed";
                 return false;
             }
 
             const auto path = QString::fromUtf8(fileName);
             if (path.toUtf8() != fileName) {
-                setError(error, "Invalid UTF-8 path in ZIP archive");
+                error = "Invalid UTF-8 path in ZIP archive";
                 return false;
             }
             const auto isDirectory = static_cast<bool>(stat.m_is_directory);
@@ -101,26 +89,25 @@ namespace {
                 || entryRoot == "." || entryRoot == ".."
                 || (separator < 0 && !rootDirectoryEntry)
                 || isSymlink) {
-                setError(error, "Unsafe path in ZIP archive: " + path);
+                error = "Unsafe path in ZIP archive: " + path;
                 return false;
             }
             if (archiveRoot.isEmpty()) {
                 archiveRoot = entryRoot;
             } else if (archiveRoot != entryRoot) {
-                setError(error, "ZIP archive has multiple root directories");
+                error = "ZIP archive has multiple root directories";
                 return false;
             }
             if (!isDirectory) {
                 if (!stat.m_is_supported) {
-                    setError(error,
-                        "Unsupported entry in ZIP archive: " + path);
+                    error = "Unsupported entry in ZIP archive: " + path;
                     return false;
                 }
                 hasFiles = true;
                 if (stat.m_uncomp_size > MaximumUncompressedSize
                     || uncompressedSize
                         > MaximumUncompressedSize - stat.m_uncomp_size) {
-                    setError(error, "ZIP archive is too large");
+                    error = "ZIP archive is too large";
                     return false;
                 }
                 uncompressedSize += stat.m_uncomp_size;
@@ -128,7 +115,7 @@ namespace {
             entries.append({ index, cleanPath, isDirectory });
         }
         if (!hasFiles) {
-            setError(error, "ZIP archive is empty");
+            error = "ZIP archive is empty";
             return false;
         }
 
@@ -137,43 +124,39 @@ namespace {
                 QDir(destinationDirectory).filePath(entry.path);
             if (entry.isDirectory) {
                 if (!QDir().mkpath(destination)) {
-                    setError(error, "Extracting ZIP archive failed");
+                    error = "Extracting ZIP archive failed";
                     return false;
                 }
                 continue;
             }
             if (!QDir().mkpath(QFileInfo(destination).path())) {
-                setError(error, "Extracting ZIP archive failed");
+                error = "Extracting ZIP archive failed";
                 return false;
             }
             auto file = QSaveFile(destination);
             if (!file.open(QIODevice::WriteOnly)) {
-                setError(error,
-                    "Creating extracted archive file failed: " + entry.path);
+                error = "Creating extracted archive file failed: " + entry.path;
                 return false;
             }
             if (!mz_zip_reader_extract_to_callback(&zipReader, entry.index,
                     &writeArchiveFile, &file, 0)) {
                 const auto minizError = QString::fromLatin1(
                     mz_zip_get_error_string(mz_zip_get_last_error(&zipReader)));
-                setError(error,
-                    "Extracting ZIP archive failed: " + minizError);
+                error = "Extracting ZIP archive failed: " + minizError;
                 return false;
             }
             if (!file.commit()) {
-                setError(error,
-                    "Committing extracted archive file failed: " + entry.path);
+                error = "Committing extracted archive file failed: " + entry.path;
                 return false;
             }
         }
 
         const auto extractedRoot = QDir(destinationDirectory).filePath(archiveRoot);
         if (!QFileInfo(extractedRoot).isDir()) {
-            setError(error, "ZIP archive has no root directory");
+            error = "ZIP archive has no root directory";
             return false;
         }
-        if (rootDirectory)
-            *rootDirectory = archiveRoot;
+        rootDirectory = archiveRoot;
         return true;
     }
 } // namespace
@@ -190,24 +173,37 @@ struct ArchiveScriptObject::Reader
             mz_zip_reader_end(&zip);
     }
 
+    bool hasFile(const QString &path)
+    {
+        const auto lock = QMutexLocker(&mutex);
+        auto stat = mz_zip_archive_file_stat{};
+        return findFile(path, stat);
+    }
+
     QByteArray readFile(const QString &path)
     {
-        if (path.contains(QChar::Null))
-            return {};
         // QML can request previews on a worker thread while JS reads text.
         const auto lock = QMutexLocker(&mutex);
-        const auto index = mz_zip_reader_locate_file(&zip,
-            path.toUtf8().constData(), nullptr, MZ_ZIP_FLAG_CASE_SENSITIVE);
         auto stat = mz_zip_archive_file_stat{};
-        if (index < 0 || !mz_zip_reader_file_stat(&zip, index, &stat)
-            || stat.m_is_directory || stat.m_uncomp_size > 16 * 1024 * 1024)
+        if (!findFile(path, stat))
             return {};
         auto bytes = QByteArray(static_cast<qsizetype>(stat.m_uncomp_size),
             Qt::Uninitialized);
-        if (!mz_zip_reader_extract_to_mem(&zip, index, bytes.data(),
+        if (!mz_zip_reader_extract_to_mem(&zip, stat.m_file_index, bytes.data(),
                 static_cast<size_t>(bytes.size()), 0))
             return {};
         return bytes;
+    }
+
+private:
+    bool findFile(const QString &path, mz_zip_archive_file_stat &stat)
+    {
+        if (path.contains(QChar::Null))
+            return false;
+        const auto index = mz_zip_reader_locate_file(&zip,
+            path.toUtf8().constData(), nullptr, MZ_ZIP_FLAG_CASE_SENSITIVE);
+        return index >= 0 && mz_zip_reader_file_stat(&zip, index, &stat)
+            && !stat.m_is_directory && stat.m_uncomp_size <= 16 * 1024 * 1024;
     }
 };
 
@@ -271,6 +267,8 @@ QJSValue ArchiveScriptObject::readTextFile(const QString &path)
 
 QString ArchiveScriptObject::imageUrl(const QString &path) const
 {
+    if (!mReader->hasFile(path))
+        return {};
 #if defined(QMLVIEW_ENABLED)
     // Only archives used for previews need to stay alive with the QML engine.
     auto &engine = static_cast<QQmlEngine &>(mApp.jsEngine());
@@ -314,7 +312,7 @@ QString ArchiveScriptObject::extract(QString directory)
     {
         const auto lock = QMutexLocker(&mReader->mutex);
         if (!extractZipArchive(mReader->zip, temporaryDirectory.path(),
-                &rootDirectory, &error)) {
+                rootDirectory, error)) {
             mApp.throwJsError(error);
             return { };
         }

@@ -38,19 +38,6 @@ function sameFile(left, right) {
   return left === right
 }
 
-function catalogAssetFile(collection, id, name, relativePath) {
-  if (!assetIdPattern.test(id))
-    return undefined
-  const expected = collection + "/" + id + "/" + name
-  return relativePath === expected ? "catalog/" + expected : undefined
-}
-
-function findNamedFile(directory, name) {
-  const foldedName = name.toLowerCase()
-  return app.enumerateFiles(joinPath(directory, "*")).find(fileName =>
-    baseName(fileName).toLowerCase() === foldedName)
-}
-
 function splitReadme(readme) {
   const lines = readme.split("\n")
   const heading = /^#\s+(.+)$/.exec(lines[0].trim())
@@ -85,90 +72,98 @@ function isNative(asset) {
   return asset.collection === "libs" && asset.entry === "CMakeLists.txt"
 }
 
-function findNativeLibrary(directory, id) {
-  return app.enumerateFiles(joinPath(directory, id + ".*"))
-    .find(path => /\.(dll|so)$/i.test(path))
+function findNativeLibrary(directory, id, files) {
+  const candidates = files || app.enumerateFiles(joinPath(directory, id + ".*"))
+  return candidates.find(path => {
+    const name = baseName(path).toLowerCase()
+    return name === id + ".dll" || name === id + ".so"
+  })
 }
 
-function findEntry(collection, directory) {
-  let pattern
+function readLocalAsset(collection, id, files) {
+  const findFile = name => files.find(file => baseName(file).toLowerCase() === name)
+  const readmeFile = findFile("readme.md")
+  if (!readmeFile)
+    return undefined
+  let entry
   if (collection === "sessions")
-    pattern = "*.gpjs"
+    entry = files.find(file => /\.gpjs$/i.test(file))
   else if (collection === "actions")
-    pattern = "script.js"
+    entry = findFile("script.js")
+  else
+    entry = findFile("cmakelists.txt") || files.find(file => /\.js$/i.test(file))
+  if (!entry)
+    return undefined
+
+  const metadata = parseReadme(app.readTextFile(readmeFile))
+  if (!metadata)
+    return undefined
+  const preview = findFile("preview.png")
+  return Object.assign(metadata, {
+    collection, id, entry: baseName(entry), readmeFile,
+    previewUrl: preview ? fileUrl(preview) : "",
+  })
+}
+
+function scanLocalAsset(records, collection, directory, userInstalled) {
+  const id = baseName(directory)
+  const key = collection + "/" + id
+  let asset = records.get(key)
+  if (asset?.local)
+    return
+
+  let files
+  let entry
+  if (asset) {
+    entry = app.enumerateFiles(joinPath(directory, asset.entry))[0]
+    if (!entry)
+      return
+  }
   else {
-    const projects = app.enumerateFiles(joinPath(directory, "CMakeLists.txt"))
-    if (projects.length)
-      return projects[0]
-    pattern = "*.js"
+    files = app.enumerateFiles(joinPath(directory, "*"))
+    asset = readLocalAsset(collection, id, files)
+    if (!asset)
+      return
+    entry = joinPath(directory, asset.entry)
   }
 
-  const entries = app.enumerateFiles(joinPath(directory, pattern))
-  return entries.length ? entries[0] : undefined
+  const needsBuild = isNative(asset) && !findNativeLibrary(directory, id, files)
+  // A source checkout alone does not provide a loadable library.
+  if (needsBuild && !userInstalled)
+    return
+  const revision = userInstalled && asset.archive
+    ? app.readTextFile(joinPath(directory, revisionFileName))?.trim().toLowerCase()
+    : undefined
+  const sha256 = asset.archive?.sha256
+  asset.local = {
+    entry, userInstalled, needsBuild,
+    updateAvailable: sha256Pattern.test(revision) && sha256Pattern.test(sha256)
+      && revision !== sha256.toLowerCase(),
+  }
+  records.set(key, asset)
 }
 
-function localAssets() {
-  const result = new Map()
-  for (const collection of collections) {
+function scanLocalAssets(records, only) {
+  for (const collection of only ? [only.collection] : collections) {
     const userDirectory = normalizedPath(app.userAssetDirectory(collection))
     const roots = Array.from(app.assetDirectories(collection))
     const userIndex = roots.findIndex(root => sameFile(root, userDirectory))
     if (userIndex > 0)
       roots.unshift(roots.splice(userIndex, 1)[0])
     for (const root of roots) {
-      const normalizedRoot = normalizedPath(root)
-      for (const directory of
-        app.enumerateDirectories(joinPath(normalizedRoot, "*"))) {
-        const readmeFile = findNamedFile(directory, "readme.md")
-        if (!readmeFile)
-          continue
+      const userInstalled = sameFile(root, userDirectory)
+      const directories = only ? [joinPath(root, only.id)]
+        : app.enumerateDirectories(joinPath(root, "*"))
+      for (const directory of directories) {
         try {
-          const id = baseName(directory)
-          const key = collection + "/" + id
-          if (result.has(key))
-            continue
-
-          const readmeText = app.readTextFile(readmeFile)
-          const metadata = parseReadme(readmeText)
-          const entry = findEntry(collection, directory)
-          if (!entry || !metadata)
-            continue
-
-          const previewFile = findNamedFile(directory, "preview.png")
-          const userInstalled = sameFile(normalizedRoot, userDirectory)
-          const needsBuild = collection === "libs" && baseName(entry) === "CMakeLists.txt"
-            && !findNativeLibrary(directory, id)
-          // A source checkout alone does not provide a loadable library.
-          if (needsBuild && !userInstalled)
-            continue
-          const revision = userInstalled
-            ? app.readTextFile(joinPath(directory, revisionFileName))
-            : undefined
-          const localAsset = Object.assign({}, metadata, {
-            id,
-            entry: baseName(entry),
-            localEntry: entry,
-            collection,
-            installed: true,
-            userInstalled,
-            needsBuild,
-            bundled: !userInstalled,
-            installedSha256: revision === undefined
-              ? "" : revision.trim().toLowerCase(),
-            readmeFile,
-          })
-          if (previewFile)
-            localAsset.preview = { url: fileUrl(previewFile) }
-          result.set(key, localAsset)
+          scanLocalAsset(records, collection, directory, userInstalled)
         }
         catch (error) {
-          console.warn("Ignoring invalid local asset README:", readmeFile,
-            String(error))
+          console.warn("Ignoring invalid local asset:", directory, String(error))
         }
       }
     }
   }
-  return result
 }
 
 function catalogCache() {
@@ -179,13 +174,6 @@ function catalogCache() {
     catalogFile: joinPath(directory, "catalog.json"),
     archiveFile: joinPath(directory, "catalog.zip"),
   }
-}
-
-function catalogBundle(catalog) {
-  const bundle = catalog.bundle
-  if (!bundle?.url || !sha256Pattern.test(bundle.sha256 || ""))
-    throw new Error("Invalid catalog bundle descriptor")
-  return bundle
 }
 
 let openedBundle
@@ -205,9 +193,12 @@ function loadCatalog(refresh) {
   if (!refresh && text === undefined)
     return undefined
   const catalog = JSON.parse(text)
-  const bundle = catalogBundle(catalog)
+  const bundle = catalog.bundle
+  if (!bundle?.url || !sha256Pattern.test(bundle.sha256 || ""))
+    throw new Error("Invalid catalog bundle descriptor")
   const sha256 = bundle.sha256.toLowerCase()
   let archive
+  let bytes
   try {
     archive = cachedArchive(cache.archiveFile, sha256)
   }
@@ -219,22 +210,26 @@ function loadCatalog(refresh) {
   if (!archive) {
     if (!refresh)
       return undefined
-    const bytes = app.web.getBinary(bundle.url)
+    bytes = app.web.getBinary(bundle.url)
     archive = app.openArchive(bytes, sha256)
-    if (!app.makeDirectory(cache.directory)
-        || !app.writeBinaryFile(cache.archiveFile, bytes))
-      throw new Error("Caching the asset catalog archive failed")
   }
+
+  // Validate all entries before replacing either file in the offline cache.
+  const records = catalogRecords(catalog, archive)
+  if (bytes && (!app.makeDirectory(cache.directory)
+      || !app.writeBinaryFile(cache.archiveFile, bytes)))
+    throw new Error("Caching the asset catalog archive failed")
   if (refresh && !app.writeTextFile(cache.catalogFile, text))
     throw new Error("Caching the asset catalog failed")
   openedBundle = { sha256, archive }
-  return { catalog, archive }
+  return records
 }
 
 // Keep the catalog records private so callers can edit their own snapshots.
 let index
 
 function describe(asset) {
+  const { local } = asset
   return {
     key: asset.collection + "/" + asset.id,
     collection: asset.collection,
@@ -246,77 +241,88 @@ function describe(asset) {
     entry: asset.entry,
     native: isNative(asset),
     available: !!asset.archive,
-    installed: !!asset.installed,
-    userInstalled: !!asset.userInstalled,
-    bundled: !!asset.bundled,
-    localEntry: asset.localEntry,
-    updateAvailable: !!asset.updateAvailable,
-    needsBuild: !!asset.needsBuild,
-    preview: asset.preview && { url: asset.preview.url },
+    archiveUrl: asset.archive?.url,
+    size: asset.archive?.size,
+    updatedAt: asset.updatedAt,
+    installed: !!local,
+    userInstalled: !!local?.userInstalled,
+    bundled: !!local && !local.userInstalled,
+    localEntry: local?.entry,
+    updateAvailable: !!local?.updateAvailable,
+    needsBuild: !!local?.needsBuild,
+    previewUrl: asset.previewUrl,
   }
 }
 
-function scan({ catalog, archive } = {}) {
-  const records = localAssets()
+function catalogRecords(catalog, archive) {
+  const records = new Map()
   for (const collection of collections) {
-    for (const remote of catalog?.[collection] || []) {
+    if (!Array.isArray(catalog[collection]))
+      throw new Error("Invalid catalog collection: " + collection)
+    for (const remote of catalog[collection]) {
       const key = collection + "/" + remote.id
-      const local = records.get(key)
-      const readmeFile = catalogAssetFile(collection,
-        remote.id, "readme.md", remote.readme)
-      if (!readmeFile)
-        throw new Error("Invalid README path for " + key)
-      let preview = local?.preview
-      if (remote.preview !== undefined) {
-        const path = catalogAssetFile(collection,
-          remote.id, "preview.png", remote.preview)
-        if (!path)
-          throw new Error("Invalid preview path for " + key)
-        if (!preview)
-          preview = { url: archive.imageUrl(path) }
+      if (typeof remote.id !== "string" || !assetIdPattern.test(remote.id))
+        throw new Error("Invalid asset id for " + key)
+      if (typeof remote.name !== "string" || !remote.name
+          || typeof remote.description !== "string")
+        throw new Error("Invalid metadata for " + key)
+      for (const field of ["tags", "dependencies"]) {
+        const values = remote[field]
+        if (values !== undefined && !(Array.isArray(values)
+            && values.every(value => typeof value === "string")))
+          throw new Error("Invalid " + field + " for " + key)
       }
-      const sha256 = remote.archive?.sha256 || ""
-      records.set(key, Object.assign({}, remote, {
-        collection,
-        readmeFile: local?.readmeFile || readmeFile,
-        readmeArchive: local ? undefined : archive,
-        preview,
-        installed: !!local,
-        userInstalled: !!local?.userInstalled,
-        bundled: !!local?.bundled,
-        localEntry: local?.localEntry,
-        needsBuild: !!local?.needsBuild,
-        updateAvailable: !!local && sha256Pattern.test(local.installedSha256)
-          && sha256Pattern.test(sha256)
-          && local.installedSha256 !== sha256.toLowerCase(),
-      }))
+      if (typeof remote.entry !== "string" || !remote.entry
+          || /[\\/:*?\0]/.test(remote.entry)
+          || remote.entry === "." || remote.entry === "..")
+        throw new Error("Invalid entry filename for " + key)
+      const directory = "catalog/" + key
+      records.set(key, {
+        collection, id: remote.id, entry: remote.entry, archive: remote.archive,
+        name: remote.name, description: remote.description, tags: remote.tags,
+        dependencies: remote.dependencies,
+        updatedAt: remote.updatedAt,
+        readmeArchive: archive,
+        readmeFile: directory + "/readme.md",
+        previewUrl: archive.imageUrl(directory + "/preview.png"),
+      })
     }
   }
+  return records
+}
+
+function scan(records = new Map()) {
+  scanLocalAssets(records)
   index = records
   return Array.from(records.values(), describe).sort((a, b) =>
     a.name.localeCompare(b.name) || a.key.localeCompare(b.key))
 }
 
 function list({ offline = false } = {}) {
-  let catalog
+  let records
   try {
-    catalog = loadCatalog(false)
+    records = loadCatalog(false)
   }
   catch (error) {
     console.warn("Ignoring invalid cached asset catalog:", String(error))
   }
-  return scan(catalog || (offline ? undefined : loadCatalog(true)))
+  return scan(records || (offline ? undefined : loadCatalog(true)))
 }
 
 function refresh() {
   return scan(loadCatalog(true))
 }
 
-function lookup(key) {
+function get(key) {
+  const asset = lookup(key, false)
+  return asset && describe(asset)
+}
+
+function lookup(key, required = true) {
   if (!index)
     list()
   const asset = index.get(key)
-  if (!asset)
+  if (!asset && required)
     throw new Error("Unknown asset: " + key)
   return asset
 }
@@ -344,9 +350,9 @@ function installSteps(key, { update = true } = {}) {
       visit(dependency)
     visiting.delete(current)
     visited.add(current)
-    const download = !asset.installed
-      || (update && current === key && asset.updateAvailable)
-    if (download || asset.needsBuild)
+    const download = !asset.local
+      || (update && current === key && asset.local.updateAvailable)
+    if (download || asset.local.needsBuild)
       result.push({ key: current, download })
   }
   visit(key)
@@ -358,8 +364,8 @@ function plan(key, options) {
 }
 
 function closeAssetSession(asset) {
-  if (asset.collection === "sessions" && asset.localEntry
-      && sameFile(app.sessionFileName, asset.localEntry))
+  if (asset.collection === "sessions" && asset.local
+      && sameFile(app.sessionFileName, asset.local.entry))
     app.closeSession()
 }
 
@@ -369,29 +375,26 @@ function download(asset) {
     throw new Error("Invalid asset archive")
   const sha256 = asset.archive.sha256.toLowerCase()
   const archive = app.openArchive(app.web.getBinary(asset.archive.url), sha256)
-  if (asset.updateAvailable)
+  if (asset.local?.updateAvailable)
     closeAssetSession(asset)
   const directory = archive.extract(
     joinPath(app.userAssetDirectory(asset.collection), asset.id))
+  asset.local = {
+    entry: joinPath(directory, asset.entry),
+    userInstalled: true,
+    needsBuild: isNative(asset),
+    updateAvailable: false,
+  }
   if (!app.writeTextFile(joinPath(directory, revisionFileName), sha256 + "\n"))
     throw new Error("Writing the installed asset revision failed")
-  Object.assign(asset, {
-    installed: true,
-    needsBuild: isNative(asset),
-    userInstalled: true,
-    bundled: false,
-    localEntry: joinPath(directory, asset.entry),
-    installedSha256: sha256,
-    updateAvailable: false,
-  })
 }
 
 function rebuild(key) {
   const asset = lookup(key)
-  if (!asset.userInstalled || !isNative(asset))
+  if (!asset.local?.userInstalled || !isNative(asset))
     throw new Error("Not a user-installed native library: " + key)
-  app.buildNativeLibrary(parentDirectory(asset.localEntry))
-  asset.needsBuild = false
+  app.buildNativeLibrary(parentDirectory(asset.local.entry))
+  asset.local.needsBuild = false
   return describe(asset)
 }
 
@@ -403,7 +406,7 @@ function install(key, options = {}) {
         options.onProgress?.("download", step.key)
         download(asset)
       }
-      if (asset.needsBuild) {
+      if (asset.local.needsBuild) {
         options.onProgress?.("build", step.key)
         rebuild(step.key)
       }
@@ -417,7 +420,7 @@ function install(key, options = {}) {
 
 function remove(key) {
   const asset = lookup(key)
-  if (!asset.userInstalled)
+  if (!asset.local?.userInstalled)
     throw new Error("Not a user-installed asset: " + key)
   closeAssetSession(asset)
   const directory = joinPath(app.userAssetDirectory(asset.collection), asset.id)
@@ -428,7 +431,10 @@ function remove(key) {
   if (!app.removeDirectory(directory))
     throw new Error("Removing " + key + " failed")
   // A bundled copy may become visible again.
-  list({ offline: true })
+  delete asset.local
+  if (!asset.archive)
+    index.delete(key)
+  scanLocalAssets(index, asset)
 }
 
-module.exports = { list, refresh, readme, plan, install, rebuild, remove }
+module.exports = { list, refresh, get, readme, plan, install, rebuild, remove }

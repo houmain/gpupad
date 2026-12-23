@@ -1,6 +1,9 @@
 # GPUpad assets
 
 The Asset Browser lets you find and install sessions, actions and libraries.
+Select an asset to see its ZIP size, last update date and any dependencies
+that still need installing.
+
 You can also [manage assets from JavaScript](#manage-assets-from-javascript)
 or [create your own assets](#create-an-asset).
 
@@ -76,7 +79,8 @@ All methods run synchronously and throw on failure.
 | --- | --- |
 | `list()` | Returns local assets and the cached catalog. Downloads the catalog if missing unless you call `list({ offline: true })`. |
 | `refresh()` | Downloads the latest catalog and any changed documentation and previews. Returns the updated list. |
-| `readme(key)` | Returns the Markdown body without the heading or metadata. Prefers the installed copy. |
+| `get(key)` | Returns the current record for one asset or `undefined` if it is unknown. After the first lookup it uses the in-memory catalog. |
+| `readme(key)` | Returns the Markdown body without the heading or metadata. |
 | `plan(key, options = {})` | Lists the keys to download or build, dependencies first. |
 | `install(key, options = {})` | Runs the plan and returns the requested asset's record. |
 | `rebuild(key)` | Recompiles a user-installed native library from its local sources and returns its updated record. |
@@ -94,15 +98,20 @@ to pick up changes made elsewhere.
 | --- | --- |
 | `key`, `collection`, `id` | The full key and its two parts, `collection/id`. |
 | `name`, `description`, `tags`, `dependencies` | Metadata from the asset's README. |
-| `preview.url` | Optional URL for a QML `Image` in the same script engine. |
+| `previewUrl` | URL for a QML `Image` in the same script engine, or `""` if the asset has no preview. |
+| `archiveUrl` | Direct download URL for the asset ZIP on GitHub Releases. Undefined for local-only assets. |
+| `size` | Size of the asset ZIP in bytes, excluding dependencies. Undefined for local-only assets. |
+| `updatedAt` | ISO 8601 timestamp of the latest Git commit that changed the asset directory. Omitted from the catalog when history is unavailable. |
 | `available`, `updateAvailable` | Whether an archive is available and whether it differs from the installed revision. |
 | `installed`, `userInstalled`, `bundled` | Whether the files are present and where GPUpad found them. |
 | `entry`, `localEntry` | The entry file name and its local path when installed. |
 | `native`, `needsBuild` | Whether the asset is a native library and whether its binary is missing. |
 
-GPUpad caches the catalog in `catalog.json` and `catalog.zip`. It reads
-READMEs and previews directly from the ZIP as needed. Local copies take
-precedence when an asset is installed.
+GPUpad caches the catalog in `catalog.json` and `catalog.zip`. For catalog
+assets, GPUpad uses the metadata and entry filename from `catalog.json`
+and reads the README and optional preview from `catalog.zip`. If an asset
+is missing from the catalog, GPUpad looks for `readme.md`, `preview.png`
+and an entry file in the local asset directory.
 
 ## Create an asset
 
