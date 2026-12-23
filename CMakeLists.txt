@@ -50,8 +50,6 @@ set(SOURCES
   src/FileDialog.cpp
   src/FileCache.cpp
   src/JSON.cpp
-  src/extractZipArchive.cpp
-  src/extractZipArchive.h
   src/message/Message.cpp
   src/message/MessageList.cpp
   src/message/MessageLocationIndex.cpp
@@ -141,6 +139,7 @@ set(SOURCES
   src/scripting/objects/AppScriptObject.cpp
   src/scripting/objects/AppScriptObject_Assets.cpp
   src/scripting/objects/AppScriptObject_Session.cpp
+  src/scripting/objects/ArchiveScriptObject.cpp
   src/scripting/objects/ConsoleScriptObject.cpp
   src/scripting/objects/EditorScriptObject.cpp
   src/scripting/objects/LibraryScriptObject.cpp

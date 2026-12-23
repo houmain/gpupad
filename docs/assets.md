@@ -93,11 +93,16 @@ to pick up changes made elsewhere.
 | Fields | Meaning |
 | --- | --- |
 | `key`, `collection`, `id` | The full key and its two parts, `collection/id`. |
-| `name`, `description`, `tags`, `dependencies`, `preview.url` | Catalog metadata and an optional preview image. |
+| `name`, `description`, `tags`, `dependencies` | Metadata from the asset's README. |
+| `preview.url` | Optional URL for a QML `Image` in the same script engine. |
 | `available`, `updateAvailable` | Whether an archive is available and whether it differs from the installed revision. |
 | `installed`, `userInstalled`, `bundled` | Whether the files are present and where GPUpad found them. |
 | `entry`, `localEntry` | The entry file name and its local path when installed. |
 | `native`, `needsBuild` | Whether the asset is a native library and whether its binary is missing. |
+
+GPUpad caches the catalog in `catalog.json` and `catalog.zip`. It reads
+READMEs and previews directly from the ZIP as needed. Local copies take
+precedence when an asset is installed.
 
 ## Create an asset
 

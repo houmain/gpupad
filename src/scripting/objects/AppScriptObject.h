@@ -96,8 +96,7 @@ public:
     Q_INVOKABLE QStringList assetDirectories(QString collection);
     Q_INVOKABLE QString userAssetDirectory(QString collection);
     Q_INVOKABLE void buildNativeLibrary(QString directory);
-    Q_INVOKABLE QString extractArchive(QString directory, QJSValue archive,
-        QString sha256 = {});
+    Q_INVOKABLE QJSValue openArchive(QJSValue archive, QString sha256 = {});
     Q_INVOKABLE QJSValue createSessionRenderer(QVariantMap options);
     Q_INVOKABLE QJSValue createMediaEncoder(QVariantMap options);
     Q_INVOKABLE void evaluate(bool reset = false);
@@ -129,6 +128,7 @@ Q_SIGNALS:
 
 private:
     friend class ScriptEngine;
+    friend class ArchiveScriptObject;
     friend class ItemScriptObject;
     using UpdateSessionFunction = std::function<void(SessionModel &)>;
 

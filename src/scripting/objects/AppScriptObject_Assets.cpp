@@ -1,19 +1,18 @@
 #include "AppScriptObject.h"
 #include "../ScriptTimeout.h"
 #include "Singletons.h"
-#include "extractZipArchive.h"
+#include "ArchiveScriptObject.h"
 #include <QApplication>
-#include <QCryptographicHash>
 #include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
 #include <QMessageBox>
+#include <QJSEngine>
 #include <QProcess>
 #include <QProgressDialog>
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QTemporaryDir>
-#include <QUuid>
 
 namespace {
     std::optional<QString> getAssetDirectoryName(const QString &collection)
@@ -77,84 +76,19 @@ QString AppScriptObject::userAssetDirectory(QString collection)
     return directory ? directory->absolutePath() : QString();
 }
 
-QString AppScriptObject::extractArchive(QString directory, QJSValue archive,
-    QString sha256)
+QJSValue AppScriptObject::openArchive(QJSValue archive, QString sha256)
 {
-    directory = getAbsolutePath(directory);
-    if (!verifyPathAccess(directory))
-        return { };
-    const auto targetInfo = QFileInfo(directory);
-    if (directory.isEmpty() || FileDialog::isUntitled(directory)
-        || QDir(directory).isRoot() || targetInfo.fileName().isEmpty()) {
-        throwJsError("Invalid archive destination: " + directory);
-        return { };
-    }
-
     auto data = QByteArray();
     if (!getBinaryData(archive, &data)) {
         throwJsError("Archive must be an ArrayBuffer");
-        return { };
+        return {};
     }
 
-    if (!sha256.isEmpty()) {
-        const auto actual =
-            QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex();
-        if (actual.compare(sha256.toLatin1(), Qt::CaseInsensitive) != 0) {
-            throwJsError("Archive checksum mismatch");
-            return { };
-        }
-    }
-
-    const auto parentDirectory = targetInfo.dir();
-    if (!QDir().mkpath(parentDirectory.absolutePath())) {
-        throwJsError("Creating the archive destination failed: "
-            + parentDirectory.absolutePath());
-        return { };
-    }
-
-    auto temporaryDirectory = QTemporaryDir(
-        parentDirectory.filePath(QStringLiteral(".extract-XXXXXX")));
-    if (!temporaryDirectory.isValid()) {
-        throwJsError("Creating the archive extraction directory failed");
-        return { };
-    }
-    auto rootDirectory = QString();
-    auto error = QString();
-    if (!extractZipArchive(data, temporaryDirectory.path(), &rootDirectory,
-            &error)) {
-        throwJsError(error);
-        return { };
-    }
-
-    const auto extractedPath = temporaryDirectory.filePath(rootDirectory);
-    const auto targetPath = targetInfo.absoluteFilePath();
-    if (QFileInfo::exists(targetPath) && !QFileInfo(targetPath).isDir()) {
-        throwJsError("Archive destination is not a directory: " + targetPath);
-        return { };
-    }
-
-    auto backupPath = QString();
-    if (QFileInfo::exists(targetPath)) {
-        backupPath = parentDirectory.filePath(QStringLiteral(".%1-backup-%2")
-                .arg(targetInfo.fileName(),
-                    QUuid::createUuid().toString(QUuid::Id128)));
-        if (!QDir().rename(targetPath, backupPath)) {
-            throwJsError(
-                "Replacing the archive destination failed: " + targetPath);
-            return { };
-        }
-    }
-
-    if (!QDir().rename(extractedPath, targetPath)) {
-        if (!backupPath.isEmpty())
-            QDir().rename(backupPath, targetPath);
-        throwJsError("Moving the extracted archive failed: " + targetPath);
-        return { };
-    }
-
-    if (!backupPath.isEmpty())
-        QDir(backupPath).removeRecursively();
-    return QDir::toNativeSeparators(targetPath);
+    auto reader = std::make_unique<ArchiveScriptObject>(*this);
+    if (!reader->open(std::move(data), sha256))
+        return {};
+    QJSEngine::setObjectOwnership(reader.get(), QJSEngine::JavaScriptOwnership);
+    return jsEngine().newQObject(reader.release());
 }
 
 void AppScriptObject::buildNativeLibrary(QString directory)

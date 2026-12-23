@@ -101,8 +101,16 @@ The bundled [assets library](assets.md) can be used to discover and install sess
 
 - `assetDirectories(collection: "sessions|actions|libs"): [String]` - Application directories searched for the selected asset collection, in precedence order.
 - `userAssetDirectory(collection: "sessions|actions|libs"): String` - Writable user directory for the selected asset collection.
-- `extractArchive(directory: String, archive: ArrayBuffer, sha256: String = ""): String` - Validates a single-root ZIP archive and atomically replaces `directory` with its contents. When supplied, `sha256` must match the archive. Returns the installed directory.
+- `openArchive(data: ArrayBuffer, sha256: String = ""): Archive` - Opens a ZIP in memory and checks the SHA-256 digest if supplied.
 - `buildNativeLibrary(directory: String)` - Prompts to build a [native library](assets.md#native-libraries) from the CMake project in `directory`.
+
+### Archive
+
+Use the object returned by `app.openArchive()` to read individual entries or extract the entire ZIP. Entry paths are case-sensitive and include the root folder. The 16 MiB per-entry limit applies to text and image reads.
+
+- `readTextFile(path: String): String?` - Reads UTF-8 text. Returns `undefined` for missing or unreadable entries.
+- `imageUrl(path: String): String` - Returns a URL for a QML `Image` in the same script engine.
+- `extract(directory: String): String` - Validates a single-root ZIP and replaces `directory` with the contents of its root folder. Returns the installed directory.
 
 ### Web
 

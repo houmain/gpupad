@@ -38,11 +38,11 @@ function sameFile(left, right) {
   return left === right
 }
 
-function catalogAssetFile(directory, collection, id, name, relativePath) {
+function catalogAssetFile(collection, id, name, relativePath) {
   if (!assetIdPattern.test(id))
     return undefined
   const expected = collection + "/" + id + "/" + name
-  return relativePath === expected ? joinPath(directory, expected) : undefined
+  return relativePath === expected ? "catalog/" + expected : undefined
 }
 
 function findNamedFile(directory, name) {
@@ -174,7 +174,11 @@ function localAssets() {
 function catalogCache() {
   const directory = joinPath(
     parentDirectory(app.userAssetDirectory("sessions")), "asset-catalog")
-  return { directory, catalogFile: joinPath(directory, "catalog.json") }
+  return {
+    directory,
+    catalogFile: joinPath(directory, "catalog.json"),
+    archiveFile: joinPath(directory, "catalog.zip"),
+  }
 }
 
 function catalogBundle(catalog) {
@@ -184,35 +188,47 @@ function catalogBundle(catalog) {
   return bundle
 }
 
-function cachedCatalog() {
-  const cache = catalogCache()
-  const text = app.readTextFile(cache.catalogFile)
-  if (text === undefined)
-    return undefined
-  const catalog = JSON.parse(text)
-  catalogBundle(catalog)
-  return catalog
+let openedBundle
+
+function cachedArchive(fileName, sha256) {
+  if (openedBundle?.sha256 === sha256)
+    return openedBundle.archive
+  const bytes = app.readBinaryFile(fileName)
+  if (bytes !== undefined)
+    return app.openArchive(bytes, sha256)
 }
 
-function remoteCatalog() {
+function loadCatalog(refresh) {
   const cache = catalogCache()
-  const cachedText = app.readTextFile(cache.catalogFile)
-  const text = app.web.getText(catalogUrl)
+  const text = refresh
+    ? app.web.getText(catalogUrl) : app.readTextFile(cache.catalogFile)
+  if (!refresh && text === undefined)
+    return undefined
   const catalog = JSON.parse(text)
   const bundle = catalogBundle(catalog)
-  let cachedBundleSha256 = ""
+  const sha256 = bundle.sha256.toLowerCase()
+  let archive
   try {
-    cachedBundleSha256 = JSON.parse(cachedText)?.bundle?.sha256 || ""
+    archive = cachedArchive(cache.archiveFile, sha256)
   }
-  catch (_) {
+  catch (error) {
+    // A refresh can replace an outdated or corrupt ZIP.
+    if (!refresh)
+      throw error
   }
-  if (cachedBundleSha256.toLowerCase() !== bundle.sha256.toLowerCase()) {
-    const archive = app.web.getBinary(bundle.url)
-    app.extractArchive(cache.directory, archive, bundle.sha256)
+  if (!archive) {
+    if (!refresh)
+      return undefined
+    const bytes = app.web.getBinary(bundle.url)
+    archive = app.openArchive(bytes, sha256)
+    if (!app.makeDirectory(cache.directory)
+        || !app.writeBinaryFile(cache.archiveFile, bytes))
+      throw new Error("Caching the asset catalog archive failed")
   }
-  if (!app.writeTextFile(cache.catalogFile, text))
+  if (refresh && !app.writeTextFile(cache.catalogFile, text))
     throw new Error("Caching the asset catalog failed")
-  return catalog
+  openedBundle = { sha256, archive }
+  return { catalog, archive }
 }
 
 // Keep the catalog records private so callers can edit their own snapshots.
@@ -240,30 +256,30 @@ function describe(asset) {
   }
 }
 
-function scan(catalog) {
-  const directory = catalogCache().directory
+function scan({ catalog, archive } = {}) {
   const records = localAssets()
   for (const collection of collections) {
     for (const remote of catalog?.[collection] || []) {
       const key = collection + "/" + remote.id
       const local = records.get(key)
-      const readmeFile = catalogAssetFile(directory, collection,
+      const readmeFile = catalogAssetFile(collection,
         remote.id, "readme.md", remote.readme)
       if (!readmeFile)
         throw new Error("Invalid README path for " + key)
       let preview = local?.preview
       if (remote.preview !== undefined) {
-        const path = catalogAssetFile(directory, collection,
+        const path = catalogAssetFile(collection,
           remote.id, "preview.png", remote.preview)
         if (!path)
           throw new Error("Invalid preview path for " + key)
         if (!preview)
-          preview = { url: fileUrl(path) }
+          preview = { url: archive.imageUrl(path) }
       }
       const sha256 = remote.archive?.sha256 || ""
       records.set(key, Object.assign({}, remote, {
         collection,
         readmeFile: local?.readmeFile || readmeFile,
+        readmeArchive: local ? undefined : archive,
         preview,
         installed: !!local,
         userInstalled: !!local?.userInstalled,
@@ -284,16 +300,16 @@ function scan(catalog) {
 function list({ offline = false } = {}) {
   let catalog
   try {
-    catalog = cachedCatalog()
+    catalog = loadCatalog(false)
   }
   catch (error) {
     console.warn("Ignoring invalid cached asset catalog:", String(error))
   }
-  return scan(catalog || (offline ? undefined : remoteCatalog()))
+  return scan(catalog || (offline ? undefined : loadCatalog(true)))
 }
 
 function refresh() {
-  return scan(remoteCatalog())
+  return scan(loadCatalog(true))
 }
 
 function lookup(key) {
@@ -306,7 +322,8 @@ function lookup(key) {
 }
 
 function readme(key) {
-  const text = app.readTextFile(lookup(key).readmeFile)
+  const { readmeFile, readmeArchive } = lookup(key)
+  const text = (readmeArchive || app).readTextFile(readmeFile)
   if (text === undefined)
     throw new Error("README unavailable for " + key)
   return splitReadme(text)?.body ?? text.trim()
@@ -350,13 +367,12 @@ function download(asset) {
   if (!assetIdPattern.test(asset.id) || !asset.archive?.url
       || !sha256Pattern.test(asset.archive.sha256 || ""))
     throw new Error("Invalid asset archive")
-  const archive = app.web.getBinary(asset.archive.url)
+  const sha256 = asset.archive.sha256.toLowerCase()
+  const archive = app.openArchive(app.web.getBinary(asset.archive.url), sha256)
   if (asset.updateAvailable)
     closeAssetSession(asset)
-  const sha256 = asset.archive.sha256.toLowerCase()
-  const directory = app.extractArchive(
-    joinPath(app.userAssetDirectory(asset.collection), asset.id),
-    archive, sha256)
+  const directory = archive.extract(
+    joinPath(app.userAssetDirectory(asset.collection), asset.id))
   if (!app.writeTextFile(joinPath(directory, revisionFileName), sha256 + "\n"))
     throw new Error("Writing the installed asset revision failed")
   Object.assign(asset, {
