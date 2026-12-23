@@ -185,6 +185,9 @@ FileCache::FileCache(QObject *parent) : QObject(parent)
         &FileCache::handleFileSystemFileChanged);
     connect(&mUpdateFileSystemWatchesTimer, &QTimer::timeout, this,
         &FileCache::updateFileSystemWatches);
+    mSynchronizeEditorsTimer.setSingleShot(true);
+    connect(&mSynchronizeEditorsTimer, &QTimer::timeout, this,
+        &FileCache::synchronizeEditors);
 
     auto backgroundLoader = new BackgroundLoader();
     connect(this, &FileCache::reloadSource, backgroundLoader,
@@ -317,9 +320,22 @@ bool FileCache::updateFromEditor(const QString &fileName)
     return false;
 }
 
+void FileCache::markCachedFileChanged(const QString &fileName,
+    CachedDataType dataType)
+{
+    mEditorFilesChanged.remove(fileName);
+    mCachedFilesChanged[fileName] = dataType;
+
+    // UI scripts can change only file contents, leaving no evaluation pending.
+    // Batch their writes until control returns to the event loop.
+    if (onMainThread())
+        mSynchronizeEditorsTimer.start(0);
+}
+
 void FileCache::synchronizeEditors()
 {
     Q_ASSERT(onMainThread());
+    mSynchronizeEditorsTimer.stop();
 
     auto cachedFilesChanged = QMap<QString, CachedDataType>{ };
     {
@@ -470,8 +486,7 @@ void FileCache::updateSource(const QString &fileName, QString source)
         return;
 
     mSources[fileName] = std::move(source);
-    mEditorFilesChanged.remove(fileName);
-    mCachedFilesChanged[fileName] = CachedDataType::Source;
+    markCachedFileChanged(fileName, CachedDataType::Source);
 }
 
 void FileCache::updateTexture(const QString &fileName, TextureData texture)
@@ -486,8 +501,7 @@ void FileCache::updateTexture(const QString &fileName, TextureData texture)
         return;
 
     mTextures[fileName] = std::move(texture);
-    mEditorFilesChanged.remove(fileName);
-    mCachedFilesChanged[fileName] = CachedDataType::Texture;
+    markCachedFileChanged(fileName, CachedDataType::Texture);
 }
 
 void FileCache::updateMediaTexture(const MediaSource &source,
@@ -512,8 +526,7 @@ void FileCache::updateBinary(const QString &fileName, QByteArray binary)
         return;
 
     mBinaries[fileName] = std::move(binary);
-    mEditorFilesChanged.remove(fileName);
-    mCachedFilesChanged[fileName] = CachedDataType::Binary;
+    markCachedFileChanged(fileName, CachedDataType::Binary);
 }
 
 void FileCache::updateBinaryRange(const QString &fileName, int offset,
@@ -550,8 +563,7 @@ void FileCache::updateBinaryRange(const QString &fileName, int offset,
     }
 
     mBinaries[fileName] = std::move(data);
-    mEditorFilesChanged.remove(fileName);
-    mCachedFilesChanged[fileName] = CachedDataType::Binary;
+    markCachedFileChanged(fileName, CachedDataType::Binary);
 }
 
 bool FileCache::getBinary(const QString &fileName, QByteArray *binary) const

@@ -71,6 +71,7 @@ private:
     void updateFileSystemWatches();
     bool reloadFileInBackground(const QString &fileName);
     bool updateFromEditor(const QString &fileName);
+    void markCachedFileChanged(const QString &fileName, CachedDataType dataType);
     void updateEditorFromCache(
         const QString &fileName, CachedDataType dataType);
     void purgeFile(const QString &fileName);
@@ -86,6 +87,7 @@ private:
     QString mUpdatingEditorFile;
     QString mSessionFileWatch;
     QSet<QString> mEditorSaveAdvertised;
+    QTimer mSynchronizeEditorsTimer;
     QTimer mUpdateFileSystemWatchesTimer;
     QFileSystemWatcher mFileSystemWatcher;
     int mFileSystemWatcherUpdate{ };
