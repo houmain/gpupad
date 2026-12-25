@@ -94,8 +94,10 @@ JsonValue jsonFromVariant(const QVariant &value)
 
 QVariant variantFromJson(const JsonValue &value)
 {
-    if (value.is_null() || value.is_discarded())
+    if (value.is_discarded())
         return {};
+    if (value.is_null())
+        return QVariant::fromValue(nullptr);
     if (value.is_boolean())
         return value.get<bool>();
     if (value.is_number_integer())

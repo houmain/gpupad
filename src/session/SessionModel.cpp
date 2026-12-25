@@ -816,7 +816,7 @@ void SessionModel::serialize(JsonObject &object, const Item &item,
     object["id"] = item.id;
     object["name"] = item.name;
     if (serializingScriptItem || !item.custom.isEmpty())
-        object["custom"] = toJsonValue(item.custom);
+        object["custom"] = jsonFromVariant(item.custom);
 
     if (auto fileItem = castItem<FileItem>(item)) {
         const auto &fileName = fileItem->fileName;

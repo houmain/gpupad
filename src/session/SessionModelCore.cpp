@@ -647,7 +647,14 @@ void SessionModelCore::undoableAssignment(const QModelIndex &index, T *to,
 {
     Q_ASSERT(index.isValid());
 
-    if (*to != value) {
+    auto changed = (*to != value);
+    if constexpr (std::is_same_v<T, QVariantMap>) {
+        // QVariant equality coerces strings such as "1" to numbers, even
+        // inside nested maps. Custom properties must retain their JSON types.
+        if (!changed && index.column() == ColumnType::Custom)
+            changed = jsonFromVariant(*to) != jsonFromVariant(value);
+    }
+    if (changed) {
         // do not add undo command, when inside dynamic Group
         if (inDynamicGroup(index)
             && index.column() != ColumnType::GroupDynamic) {

@@ -224,6 +224,18 @@ At least one codec is required, and the selected combination must appear in `app
 
 An Item is a mutable live view of one session item. Its data properties match [session-reference.md](session-reference.md). Assigning a writable property updates the Session. `id` and `type` identify the existing Item rather than mutable session properties. Structural changes use the methods below.
 
+Use `item.custom` for script-defined JSON data. Assign the whole object to
+persist a change, including edits to nested values. For example, to add
+metadata while keeping other custom properties, use
+
+```js
+const mesh = app.session.getItem("Mesh")
+mesh.custom = Object.assign({}, mesh.custom, {
+  bounds: { min: [-1, 0, -1], max: [1, 2, 1] },
+  castsShadow: true,
+})
+```
+
 ### Lookup
 
 - `properties(): [PropertyInfo]` - Metadata for every property supported by this Item type. Each PropertyInfo has `name: String` and `type: "boolean|integer|number|string|color|array|object|reference|enum"`. Integer and reference properties additionally have `unsigned: Boolean`; enum properties have `values: [String]`.
