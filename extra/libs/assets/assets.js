@@ -127,16 +127,13 @@ function scanLocalAsset(records, collection, directory, userInstalled) {
     entry = joinPath(directory, asset.entry)
   }
 
-  const needsBuild = isNative(asset) && !findNativeLibrary(directory, id, files)
-  // A source checkout alone does not provide a loadable library.
-  if (needsBuild && !userInstalled)
-    return
   const revision = userInstalled && asset.archive
     ? app.readTextFile(joinPath(directory, revisionFileName))?.trim().toLowerCase()
     : undefined
   const sha256 = asset.archive?.sha256
   asset.local = {
-    entry, userInstalled, needsBuild,
+    entry, userInstalled,
+    needsBuild: isNative(asset) && !findNativeLibrary(directory, id, files),
     updateAvailable: sha256Pattern.test(revision) && sha256Pattern.test(sha256)
       && revision !== sha256.toLowerCase(),
   }
@@ -391,8 +388,8 @@ function download(asset) {
 
 function rebuild(key) {
   const asset = lookup(key)
-  if (!asset.local?.userInstalled || !isNative(asset))
-    throw new Error("Not a user-installed native library: " + key)
+  if (!asset.local || !isNative(asset))
+    throw new Error("Not a local native library: " + key)
   app.buildNativeLibrary(parentDirectory(asset.local.entry))
   asset.local.needsBuild = false
   return describe(asset)

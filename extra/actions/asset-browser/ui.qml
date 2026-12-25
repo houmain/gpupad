@@ -298,7 +298,7 @@ ThemedPane {
               }
 
               Button {
-                visible: !!root.selectedAsset?.native && root.selectedAsset.userInstalled
+                visible: !!root.selectedAsset?.native && root.selectedAsset.installed
                 enabled: !root.busy
                 text: "Rebuild"
                 onClicked: script.rebuild(root.selectedAsset)

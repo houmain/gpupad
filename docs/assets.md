@@ -83,7 +83,7 @@ All methods run synchronously and throw on failure.
 | `readme(key)` | Returns the Markdown body without the heading or metadata. |
 | `plan(key, options = {})` | Lists the keys to download or build, dependencies first. |
 | `install(key, options = {})` | Runs the plan and returns the requested asset's record. |
-| `rebuild(key)` | Recompiles a user-installed native library from its local sources and returns its updated record. |
+| `rebuild(key)` | Builds a native library in its local asset directory and returns its updated record. |
 | `remove(key)` | Removes a user-installed asset and leaves its dependencies in place. Other assets may still depend on it. |
 
 To track installation progress, pass an `onProgress(step, key)` callback
@@ -272,7 +272,9 @@ that it can pass back to the library.
 
 ### Testing and packaging
 
-To test locally, copy the asset directory into the user directory returned
-by `app.userAssetDirectory(collection)`. Run `assets.list({ offline: true })`
-to pick up the copy. For a native library, call `assets.rebuild(key)` before
-loading it.
+To test locally, place the asset in any directory listed by
+`app.assetDirectories(collection)`. Run `assets.list({ offline: true })` to
+pick it up. For a native library, choose **Rebuild** in the Asset Browser
+or call `assets.rebuild(key)` before loading it. GPUpad writes the binary
+beside `CMakeLists.txt`, so the directory must be writable. Only assets in
+`app.userAssetDirectory(collection)` can be removed through the Asset Browser.
