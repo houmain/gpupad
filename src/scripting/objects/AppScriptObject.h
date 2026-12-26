@@ -258,6 +258,8 @@ private:
     QJSValue mKeyboardProperty;
     QJSValue mWebProperty;
     QJSValue mDateProperty;
+    QString mLibraryWorkingDirectory;
+    QMap<QString, QString> mResolvedLibraries;
     QMap<QString, QJSValue> mLoadedLibraries;
     QObject *mMainThreadObject{ };
     EvaluationMode mEvaluationMode{ };

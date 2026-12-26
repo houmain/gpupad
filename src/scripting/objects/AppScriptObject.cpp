@@ -134,8 +134,10 @@ AppScriptObject::AppScriptObject(const ScriptEnginePtr &enginePtr,
             &AppScriptObject::currentEditorChanged);
 
         connect(&Singletons::synchronizeLogic(),
-            &SynchronizeLogic::sessionFileNameChanged, this,
-            &AppScriptObject::sessionFileNameChanged);
+            &SynchronizeLogic::sessionFileNameChanged, this, [this]() {
+                mResolvedLibraries.clear();
+                Q_EMIT sessionFileNameChanged();
+            });
 
         connect(&Singletons::synchronizeLogic(), &SynchronizeLogic::itemAdded,
             this, &AppScriptObject::handleItemAdded);
@@ -496,6 +498,17 @@ QJSValue AppScriptObject::getEditorObject(const QString &fileName)
 
 QJSValue AppScriptObject::loadLibrary(QString name)
 {
+    // The script base path is fixed per engine. The working directory affects
+    // search order and the session file determines which paths are accessible.
+    const auto workingDirectory = QDir::currentPath();
+    if (mLibraryWorkingDirectory != workingDirectory) {
+        mLibraryWorkingDirectory = workingDirectory;
+        mResolvedLibraries.clear();
+    }
+    if (const auto it = mResolvedLibraries.constFind(name);
+        it != mResolvedLibraries.cend())
+        return mLoadedLibraries.value(*it);
+
     // search in script's base path and in libs
     auto libDirs = QList<QDir>();
     libDirs += mBasePath;
@@ -508,29 +521,26 @@ QJSValue AppScriptObject::loadLibrary(QString name)
     else if (extension.isEmpty())
         jsFileName = findJsLibrary(name + ".js", libDirs);
 
+    // Aliases of the same JavaScript file share one module object.
     const auto cacheKey = jsFileName.isEmpty() ? name : jsFileName;
-    if (auto it = mLoadedLibraries.find(cacheKey);
-        it != mLoadedLibraries.end()) {
-        return *it;
-    }
-
-    auto library = QJSValue();
-    if (!jsFileName.isEmpty()) {
-        library = loadJsLibrary(jsFileName);
-    } else if (extension != "js") {
-        library = loadNativeLibrary(name, libDirs);
-    }
-
+    auto library = mLoadedLibraries.value(cacheKey);
     if (library.isUndefined()) {
-        throwJsError("Loading library '" + name + "' failed");
-        return QJSValue::UndefinedValue;
-    }
-    if (!library.isObject()) {
-        throwJsError("Library '" + name + "' does not export an object");
-        return QJSValue::UndefinedValue;
-    }
+        if (!jsFileName.isEmpty())
+            library = loadJsLibrary(jsFileName);
+        else if (extension != "js")
+            library = loadNativeLibrary(name, libDirs);
 
-    mLoadedLibraries[cacheKey] = library;
+        if (library.isUndefined()) {
+            throwJsError("Loading library '" + name + "' failed");
+            return QJSValue::UndefinedValue;
+        }
+        if (!library.isObject()) {
+            throwJsError("Library '" + name + "' does not export an object");
+            return QJSValue::UndefinedValue;
+        }
+        mLoadedLibraries.insert(cacheKey, library);
+    }
+    mResolvedLibraries.insert(name, cacheKey);
     return library;
 }
 

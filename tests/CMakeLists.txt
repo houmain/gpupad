@@ -12,6 +12,14 @@ function(add_gpupad_test renderer test success)
 endfunction()
 
 function(add_renderer_tests renderer)
+    set(library_dir "${CMAKE_CURRENT_BINARY_DIR}/${renderer}.libraries")
+    file(MAKE_DIRECTORY "${library_dir}")
+    add_test(NAME ${renderer}.libraries
+        COMMAND $<TARGET_FILE:gpupad> --headless --strict --verbose
+            --set testRenderer "${renderer}" "${CMAKE_CURRENT_SOURCE_DIR}/libraries.js"
+        WORKING_DIRECTORY "${library_dir}")
+    set_tests_properties(${renderer}.libraries PROPERTIES LABELS ${renderer} TIMEOUT 60)
+
     add_gpupad_test(${renderer} inspector-timings Timings)
     # The compute tests use GLSL, compiled by the OpenGL driver or glslang.
     if(renderer STREQUAL "OpenGL" OR GPUPAD_ENABLE_GLSLANG)
