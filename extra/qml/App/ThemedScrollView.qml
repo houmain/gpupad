@@ -3,6 +3,15 @@ import QtQuick;
 import QtQuick.Controls
 
 ScrollView {
+  id: root
+  property int boundsBehavior: Flickable.StopAtBounds
+
+  Binding {
+    target: root.contentItem
+    property: "boundsBehavior"
+    value: root.boundsBehavior
+  }
+
   palette.alternateBase: app.palette.alternateBase
   palette.base: app.palette.base
   palette.brightText: app.palette.brightText
