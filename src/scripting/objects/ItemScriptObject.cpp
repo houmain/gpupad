@@ -3,6 +3,8 @@
 #include "AppScriptObject.h"
 #include "session/SessionModel.h"
 #include <QJSEngine>
+#include "Singletons.h"
+#include "SynchronizeLogic.h"
 
 ItemScriptObject::ItemScriptObject(AppScriptObject *appScriptObject,
     ItemId itemId)
@@ -123,6 +125,20 @@ void ItemScriptObject::clear()
 void ItemScriptObject::remove()
 {
     mAppScriptObject.deleteItem(QJSValue(mItemId));
+}
+
+void ItemScriptObject::select()
+{
+    mAppScriptObject.dispatchToMainThread([id = mItemId]() {
+        Singletons::synchronizeLogic().selectItem(id, false);
+    });
+}
+
+void ItemScriptObject::activate()
+{
+    mAppScriptObject.dispatchToMainThread([id = mItemId]() {
+        Singletons::synchronizeLogic().selectItem(id, true);
+    });
 }
 
 QJSValue ItemScriptObject::openEditor()

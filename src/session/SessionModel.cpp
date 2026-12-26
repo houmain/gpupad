@@ -676,6 +676,7 @@ bool SessionModel::dropMimeData(const QMimeData *data, Qt::DropAction action,
 
 void SessionModel::clear()
 {
+    Q_EMIT aboutToClear();
     mActiveItemIds.clear();
     SessionModelCore::clear();
 }

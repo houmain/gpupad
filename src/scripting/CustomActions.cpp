@@ -61,18 +61,22 @@ void CustomAction::openInEditor()
     Singletons::editorManager().openEditor(mFilePath);
 }
 
-MessageList CustomAction::apply(const QModelIndexList &selection)
+MessageList CustomAction::apply()
 {
     mScriptEngine.reset();
 
     mScriptEngine = ScriptEngine::make(objectName(), mFilePath);
-    mScriptEngine->appScriptObject().setSelection(selection);
 
     applyInEngine(*mScriptEngine);
 
     mScriptEngine->appScriptObject().applyBackgroundUpdates();
 
-    return mScriptEngine->resetMessages();
+    auto messages = mScriptEngine->resetMessages();
+    // A QML view owns its engine. Closing the last view must also release
+    // action callbacks and any inspector subscription.
+    if (mScriptEngine->appScriptObject().hasQmlView())
+        mScriptEngine.reset();
+    return messages;
 }
 
 void CustomAction::applyInEngine(ScriptEngine &scriptEngine) const
@@ -98,7 +102,7 @@ void CustomActions::actionTriggered()
     if (modifiers & Qt::ControlModifier)
         return action.openInEditor();
 
-    mMessages = action.apply(mSelection);
+    mMessages = action.apply();
 }
 
 QList<CustomActionPtr> CustomActions::getActions()
@@ -135,12 +139,6 @@ QList<CustomActionPtr> CustomActions::getActions()
     return actions;
 }
 
-void CustomActions::setSelection(const QModelIndexList &selection)
-{
-    Q_ASSERT(onMainThread());
-    mSelection = selection;
-}
-
 bool CustomActions::applyAction(const QString &id)
 {
     Q_ASSERT(onMainThread());
@@ -148,7 +146,7 @@ bool CustomActions::applyAction(const QString &id)
     if (!action)
         return false;
 
-    mMessages += action->apply(mSelection);
+    mMessages += action->apply();
     return true;
 }
 

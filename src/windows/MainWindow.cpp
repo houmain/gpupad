@@ -1232,8 +1232,6 @@ void MainWindow::openRecentFile()
 void MainWindow::updateCustomActionsMenu()
 {
     auto &customActions = Singletons::customActions();
-    customActions.setSelection(
-        mSessionEditor->selectionModel()->selectedIndexes());
 
     // keep actions referenced
     const auto actionPtrs = customActions.getActions();

@@ -469,6 +469,7 @@ void RenderSessionBase::finishCommandQueue(CommandQueue &commandQueue) noexcept
 {
     Q_ASSERT(onMainThread());
     auto &synchronizeLogic = Singletons::synchronizeLogic();
+    const auto guard = synchronizeLogic.applyingEvaluation();
 
     for (auto &[itemId, program] : commandQueue.programs)
         if (program.printf().isUsed())

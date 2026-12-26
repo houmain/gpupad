@@ -31,7 +31,50 @@ GPUpad provides `Int64` and `Uint64` scalar values since ECMAScript `BigInt` typ
 - `saveSession(fileName: String): void` - Saves the current Session to `fileName` and makes it the active Session file.
 - `closeSession(): void` - Clears the current Session and invalidates existing Item trackers and wrappers.
 - `messages: [Message]` - Current snapshot of application diagnostics, not an append-only log. Each Message has a process-wide monotonically increasing `id: Number`, `severity: "INFO|WARNING|ERROR"`, and `text: String`, with optional `fileName: String`, `line: Number`, and `itemId: Number`. A message remains while its evaluator, compiler, or resource retains it and may disappear when that producer is reset, recompiled, replaced, or removed. IDs are not reused during the process lifetime, so clients can compare snapshots without mistaking an older diagnostic for a new one.
-- `selection: [Item]` - Session-tree selection supplied to an action.
+- `currentItem: Item?` - Current session-tree Item, or `undefined` when there is none. Follow changes with `app.currentItemChanged.connect(callback)`.
+- `selection: [Item]` - Live session-tree selection. Follow changes with `app.selectionChanged.connect(callback)`.
+- `inspector: Inspector` - Read-only access to the results of ordinary session evaluations.
+
+### Inspector
+
+Reading `app.inspector` subscribes the scripting environment to inspection, including GPU timing. It never requests an evaluation. While paused, use Evaluate or call `app.evaluate()` explicitly to produce a snapshot. All subscribers share the latest completed snapshot. Closing the last QML view of an action releases its subscription when the action engine goes away. Collection stops when the last subscriber is gone.
+
+```js
+const inspector = app.inspector
+function showCurrentCall() {
+  const item = app.currentItem
+  if (!inspector.available || item?.type !== "Call")
+    return
+  for (const call of inspector.findCalls(item.id)) {
+    console.log(call.name, call.invocations, call.status)
+    for (const binding of call.bindings)
+      console.log(binding.name, binding.status, binding.bindingId)
+  }
+}
+app.currentItemChanged.connect(showCurrentCall)
+inspector.updated.connect(showCurrentCall)
+showCurrentCall()
+```
+
+- `available: Boolean` - A completed snapshot exists.
+- `outdated: Boolean` - The session has been edited since the snapshot. The old results remain readable until the next evaluation. Closing the session clears them.
+- `frame: Number` and `time: Number` - Frame number and time in seconds at evaluation.
+- `duration: Number` - Sum of GPU Call durations in seconds, counting each executed leaf once. This is zero if no Calls ran and `undefined` before the first snapshot or if any measurement is unavailable. GPU work can overlap, so the sum can differ from elapsed frame time.
+- `updated()` - Signal emitted after publication of a new snapshot. `changed()` also covers invalidation and clearing.
+- `calls: [InspectedCall]` - Invocations in execution order. Each ExecuteCallGroup precedes its children.
+- `findCalls(itemId: Number): [InspectedCall]` - All invocations of the given Call item in the snapshot.
+
+#### InspectedCall
+
+- `id` identifies this invocation within its snapshot. `callId` identifies the authored Call. `item` provides the live Item when it still exists. Other properties retain their sampled values across updates.
+- `name`, `callType` and `status` describe the invocation. Status is `"Executed"`, `"Skipped"` or `"Failed"`. An unchecked Call or an evaluation excluded by Execute On is skipped. An unchecked ExecuteCallGroup has no expanded children.
+- `parentId` is the enclosing invocation ID, or zero. `children` contains direct child invocation IDs. `invocations` contains the enclosing ExecuteCallGroup **item** IDs from outermost to innermost. `iterations` contains `{groupId, index}` for repeating Groups, with zero-based indices.
+- `duration` is the measured GPU duration in seconds, or `undefined` for skipped Calls and unavailable measurements. ExecuteCallGroup sums the durations of its executed children, or returns `undefined` if any measurement is missing.
+- `properties` maps property names to entries containing `sourceId`, the contributing item ID, and `value` when resolved. Numeric expressions also include `expression`. For example, `call.properties.programId.sourceId` identifies the item that supplied the Program. Values are captured during evaluation. GPU-generated indirect arguments are not read back.
+- `bindings` lists the bindings in scope. Entries have `name`, `bindingType`, `status` and, when present, `bindingId`. Uniforms include evaluated `values`. Resource bindings carry IDs such as `textureId` or `bufferId`. Bindings applied through sets have parallel `bindingSetIds` and `referenceIds` arrays in outer-to-inner order. `overridden` lists earlier candidates. Repeating an inline Group updates each Binding's position without adding duplicate entries for the same source. The status identifies bindings matched by the backend (`"Bound"`), other in-scope bindings (`"Additional"`), unresolved resources (`"Invalid"`) and missing inputs reported by the backend (`"Missing"`).
+- An invalid BindingSet reference has `bindingType: "BindingSet"`, `status: "Invalid"`, the reference's `bindingId` and the requested `bindingSetId`. For nested failures, `bindingSetIds` and `referenceIds` describe the valid path to the failed reference. The affected calls include the error in `messages`.
+- `interface` contains Program reflection under `stages`, in the shader JSON reflection format. OpenGL reflects the linked Program and also exposes standalone `uniforms`. A Call without a reflected Program has an empty interface.
+- `messages` contains diagnostics with `severity`, `text` and `itemId`.
 
 ### Evaluation and time
 
@@ -256,6 +299,8 @@ mesh.custom = Object.assign({}, mesh.custom, {
 - `replaceItems(objects: [Object]): void` - Makes the child list match `objects`. Existing IDs are retained; entries without IDs may reuse an unused child of the same type when that child has no children. Assigned IDs are written back into the input objects.
 - `clear(): void` - Removes this Item's children.
 - `remove(): void` - Removes this Item from its parent.
+- `select(): void` - Selects this Item and reveals it in the session tree.
+- `activate(): void` - Selects and activates the Item. BindingSet and CallGroup references navigate to their definitions.
 - `openEditor(): Editor?` - Opens the backing file of a Buffer, Texture, Shader, or Script. An untitled backing file is created when needed.
 - `getSource(): String?` - Cached source of a Shader or Script, including unsaved editor or scripted changes, or `undefined` when it cannot be read.
 - `setSource(source: String): void` - Replaces the cached source of a Shader or Script and creates an untitled backing file when needed.

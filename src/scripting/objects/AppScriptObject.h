@@ -18,6 +18,7 @@ class KeyboardScriptObject;
 class WebScriptObject;
 class EditorScriptObject;
 class ItemScriptObject;
+class InspectorScriptObject;
 class IScriptRenderSession;
 using ScriptEnginePtr = std::shared_ptr<class ScriptEngine>;
 using WeakScriptEnginePtr = std::weak_ptr<class ScriptEngine>;
@@ -33,6 +34,9 @@ class AppScriptObject final : public QObject
     Q_PROPERTY(double timeDelta READ timeDelta NOTIFY timeDeltaChanged)
     Q_PROPERTY(QJSValue date READ date CONSTANT)
     Q_PROPERTY(QJSValue session READ session)
+    Q_PROPERTY(QJSValue currentItem READ currentItem NOTIFY currentItemChanged)
+    Q_PROPERTY(QJSValue selection READ selection NOTIFY selectionChanged)
+    Q_PROPERTY(QObject *inspector READ inspector CONSTANT)
     Q_PROPERTY(QString sessionFileName READ sessionFileName NOTIFY
             sessionFileNameChanged)
     Q_PROPERTY(QJSValue mouse READ mouse CONSTANT)
@@ -48,7 +52,10 @@ public:
     AppScriptObject(const ScriptEnginePtr &enginePtr, const QDir &basePath);
     ~AppScriptObject();
 
-    void setSelection(const QModelIndexList &selectedIndices);
+    QJSValue currentItem();
+    QJSValue selection();
+    QObject *inspector();
+    bool hasQmlView() const { return mHasQmlView; }
     void beginBackgroundUpdate(IScriptRenderSession *renderSession);
     void endBackgroundUpdate();
     void applyBackgroundUpdates();
@@ -123,6 +130,8 @@ Q_SIGNALS:
     void timeDeltaChanged();
     void sessionFileNameChanged();
     void currentEditorChanged();
+    void currentItemChanged();
+    void selectionChanged();
     void paletteChanged();
     void messagesChanged();
 
@@ -130,6 +139,8 @@ private:
     friend class ScriptEngine;
     friend class ArchiveScriptObject;
     friend class ItemScriptObject;
+    friend class InspectedCallScriptObject;
+    friend class InspectorScriptObject;
     using UpdateSessionFunction = std::function<void(SessionModel &)>;
 
     struct ItemObject
@@ -255,7 +266,8 @@ private:
     double mTimeDelta{ };
 
     // session
-    QJSValue mSelectionProperty;
+    bool mHasQmlView{ };
+    InspectorScriptObject *mInspector{ };
     IScriptRenderSession *mRenderSession{ };
     ItemId mCurrentItemId{ };
     std::vector<UpdateSessionFunction> mPendingSessionUpdates;

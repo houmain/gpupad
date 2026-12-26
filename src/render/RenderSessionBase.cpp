@@ -393,8 +393,10 @@ void RenderSessionBase::evaluateBindingValues(const Binding &binding,
 void RenderSessionBase::configured()
 {
     Q_ASSERT(onMainThread());
-    if (mScriptSession)
+    if (mScriptSession) {
+        const auto guard = Singletons::synchronizeLogic().applyingEvaluation();
         mScriptSession->applySessionUpdates();
+    }
 
     if (!recording() && mEvaluationType != EvaluationType::Steady
         && Singletons::synchronizeLogic().resetRenderSessionInvalidationState())

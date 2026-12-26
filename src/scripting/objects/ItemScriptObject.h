@@ -34,6 +34,8 @@ public:
     Q_INVOKABLE void clear();
     Q_INVOKABLE void remove();
 
+    Q_INVOKABLE void select();
+    Q_INVOKABLE void activate();
     Q_INVOKABLE QJSValue openEditor();
     Q_INVOKABLE QJSValue getData();
     Q_INVOKABLE void setData(QJSValue data);

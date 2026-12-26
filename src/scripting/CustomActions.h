@@ -1,7 +1,6 @@
 #pragma once
 
 #include "message/MessageList.h"
-#include <QModelIndex>
 #include <QAction>
 
 class QAction;
@@ -16,7 +15,7 @@ public:
 
     bool isApplicable(SourceType sourceType) const;
     void openInEditor();
-    MessageList apply(const QModelIndexList &selection);
+    MessageList apply();
 
     void applyInEngine(ScriptEngine &scriptEngine) const;
 
@@ -34,7 +33,6 @@ public:
     ~CustomActions();
 
     // main thread
-    void setSelection(const QModelIndexList &selection);
     bool applyAction(const QString &id);
     QList<CustomActionPtr> getActions();
 
@@ -48,5 +46,4 @@ private:
 
     std::map<QString, CustomActionPtr> mActions;
     MessageList mMessages;
-    QModelIndexList mSelection;
 };

@@ -17,6 +17,19 @@ SessionEditor::SessionEditor(QWidget *parent)
     , mContextMenu(new QMenu(this))
 {
     setModel(&mModel);
+    auto &sync = Singletons::synchronizeLogic();
+    setSelectionModel(&sync.sessionSelection());
+    connect(&sync, &SynchronizeLogic::itemSelected, this,
+        [this](ItemId id, bool activate) {
+            const auto index = mModel.getIndex(mModel.findItem(id));
+            if (!index.isValid())
+                return;
+            for (auto parent = index.parent(); parent.isValid(); parent = parent.parent())
+                expand(parent);
+            scrollTo(index);
+            if (activate)
+                handleItemActivated(index);
+        });
     connect(&mModel, &SessionModel::dataChanged, this,
         [this](const QModelIndex &index) {
             if (index.column() == SessionModel::BindingType
@@ -377,12 +390,7 @@ void SessionEditor::delete_()
 
 void SessionEditor::setCurrentItem(ItemId itemId)
 {
-    if (auto item = mModel.findItem(itemId)) {
-        auto index = mModel.getIndex(item, SessionModel::Name);
-        selectionModel()->clear();
-        setCurrentIndex(index);
-        scrollTo(index);
-    }
+    Singletons::synchronizeLogic().selectItem(itemId, false);
 }
 
 void SessionEditor::selectSession()

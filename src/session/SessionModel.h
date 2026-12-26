@@ -124,6 +124,7 @@ public:
     }
 
 Q_SIGNALS:
+    void aboutToClear();
     void undoStackCleanChanged(bool isClean);
 
 private:

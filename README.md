@@ -209,6 +209,19 @@ build\gpupad.slnx
 
 </details>
 
+### Regression tests
+
+After building GPUpad, run the headless tests with CTest. Use the configuration
+you built with a multi-configuration generator such as Visual Studio.
+
+```bash
+ctest --test-dir build -C Release --output-on-failure
+```
+
+The tests require a working graphics device. To run a single renderer, append
+`-L OpenGL`, `-L Vulkan` or `-L Direct3D`. The Vulkan and Direct3D compute tests
+require glslang. Configure with `-DBUILD_TESTING=OFF` to disable the tests.
+
 ## License
 
 GPUpad is released under the GNU GPLv3. Please see `LICENSE` for license details.

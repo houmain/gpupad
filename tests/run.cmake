@@ -1,0 +1,31 @@
+set(script "${TEST_NAME}.js")
+set(expected_exit 0)
+if(TEST_NAME STREQUAL "resolution-broken")
+    set(script resolution.js)
+    set(options --set broken 1)
+    set(expected_exit 1)
+endif()
+
+execute_process(
+    COMMAND "${GPUPAD}" --headless --strict --verbose
+        --set testRenderer "${RENDERER}" ${options} setup.js "${script}"
+    RESULT_VARIABLE result
+    OUTPUT_VARIABLE output
+    ERROR_VARIABLE output)
+message("${output}")
+
+if(output MATCHES "Validation Error: \\[ VUID-")
+    message(FATAL_ERROR "Vulkan validation failed")
+endif()
+
+# A missing Inspector update can leave the script with a successful exit code.
+if(NOT result STREQUAL "${expected_exit}" OR NOT output MATCHES "${SUCCESS}")
+    message(FATAL_ERROR "Expected exit ${expected_exit} and '${SUCCESS}', got exit ${result}")
+endif()
+if(TEST_NAME STREQUAL "resolution-broken")
+    string(REGEX MATCHALL "ERROR[^\r\n]*" errors "${output}")
+    set(error "ERROR Material: Binding set must refer to an earlier set in scope")
+    if(NOT errors STREQUAL "${error};${error}")
+        message(FATAL_ERROR "Expected exactly two invalid BindingSet references")
+    endif()
+endif()

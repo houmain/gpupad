@@ -9,12 +9,14 @@
 #include "editors/texture/TextureEditor.h"
 #include "editors/source/SourceEditor.h"
 #include "render/ProcessSource.h"
+#include "render/Inspector.h"
 #include "render/RenderSessionBase.h"
 #include "session/SessionModel.h"
 #include "session/properties/PropertiesEditor.h"
 #include "scripting/ScriptTimeout.h"
 #include "scripting/ScriptEngine.h"
 #include <QTimer>
+#include <QItemSelectionModel>
 #include <QEventLoop>
 #include <QScopedValueRollback>
 #include <QMetaEnum>
@@ -58,11 +60,30 @@ namespace {
 SynchronizeLogic::SynchronizeLogic(QObject *parent)
     : QObject(parent)
     , mModel(Singletons::sessionModel())
+    , mSessionSelection(new QItemSelectionModel(&mModel, this))
     , mSessionReloadTimer(new QTimer(this))
     , mUpdateEditorsTimer(new QTimer(this))
     , mEvaluationTimer(new QTimer(this))
     , mProcessSourceTimer(new QTimer(this))
 {
+    const auto invalidate = [this]() {
+        // Session scripts and output downloads are part of this evaluation.
+        if (mApplyingEvaluation)
+            return;
+        ++mRevision;
+        if (auto inspector = mInspector.lock())
+            inspector->invalidate();
+    };
+    connect(this, &SynchronizeLogic::itemAdded, this, invalidate);
+    connect(this, &SynchronizeLogic::itemModified, this, invalidate);
+    connect(this, &SynchronizeLogic::itemRemoved, this, invalidate);
+    connect(this, &SynchronizeLogic::itemRemoved, this, [this](const Item *item) {
+        if (!castItem<Session>(item))
+            return;
+        mPendingInspector.reset();
+        if (auto inspector = mInspector.lock())
+            inspector->clear();
+    });
     connect(mSessionReloadTimer, &QTimer::timeout, this,
         &SynchronizeLogic::reloadSession);
     connect(mUpdateEditorsTimer, &QTimer::timeout, this,
@@ -71,6 +92,9 @@ SynchronizeLogic::SynchronizeLogic(QObject *parent)
         &SynchronizeLogic::handleEvaluateTimout);
     connect(mProcessSourceTimer, &QTimer::timeout, this,
         &SynchronizeLogic::processSource);
+    // Drop persistent selection indexes before recursively removing the tree.
+    connect(&mModel, &SessionModel::aboutToClear, mSessionSelection,
+        &QItemSelectionModel::clear);
     connect(&mModel, &SessionModel::itemRenamed, this,
         &SynchronizeLogic::handleItemRenamed);
     connect(&mModel, &SessionModel::dataChanged, this,
@@ -103,6 +127,61 @@ SynchronizeLogic::SynchronizeLogic(QObject *parent)
 }
 
 SynchronizeLogic::~SynchronizeLogic() = default;
+
+void InspectorState::invalidate()
+{
+    if (snapshot && !std::exchange(outdated, true))
+        Q_EMIT changed(snapshot, outdated);
+}
+
+void InspectorState::clear()
+{
+    if (!snapshot)
+        return;
+    snapshot.reset();
+    outdated = false;
+    Q_EMIT changed(snapshot, outdated);
+}
+
+void InspectorState::publish(std::shared_ptr<InspectorSnapshot> result, bool stale)
+{
+    result->finish();
+    snapshot = std::move(result);
+    outdated = stale;
+    Q_EMIT changed(snapshot, outdated);
+    Q_EMIT updated();
+}
+
+std::shared_ptr<InspectorState> SynchronizeLogic::acquireInspector()
+{
+    Q_ASSERT(onMainThread());
+    auto state = mInspector.lock();
+    if (!state) {
+        state = std::shared_ptr<InspectorState>(new InspectorState,
+            [](InspectorState *state) { state->deleteLater(); });
+        mInspector = state;
+    }
+    return state;
+}
+
+void SynchronizeLogic::selectItem(ItemId id, bool activate)
+{
+    // Without a view there is still a selection model for headless scripts.
+    const auto item = mModel.findItem(id);
+    if (activate && Singletons::isHeadless()) {
+        if (const auto call = castItem<Call>(item);
+            call && call->callType == Call::CallType::ExecuteCallGroup)
+            id = call->callGroupId;
+        if (const auto binding = castItem<Binding>(item);
+            binding && binding->bindingType == Binding::BindingType::BindingSet)
+            id = binding->bindingSetId;
+    }
+    const auto index = mModel.getIndex(mModel.findItem(id));
+    if (!index.isValid())
+        return;
+    mSessionSelection->setCurrentIndex(index, QItemSelectionModel::ClearAndSelect);
+    Q_EMIT itemSelected(id, activate);
+}
 
 void SynchronizeLogic::setValidateSource(bool validate)
 {
@@ -178,6 +257,8 @@ void SynchronizeLogic::resetRenderSession()
     finishEvaluation();
     mProcessSource.reset();
     mRenderSession.reset();
+    if (auto inspector = mInspector.lock())
+        inspector->clear();
 }
 
 void SynchronizeLogic::resetEvaluation()
@@ -239,6 +320,11 @@ void SynchronizeLogic::handleFileChanged(const QString &fileName)
 
     mModel.forEachFileItem([&](const FileItem &item) {
         if (item.fileName == fileName) {
+            const auto output = mRenderSession && mRenderSession->updating()
+                && FileDialog::isUntitled(fileName)
+                && (castItem<Texture>(item) || castItem<Buffer>(item));
+            const auto guard = QScopedValueRollback(mApplyingEvaluation,
+                mApplyingEvaluation || output);
             const auto index = mModel.getIndex(&item);
             Q_EMIT mModel.dataChanged(index, index);
         }
@@ -560,6 +646,15 @@ void SynchronizeLogic::handlePreparingEvaluation(bool &itemsChanged,
         });
     Singletons::mediaManager().seek(inputState.time());
 
+    mPendingInspector = mInspector;
+    if (!mPendingInspector.expired()) {
+        auto snapshot = std::make_shared<InspectorSnapshot>();
+        snapshot->frame = inputState.frameIndex();
+        snapshot->time = inputState.time();
+        mPendingRevision = mRevision;
+        mRenderSession->setInspector(std::move(snapshot));
+    }
+
     mEvaluationType = EvaluationType::Steady;
     mRenderSessionInvalidated = false;
     mEvaluationTimer->stop();
@@ -567,10 +662,19 @@ void SynchronizeLogic::handlePreparingEvaluation(bool &itemsChanged,
 
 void SynchronizeLogic::handleEvaluated()
 {
-    Singletons::fileCache().synchronizeEditors();
+    {
+        const auto guard = applyingEvaluation();
+        Singletons::fileCache().synchronizeEditors();
+    }
 
     if (mEvaluationMode != EvaluationMode::Paused && mRenderSession)
         Singletons::sessionModel().setActiveItems(mRenderSession->usedItems());
+
+    if (mRenderSession) {
+        auto result = mRenderSession->takeInspector();
+        if (auto inspector = mPendingInspector.lock(); inspector && result)
+            inspector->publish(std::move(result), mRevision != mPendingRevision);
+    }
 
     if (mEvaluationMode == EvaluationMode::Steady) {
         triggerEvaluation(EvaluationType::Steady);
@@ -707,6 +811,12 @@ void SynchronizeLogic::handleSessionFileNameChanged(const QString &fileName)
     Q_ASSERT(FileDialog::isEmptyOrUntitled(fileName)
         || QDir::current() == QFileInfo(fileName).dir());
     mSessionReloadTimer->stop();
+    // Scripted closeSession() clears the children but retains the root.
+    if (fileName.isEmpty()) {
+        mPendingInspector.reset();
+        if (auto inspector = mInspector.lock())
+            inspector->clear();
+    }
     const auto changed = (mSessionFileName != fileName);
     mSessionFileName = fileName;
     Singletons::fileCache().setSessionFileWatch(fileName);

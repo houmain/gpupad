@@ -5,9 +5,29 @@
 #include "render/ShareHandle.h"
 #include <QObject>
 #include <QSet>
+#include <QScopedValueRollback>
 #include <optional>
+#include <memory>
 
 class QTimer;
+class QItemSelectionModel;
+struct InspectorSnapshot;
+
+class InspectorState final : public QObject
+{
+    Q_OBJECT
+public:
+    std::shared_ptr<const InspectorSnapshot> snapshot;
+    bool outdated{};
+    void invalidate();
+    void clear();
+    void publish(std::shared_ptr<InspectorSnapshot> result, bool stale);
+
+Q_SIGNALS:
+    void changed(std::shared_ptr<const InspectorSnapshot> snapshot, bool outdated);
+    void updated();
+};
+
 class SessionModel;
 class TextureEditor;
 class BinaryEditor;
@@ -21,6 +41,14 @@ class SynchronizeLogic final : public QObject
 public:
     explicit SynchronizeLogic(QObject *parent = nullptr);
     ~SynchronizeLogic() override;
+
+    QItemSelectionModel &sessionSelection() const { return *mSessionSelection; }
+    void selectItem(ItemId id, bool activate);
+    std::shared_ptr<InspectorState> acquireInspector();
+    auto applyingEvaluation()
+    {
+        return QScopedValueRollback(mApplyingEvaluation, true);
+    }
 
     void resetRenderSession();
 
@@ -58,6 +86,7 @@ public:
         int *layers);
 
 Q_SIGNALS:
+    void itemSelected(ItemId id, bool activate);
     void waitingForSync();
     void evaluationModeChanged(EvaluationMode mode);
     void outputChanged(QVariant output);
@@ -98,6 +127,12 @@ private:
     void processSource();
 
     SessionModel &mModel;
+    QItemSelectionModel *mSessionSelection;
+    std::weak_ptr<InspectorState> mInspector;
+    std::weak_ptr<InspectorState> mPendingInspector;
+    bool mApplyingEvaluation{};
+    quint64 mRevision{};
+    quint64 mPendingRevision{};
     QString mSessionFileName;
     QTimer *mSessionReloadTimer{};
 

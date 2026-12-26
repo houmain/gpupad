@@ -148,6 +148,7 @@ set(SOURCES
   src/scripting/objects/LibraryScriptObject.cpp
   src/scripting/objects/MouseScriptObject.cpp
   src/scripting/objects/KeyboardScriptObject.cpp
+  src/scripting/objects/InspectorScriptObject.cpp
   src/scripting/objects/ItemScriptObject.cpp
   src/scripting/objects/MediaEncoderScriptObject.cpp
   src/scripting/objects/SessionRendererScriptObject.cpp
@@ -382,6 +383,7 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE
 set(CMAKE_AUTOMOC OFF)
 set(CMAKE_AUTOUIC OFF)
 set(CMAKE_AUTORCC OFF)
+# Keep dependency tests disabled independently of GPUpad's BUILD_TESTING option.
 set(BUILD_TESTING OFF)
 set(CMAKE_SHARED_LIBRARY_PREFIX "")
 
@@ -916,6 +918,13 @@ if (GPUPAD_ENABLE_SLANG)
                 CONFIGURATIONS Debug)
         endif()
     endif()
+endif()
+
+# tests -------------------------
+unset(BUILD_TESTING)
+include(CTest)
+if(BUILD_TESTING)
+    add_subdirectory(tests)
 endif()
 
 # install -------------------------

@@ -10,6 +10,7 @@
 #include "../ScriptEngine.h"
 #include "render/ProcessSource.h"
 #include <QApplication>
+#include <QItemSelectionModel>
 #include <QJSEngine>
 #include <QPointer>
 #include <QTextStream>
@@ -42,12 +43,31 @@ SessionModel &AppScriptObject::threadSessionModel()
     }
 }
 
-void AppScriptObject::setSelection(const QModelIndexList &selectedIndices)
+QJSValue AppScriptObject::currentItem()
 {
-    auto itemIds = QList<ItemId>();
-    for (const auto &index : selectedIndices)
-        itemIds.append(threadSessionModel().getItem(index).id);
-    mSelectionProperty = makeItemArray(itemIds);
+    auto id = ItemId{};
+    dispatchToMainThread([&]() {
+        const auto index = Singletons::synchronizeLogic().sessionSelection().currentIndex();
+        if (index.isValid())
+            id = Singletons::sessionModel().getItemId(index);
+    });
+    if (!id || !isSessionAvailable() || !threadSessionModel().findItem(id))
+        return QJSValue::UndefinedValue;
+    return makeItemObject(id);
+}
+
+QJSValue AppScriptObject::selection()
+{
+    auto ids = QList<ItemId>();
+    dispatchToMainThread([&]() {
+        const auto &selection = Singletons::synchronizeLogic().sessionSelection();
+        for (const auto &index : selection.selectedIndexes())
+            ids.append(Singletons::sessionModel().getItemId(index));
+    });
+    ids.removeIf([&](ItemId id) {
+        return !isSessionAvailable() || !threadSessionModel().findItem(id);
+    });
+    return makeItemArray(ids);
 }
 
 void AppScriptObject::withSessionModel(UpdateSessionFunction &&updateFunction)
@@ -647,6 +667,8 @@ QJSValue AppScriptObject::openEditor(QString fileName)
             const auto editor =
                 Singletons::editorManager().openQmlView(fileName, enginePtr);
             opened = static_cast<bool>(editor);
+            if (opened && enginePtr)
+                mHasQmlView = true;
         } else {
             opened = static_cast<bool>(
                 Singletons::editorManager().openEditor(fileName));
