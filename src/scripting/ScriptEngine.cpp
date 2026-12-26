@@ -17,6 +17,23 @@ namespace {
     QMutex gFirstErrorMutex;
     QMap<ItemId, MessagePtr> gFirstError;
 
+    QString expressionFunction(const QString &source)
+    {
+        // An arrow keeps global this and looks up globals on every call.
+        return QStringLiteral("() => { return (%1) }").arg(source);
+    }
+
+    bool canBatchExpression(const QString &source)
+    {
+        // Keep the whole batch on line one for error reporting. Leave
+        // statements, blocks and comments to the individual compiler.
+        return !source.contains('}') && !source.contains(';')
+            && !source.contains("//") && !source.contains("/*")
+            && !source.contains('\n') && !source.contains('\r')
+            && !source.contains(QChar::LineSeparator)
+            && !source.contains(QChar::ParagraphSeparator);
+    }
+
     void getFlattenedValuesRec(const QJSValue &value, ScriptValueList *values)
     {
         if (value.isObject() || value.isArray()) {
@@ -218,6 +235,81 @@ QJSValue ScriptEngine::evaluateSessionScript(const QString &script,
     return evaluateScript(scopedScript, fileName, itemId, reportError);
 }
 
+void ScriptEngine::beginEvaluation()
+{
+    Q_ASSERT(QThread::currentThread() == thread());
+    // Keep the entire working set. A fixed-size LRU can miss on every
+    // expression when a session visits more entries than fit in the cache.
+    ++mEvaluation;
+    if (mEvaluation % 2 == 1)
+        mSessionExpressions.removeIf([this](auto it) {
+            return mEvaluation - it.value().lastUsed > 2;
+        });
+}
+
+void ScriptEngine::prepareExpressions(const QStringList &sources)
+{
+    Q_ASSERT(QThread::currentThread() == thread());
+    Q_ASSERT(mEvaluation);
+    constexpr auto batchSize = 32;
+    auto batch = QStringList();
+    const auto compile = [&] {
+        auto functions = QStringList();
+        for (const auto &source : std::as_const(batch))
+            functions.append(expressionFunction(source));
+
+        const auto guardRunning = registerRunning();
+        const auto result = mJsEngine->evaluate("[" + functions.join(',') + "]");
+        // On a syntax error, compile individually at the point of use so
+        // diagnostics are attributed to the correct item.
+        if (!result.isArray() || result.property("length").toInt() != batch.size())
+            return;
+        for (auto i = 0; i < batch.size(); ++i)
+            mSessionExpressions.insert(batch.at(i),
+                SessionExpression{ result.property(i), mEvaluation });
+    };
+
+    for (const auto &source : sources) {
+        if (source.isEmpty() || mSessionExpressions.contains(source))
+            continue;
+        auto isNumber = false;
+        source.toDouble(&isNumber);
+        if (isNumber || !canBatchExpression(source) || batch.contains(source))
+            continue;
+        batch.append(source);
+        if (batch.size() == batchSize) {
+            compile();
+            batch.clear();
+        }
+    }
+    if (batch.size() > 1)
+        compile();
+}
+
+QJSValue ScriptEngine::compileExpression(const QString &source)
+{
+    if (source.contains('}'))
+        return {};
+    // Terminate trailing line comments without shifting source lines.
+    const auto function = mJsEngine->evaluate(expressionFunction(source + '\n'));
+    return function.isCallable() ? function : QJSValue();
+}
+
+QJSValue ScriptEngine::evaluateExpression(const QString &source)
+{
+    if (!mEvaluation)
+        return mJsEngine->evaluate(source);
+
+    auto &entry = mSessionExpressions[source];
+    if (!entry.lastUsed)
+        entry.function = compileExpression(source);
+    entry.lastUsed = mEvaluation;
+
+    // Statement lists need script completion values and original diagnostics.
+    const auto function = entry.function;
+    return function.isCallable() ? function.call() : mJsEngine->evaluate(source);
+}
+
 ScriptValueList ScriptEngine::evaluateValues(const QString &valueExpression,
     ItemId itemId)
 {
@@ -225,7 +317,7 @@ ScriptValueList ScriptEngine::evaluateValues(const QString &valueExpression,
     const auto guardRunning = registerRunning();
     const auto guardConsole = mConsoleScriptObject->setItemId(itemId);
     const auto guardItem = mAppScriptObject->setCurrentItemId(itemId);
-    const auto result = mJsEngine->evaluate(valueExpression);
+    const auto result = evaluateExpression(valueExpression);
     outputError(result, itemId);
     return getFlattenedValues(result);
 }

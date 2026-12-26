@@ -253,7 +253,9 @@ private:
     QHash<ItemId, const CallGroup *> mCallGroups;
     QHash<ItemId, ResolvedBindingSet> mBindingSets;
     QMap<ItemId, ScriptValueList> mBindingValues;
+    QMap<ItemId, QStringList> mPendingBindingValues;
     QMap<ItemId, QStringList> mBindingValueOverrides;
+    QStringList mEditedExpressions;
     std::unique_ptr<MediaFrameWriter> mMediaFrameWriter;
     std::unique_ptr<SoundOutput> mSoundOutput;
     std::vector<QMap<ItemId, TextureData>> mAudioTextureFrames;

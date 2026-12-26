@@ -1,6 +1,7 @@
 #pragma once
 
 #include "message/MessageList.h"
+#include <QHash>
 #include <QObject>
 #include <QJSEngine>
 #include <QDir>
@@ -30,6 +31,8 @@ public:
     [[nodiscard]] std::shared_ptr<void> beginSettingFirstError(ItemId itemId);
     MessageList resetMessages();
     MessageList &messages() { return mMessages; }
+    void beginEvaluation();
+    void prepareExpressions(const QStringList &sources);
     void interrupt();
     void setGlobal(const QString &name, QObject *object);
     void setGlobal(const QString &name, const ScriptValueList &values);
@@ -66,15 +69,25 @@ public:
     }
 
 private:
+    struct SessionExpression
+    {
+        QJSValue function;
+        quint64 lastUsed{};
+    };
+
     ScriptEngine(QObject *parent);
     void initialize(const ScriptEnginePtr &self, const QDir &basePath);
     [[nodiscard]] std::shared_ptr<void> registerRunning();
+    QJSValue compileExpression(const QString &source);
+    QJSValue evaluateExpression(const QString &source);
     void outputError(const QJSValue &result, ItemId itemId);
 
     QString mActionId;
     QString mMainScriptFileName;
     MessageList mMessages;
     QJSEngine *mJsEngine{};
+    quint64 mEvaluation{};
+    QHash<QString, SessionExpression> mSessionExpressions;
     ConsoleScriptObject *mConsoleScriptObject{};
     AppScriptObject *mAppScriptObject{};
     bool mSettingFirstError{};

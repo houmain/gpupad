@@ -93,11 +93,21 @@ void RenderSessionBase::prepare(bool itemsChanged,
     }
     const auto sessionReset =
         (mItemsChanged || mEvaluationType == EvaluationType::Reset);
+    // Take pending edits on the main thread. The render thread uses this
+    // snapshot for both compilation and evaluation.
+    mEditedExpressions.clear();
     if (sessionReset) {
         mUsedItems.clear();
         mSessionModelCopy = Singletons::sessionModel();
         mBindingValueOverrides.clear();
+    } else {
+        for (auto it = mPendingBindingValues.cbegin();
+            it != mPendingBindingValues.cend(); ++it) {
+            mBindingValueOverrides.insert(it.key(), it.value());
+            mEditedExpressions.append(it.value());
+        }
     }
+    mPendingBindingValues.clear();
     if (!recording()) {
         mSoundOutput->setBufferDuration(session().audioBufferSize);
         mSoundOutput->setFormat(session().audioSampleRate,
@@ -111,7 +121,7 @@ void RenderSessionBase::prepare(bool itemsChanged,
 void RenderSessionBase::setBindingValues(ItemId bindingId, QStringList values)
 {
     Q_ASSERT(onMainThread());
-    mBindingValueOverrides[bindingId] = std::move(values);
+    mPendingBindingValues[bindingId] = std::move(values);
 }
 
 void RenderSessionBase::setSoundPlaying(bool playing)
@@ -335,7 +345,9 @@ void RenderSessionBase::configure()
         [this]() { mScriptSession->endSessionUpdate(); });
     mBindingValues.clear();
 
-    // collect items to evaluate, since doing so can modify list
+    // Keep evaluation interleaved with scripts so bindings see the right globals.
+    const auto prepareAll = mItemsChanged || mEvaluationType == EvaluationType::Reset;
+    auto expressions = std::move(mEditedExpressions);
     auto itemsToEvaluate = QVector<const Item *>();
     mSessionModelCopy.forEachItem([&](const Item &item) {
         if (auto script = castItem<Script>(item)) {
@@ -343,12 +355,17 @@ void RenderSessionBase::configure()
                 itemsToEvaluate.append(script);
         } else if (auto binding = castItem<Binding>(item)) {
             if (castItem<ScopeItem>(binding->parent)
-                && binding->bindingType == Binding::BindingType::Uniform)
+                && binding->bindingType == Binding::BindingType::Uniform) {
                 itemsToEvaluate.append(binding);
+                if (prepareAll)
+                    expressions.append(binding->values);
+            }
         }
     });
 
     auto &scriptEngine = mScriptSession->engine();
+    if (!expressions.isEmpty())
+        scriptEngine.prepareExpressions(expressions);
     for (const auto *item : std::as_const(itemsToEvaluate)) {
         if (auto script = castItem<Script>(item)) {
             auto source = QString();
@@ -367,6 +384,12 @@ void RenderSessionBase::configure()
         mAudioChunkCount > 0, mUsedItems, mMessages);
     mCallGroups = std::move(plan.groups);
     mBindingSets = std::move(plan.bindingSets);
+    if (prepareAll) {
+        expressions.clear();
+        for (const auto *binding : std::as_const(plan.uniforms))
+            expressions.append(binding->values);
+        scriptEngine.prepareExpressions(expressions);
+    }
     for (const auto *binding : std::as_const(plan.uniforms))
         evaluateBindingValues(*binding, scriptEngine, false);
 }
@@ -376,13 +399,10 @@ void RenderSessionBase::evaluateBindingValues(const Binding &binding,
 {
     auto it = mBindingValues.find(binding.id);
     if (it == mBindingValues.end()) {
-        auto values = ScriptValueList();
-        if (auto it = mBindingValueOverrides.constFind(binding.id);
-            it != mBindingValueOverrides.cend()) {
-            values = scriptEngine.evaluateValues(*it, binding.id);
-        } else {
-            values = scriptEngine.evaluateValues(binding.values, binding.id);
-        }
+        const auto overrideIt = mBindingValueOverrides.constFind(binding.id);
+        const auto &expressions = overrideIt == mBindingValueOverrides.cend()
+            ? binding.values : overrideIt.value();
+        auto values = scriptEngine.evaluateValues(expressions, binding.id);
         it = mBindingValues.insert(binding.id, std::move(values));
         mUsedItems += binding.id;
     }
