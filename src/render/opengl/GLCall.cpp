@@ -1,4 +1,5 @@
 #include "GLCall.h"
+#include "render/Inspector.h"
 #include "GLBuffer.h"
 #include "GLDevice.h"
 #include "GLProgram.h"
@@ -186,6 +187,16 @@ void GLCall::execute(GLContext &context, Bindings &&bindings,
 {
     if (mProgram) {
         if (validateShaderTypes() && mProgram->bind(context)) {
+            if (auto inspected = InspectedCall::current;
+                inspected && inspected->programInterface.isEmpty()) {
+                inspected->addReflection(mProgram->reflection(), true);
+                auto uniforms = QJsonArray();
+                for (const auto &uniform : mProgram->uniforms())
+                    uniforms.append(QJsonObject{ { "name", uniform.name },
+                        { "dataType", static_cast<int>(uniform.dataType) },
+                        { "arraySize", uniform.arraySize } });
+                inspected->programInterface["uniforms"] = uniforms;
+            }
             // Creating a target attachment may bind its texture on the active
             // texture unit. Do that before sampler bindings are installed.
             if (mKind.draw && mTarget && !mTarget->bind(context)) {
@@ -196,6 +207,8 @@ void GLCall::execute(GLContext &context, Bindings &&bindings,
             if (updateBindings(context, scriptEngine))
                 execute(context, messages, scriptEngine);
             mProgram->unbind(context);
+        } else if (auto inspected = InspectedCall::current) {
+            inspected->status = "Failed";
         }
     } else {
         execute(context, messages, scriptEngine);
@@ -231,6 +244,7 @@ void GLCall::execute(GLContext &gl, MessageList &messages,
     }
 
     switch (mCall.callType) {
+    case Call::CallType::ExecuteCallGroup: Q_UNREACHABLE();
     case Call::CallType::Draw:
     case Call::CallType::DrawIndexed:
     case Call::CallType::DrawIndirect:
@@ -278,6 +292,9 @@ void GLCall::executeDraw(GLContext &gl, MessageList &messages,
     const auto baseInstance =
         scriptEngine.evaluateUInt(mCall.baseInstance, mCall.id);
     const auto drawCount = scriptEngine.evaluateUInt(mCall.drawCount, mCall.id);
+    if (auto inspected = InspectedCall::current)
+        inspected->setDrawParameters(first, count, instanceCount, baseVertex,
+            baseInstance, drawCount);
     const auto indexType = getIndexType();
     const auto indirectOffset = (mKind.indirect
             ? scriptEngine.evaluateUInt(mIndirectOffset, mCall.id)
@@ -315,7 +332,7 @@ void GLCall::executeDraw(GLContext &gl, MessageList &messages,
 
     if (mCall.primitiveType == Call::PrimitiveType::Patches)
         gl.glPatchParameteri(GL_PATCH_VERTICES,
-            scriptEngine.evaluateInt(mCall.patchVertices, mCall.id));
+            inspectParameter(CallParameter::PatchVertices, scriptEngine.evaluateInt(mCall.patchVertices, mCall.id)));
 
     if (mCall.callType == Call::CallType::Draw) {
         // DrawArrays(InstancedBaseInstance)
@@ -364,11 +381,11 @@ void GLCall::executeDraw(GLContext &gl, MessageList &messages,
         static auto glDrawMeshTasksNV =
             gl.getProcAddress<PFNGLDRAWMESHTASKSNVPROC>("glDrawMeshTasksNV");
         const auto workGroupsX =
-            scriptEngine.evaluateUInt(mCall.workGroupsX, mCall.id);
+            inspectParameter(CallParameter::WorkGroupsX, scriptEngine.evaluateUInt(mCall.workGroupsX, mCall.id));
         const auto workGroupsY =
-            scriptEngine.evaluateUInt(mCall.workGroupsY, mCall.id);
+            inspectParameter(CallParameter::WorkGroupsY, scriptEngine.evaluateUInt(mCall.workGroupsY, mCall.id));
         const auto workGroupsZ =
-            scriptEngine.evaluateUInt(mCall.workGroupsZ, mCall.id);
+            inspectParameter(CallParameter::WorkGroupsZ, scriptEngine.evaluateUInt(mCall.workGroupsZ, mCall.id));
         if (!workGroupsX || !workGroupsY || !workGroupsZ) {
             // A zero-sized dimension dispatches no work.
         } else if (glDrawMeshTasksNV && workGroupsY == 1 && workGroupsZ == 1) {
@@ -401,9 +418,9 @@ void GLCall::executeCompute(GLContext &gl, MessageList &messages,
         gl.glDispatchCompute(gl.soundWorkGroupCount, 1, 1);
     } else if (mCall.callType == Call::CallType::Compute) {
         gl.glDispatchCompute(
-            scriptEngine.evaluateInt(mCall.workGroupsX, mCall.id),
-            scriptEngine.evaluateInt(mCall.workGroupsY, mCall.id),
-            scriptEngine.evaluateInt(mCall.workGroupsZ, mCall.id));
+            inspectParameter(CallParameter::WorkGroupsX, scriptEngine.evaluateInt(mCall.workGroupsX, mCall.id)),
+            inspectParameter(CallParameter::WorkGroupsY, scriptEngine.evaluateInt(mCall.workGroupsY, mCall.id)),
+            inspectParameter(CallParameter::WorkGroupsZ, scriptEngine.evaluateInt(mCall.workGroupsZ, mCall.id)));
     } else if (mCall.callType == Call::CallType::ComputeIndirect) {
         const auto offset = static_cast<GLintptr>(
             scriptEngine.evaluateInt(mIndirectOffset, mCall.id));
@@ -571,7 +588,7 @@ MessageType GLCall::applyBinding(const SpvReflectDescriptorBinding &desc,
             if (!bufferBinding->buffer)
                 return MessageType::BufferNotSet;
             auto &buffer = static_cast<GLBuffer &>(*bufferBinding->buffer);
-            mUsedItems += bufferBinding->bindingItemId;
+            useBinding(bufferBinding->bindingItemId);
             mUsedItems += bufferBinding->blockItemId;
             mUsedItems += buffer.usedItems();
 
@@ -615,7 +632,7 @@ MessageType GLCall::applyBinding(const SpvReflectDescriptorBinding &desc,
             buffer = static_cast<GLBuffer *>(bufferBinding->buffer);
             std::tie(offset, size) =
                 getBufferBindingOffsetSize(*bufferBinding, scriptEngine);
-            mUsedItems += bufferBinding->bindingItemId;
+            useBinding(bufferBinding->bindingItemId);
             mUsedItems += buffer->usedItems();
         }
         if (!buffer)
@@ -638,7 +655,7 @@ MessageType GLCall::applyBinding(const SpvReflectDescriptorBinding &desc,
         const auto samplerBinding = find(mBindings.samplers, desc.name);
         if (!samplerBinding)
             return MessageType::SamplerNotSet;
-        mUsedItems += samplerBinding->bindingItemId;
+        useBinding(samplerBinding->bindingItemId);
 
         if (!samplerBinding->texture)
             return MessageType::TextureNotAssigned;
@@ -653,7 +670,7 @@ MessageType GLCall::applyBinding(const SpvReflectDescriptorBinding &desc,
         const auto imageBinding = find(mBindings.images, desc.name);
         if (!imageBinding)
             return MessageType::ImageNotSet;
-        mUsedItems += imageBinding->bindingItemId;
+        useBinding(imageBinding->bindingItemId);
 
         if (!imageBinding->texture)
             return MessageType::TextureNotAssigned;
@@ -680,7 +697,7 @@ void GLCall::applyUniformBindings(const GLProgram::Uniform &uniform,
     if (const auto binding = find(mBindings.uniforms, uniform.name)) {
         applyUniformBinding(uniform, *binding, -1, uniform.arraySize, gl,
             scriptEngine);
-        mUsedItems += binding->bindingItemId;
+        useBinding(binding->bindingItemId);
         return;
     }
 
@@ -696,7 +713,7 @@ void GLCall::applyUniformBindings(const GLProgram::Uniform &uniform,
             if (count) {
                 applyUniformBinding(uniform, binding, offset, count, gl,
                     scriptEngine);
-                mUsedItems += binding.bindingItemId;
+                useBinding(binding.bindingItemId);
             }
             bindingSet = true;
         }
@@ -882,7 +899,7 @@ void GLCall::selectSubroutines(GLContext &gl)
 
             auto index = 0;
             if (binding) {
-                mUsedItems += binding->bindingItemId;
+                useBinding(binding->bindingItemId);
 
                 index = subroutine.subroutines.indexOf(binding->subroutine);
                 if (index < 0) {

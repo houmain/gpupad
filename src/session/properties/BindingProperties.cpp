@@ -144,6 +144,10 @@ BindingProperties::BindingProperties(PropertiesEditor *propertiesEditor)
         [this]() { return mPropertiesEditor.getItemIds(Item::Type::Buffer); });
     connect(mUi->block, &ReferenceComboBox::listRequired,
         [this]() { return mPropertiesEditor.getItemIds(Item::Type::Block); });
+    connect(mUi->bindingSet, &ReferenceComboBox::listRequired,
+        [this]() {
+            return mPropertiesEditor.getItemIds(Item::Type::BindingSet);
+        });
     connect(mUi->accelerationStructure, &ReferenceComboBox::listRequired,
         [this]() {
             return mPropertiesEditor.getItemIds(
@@ -152,7 +156,8 @@ BindingProperties::BindingProperties(PropertiesEditor *propertiesEditor)
     connect(mUi->buffer, &ReferenceComboBox::currentDataChanged, this,
         &BindingProperties::updateWidgets);
     for (auto comboBox :
-        { mUi->texture, mUi->buffer, mUi->block, mUi->accelerationStructure })
+        { mUi->texture, mUi->buffer, mUi->block, mUi->accelerationStructure,
+            mUi->bindingSet })
         connect(comboBox, &ReferenceComboBox::textRequired,
             [this](QVariant id) {
                 return mPropertiesEditor.getItemName(id.toInt());
@@ -176,6 +181,7 @@ void BindingProperties::addMappings(QDataWidgetMapper &mapper)
     mapper.addMapping(mUi->texture, SessionModel::BindingTextureId);
     mapper.addMapping(mUi->buffer, SessionModel::BindingBufferId);
     mapper.addMapping(mUi->block, SessionModel::BindingBlockId);
+    mapper.addMapping(mUi->bindingSet, SessionModel::BindingBindingSetId);
     mapper.addMapping(mUi->accelerationStructure,
         SessionModel::BindingAccelerationStructureId);
     mapper.addMapping(mUi->level, SessionModel::BindingLevel);
@@ -283,6 +289,8 @@ void BindingProperties::updateWidgets()
     setFormVisibility(mUi->formLayout, mUi->labelBuffer, mUi->buffer,
         buffer || textureBuffer);
     setFormVisibility(mUi->formLayout, mUi->labelBlock, mUi->block, block);
+    setFormVisibility(mUi->formLayout, mUi->labelBindingSet, mUi->bindingSet,
+        type == Binding::BindingType::BindingSet);
     setFormVisibility(mUi->formLayout, mUi->labelAccelerationStructure,
         mUi->accelerationStructure, accelerationStructure);
 

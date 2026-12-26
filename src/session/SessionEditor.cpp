@@ -17,6 +17,17 @@ SessionEditor::SessionEditor(QWidget *parent)
     , mContextMenu(new QMenu(this))
 {
     setModel(&mModel);
+    connect(&mModel, &SessionModel::dataChanged, this,
+        [this](const QModelIndex &index) {
+            if (index.column() == SessionModel::BindingType
+                || index.column() == SessionModel::CallType
+                || index.column() == SessionModel::CallGroupId
+                || index.column() == SessionModel::BindingBindingSetId
+                || (index.column() == SessionModel::Name
+                    && (mModel.item<BindingSet>(index)
+                        || mModel.item<CallGroup>(index))))
+                viewport()->update();
+        });
     setFrameShape(QFrame::NoFrame);
     setHeaderHidden(true);
     setUniformRowHeights(true);
@@ -62,11 +73,13 @@ SessionEditor::SessionEditor(QWidget *parent)
     addAction(mAddProgramAction, Item::Type::Program);
     addAction(mAddBufferAction, Item::Type::Buffer);
     addAction(mAddTextureAction, Item::Type::Texture);
+    addAction(mAddCallGroupAction, Item::Type::CallGroup);
     addAction(mAddCallAction, Item::Type::Call);
     addAction(mAddAttachmentAction, Item::Type::Attachment);
     addAction(mAddShaderAction, Item::Type::Shader);
     addAction(mAddShaderTableAction, Item::Type::ShaderTable);
     addAction(mAddRecordAction, Item::Type::Record);
+    addAction(mAddBindingSetAction, Item::Type::BindingSet);
     addAction(mAddBindingAction, Item::Type::Binding);
     addAction(mAddBlockAction, Item::Type::Block);
     addAction(mAddFieldAction, Item::Type::Field);
@@ -108,9 +121,11 @@ void SessionEditor::addItemActions(QMenu *menu)
     menu->addAction(mAddTextureAction);
     menu->addAction(mAddTargetAction);
     menu->addAction(mAddBindingAction);
+    menu->addAction(mAddBindingSetAction);
     menu->addAction(mAddProgramAction);
     menu->addAction(mAddShaderTableAction);
     menu->addAction(mAddCallAction);
+    menu->addAction(mAddCallGroupAction);
     menu->addAction(mAddScriptAction);
     menu->addAction(mAddGeometrySetAction);
     menu->addAction(mAddAccelerationStructureAction);
@@ -402,6 +417,10 @@ void SessionEditor::addItem(Item::Type type)
         mModel.insertItem(Item::Type::Attribute, index);
     else if (type == Item::Type::Program)
         mModel.insertItem(Item::Type::Shader, index);
+    else if (type == Item::Type::CallGroup)
+        mModel.insertItem(Item::Type::Call, index);
+    else if (type == Item::Type::BindingSet)
+        mModel.insertItem(Item::Type::Binding, index);
     else if (type == Item::Type::ShaderTable)
         mModel.insertItem(Item::Type::Record, index);
     else if (type == Item::Type::AccelerationStructure) {
@@ -437,7 +456,20 @@ void SessionEditor::handleItemCollapsed(const QModelIndex &index)
 
 void SessionEditor::handleItemActivated(const QModelIndex &index)
 {
-    if (mModel.item<Group>(index)) {
+    if (auto binding = mModel.item<Binding>(index);
+        binding && binding->bindingType == Binding::BindingType::BindingSet) {
+        if (auto set = mModel.findItem<BindingSet>(binding->bindingSetId)) {
+            setCurrentItem(set->id);
+            expand(currentIndex());
+        }
+    } else if (auto call = mModel.item<Call>(index);
+               call && call->callType == Call::CallType::ExecuteCallGroup) {
+        if (auto group = mModel.findItem<CallGroup>(call->callGroupId)) {
+            setCurrentItem(group->id);
+            expand(currentIndex());
+        }
+    } else if (mModel.item<Group>(index) || mModel.item<BindingSet>(index)
+        || mModel.item<CallGroup>(index)) {
         setExpanded(index, !isExpanded(index));
     } else {
         Q_EMIT itemActivated(index);

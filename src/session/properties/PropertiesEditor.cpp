@@ -31,7 +31,7 @@
 #include "ui_AccelerationStructureProperties.h"
 #include "ui_InstanceProperties.h"
 #include "ui_GeometryProperties.h"
-#include "ui_GeometrySetProperties.h"
+#include "ui_SetProperties.h"
 #include <QDataWidgetMapper>
 #include <QLabel>
 #include <QStackedWidget>
@@ -139,6 +139,9 @@ PropertiesEditor::PropertiesEditor(QWidget *parent)
     add(Item::Type::Geometry, mGeometryProperties);
     add(Item::Type::AccelerationStructure, mAccelerationStructureProperties);
     add(Item::Type::Instance, mInstanceProperties);
+    add(Item::Type::BindingSet, mBindingSetProperties);
+    mCallGroupProperties = new CallProperties(this, true);
+    addWidget(Item::Type::CallGroup, mCallGroupProperties);
 
     mMapper->setModel(&mModel);
     connect(mSubmitTimer, &QTimer::timeout, mSessionProperties,
@@ -389,6 +392,8 @@ void PropertiesEditor::setCurrentModelIndex(const QModelIndex &index)
 
     if (itemType == Item::Type::Record)
         updateRecordWidgets();
+    if (itemType == Item::Type::Call)
+        mCallProperties->updateInheritanceLabels();
 
     // values of Item::Type must match order of Stack Widgets
     mStack->setCurrentIndex(static_cast<int>(itemType));
@@ -510,6 +515,7 @@ void PropertiesEditor::addMappings(const QModelIndex &index,
         mAttachmentProperties->addMappings(*mMapper);
         break;
 
+    case Item::Type::CallGroup: mCallGroupProperties->addMappings(*mMapper); break;
     case Item::Type::Call: mCallProperties->addMappings(*mMapper); break;
 
     case Item::Type::Script:
@@ -539,6 +545,10 @@ void PropertiesEditor::addMappings(const QModelIndex &index,
             SessionModel::InstanceOpacityMode);
         setFormEnabled(mInstanceProperties->labelGeometrySet,
             mInstanceProperties->geometrySet, !mModel.rowCount(index));
+        break;
+
+    case Item::Type::BindingSet:
+        map(mBindingSetProperties->name, SessionModel::Name);
         break;
 
     case Item::Type::GeometrySet:
@@ -717,6 +727,7 @@ IEditor *PropertiesEditor::openItemEditor(const QModelIndex &index)
     // open item of call
     if (auto call = castItem<Call>(item)) {
         switch (call->callType) {
+        case Call::CallType::ExecuteCallGroup: break;
         case Call::CallType::Draw:
         case Call::CallType::DrawIndexed:
         case Call::CallType::DrawIndirect:

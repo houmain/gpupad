@@ -28,6 +28,8 @@ namespace ItemEnums {
         Geometry,
         AccelerationStructure,
         Instance,
+        BindingSet,
+        CallGroup,
     };
     Q_ENUM_NS(ItemType)
 
@@ -257,6 +259,7 @@ namespace ItemEnums {
         TextureBuffer,
         Subroutine,
         AccelerationStructure,
+        BindingSet,
     };
     Q_ENUM_NS(BindingType)
 
@@ -472,6 +475,7 @@ namespace ItemEnums2 {
         SwapBuffers,
         ComputeSound,
         TraceRaysIndirect,
+        ExecuteCallGroup,
     };
     Q_ENUM_NS(CallType)
 

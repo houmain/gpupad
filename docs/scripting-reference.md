@@ -1,6 +1,6 @@
 # Scripting reference
 
-Session Scripts and Binding Expressions share one JavaScript state. A reset evaluation creates a fresh state; later non-reset evaluations reuse it. Ordinary Scripts and Uniform Binding Expressions run in session-tree order before the GPU Call sequence, so an expression may only use globals created by ordinary tree items that precede it. Uniform Bindings inside active ShaderTable Records are evaluated afterward: they may use globals established by ordinary items but do not create or replace globals themselves. The predefined globals include `app`, `console`, and the standard global-object alias `globalThis`.
+Session Scripts and Binding Expressions share one JavaScript state. A reset evaluation creates a fresh state; later non-reset evaluations reuse it. Ordinary Scripts and Uniform Binding Expressions run in session-tree order before the GPU Call sequence, so an expression may only use globals created by ordinary tree items that precede it. Uniform Bindings inside active Calls, referenced BindingSets and active ShaderTable Records are evaluated afterward. They may use globals established by ordinary items but do not create or replace globals themselves. A CallGroup member is active when a scheduled invocation reaches it. Its local Uniform expressions run once per evaluation even when several Calls execute the group. Put pass-specific Bindings on the ExecuteCallGroup Call. The predefined globals include `app`, `console`, and the standard global-object alias `globalThis`.
 
 Each Session Script runs in its own scope. Top-level `var`, `let`, `const`, and function declarations are local to that Script invocation, so separate Scripts can reuse names and a Script can run repeatedly without declaration conflicts. Assign shared state explicitly through `this.name` or `globalThis.name`. Strict mode is enabled implicitly, so assigning an undeclared name is an error. For example:
 
@@ -11,7 +11,7 @@ this.makeViewMatrix = function(time) {
 }
 ```
 
-Binding Expressions still evaluate directly in the shared state and publish their named values there.
+Ordinary Binding Expressions still evaluate directly in the shared state and publish their named values there.
 
 File paths returned by GPUpad are absolute native paths. Relative paths used by filesystem functions are resolved against the script engine's base directory; for a session Script this is normally the session directory. Scripts can only access paths within the current session directory and GPUpad's application directories.
 

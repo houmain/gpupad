@@ -117,11 +117,27 @@ TextureKind getKind(const Texture &texture)
     return getKind(texture.target, texture.format);
 }
 
+void ResolvedCallResources::apply(const CallResources &resources, ItemId source)
+{
+    apply({ resources, { source, source, source, source } });
+}
+
+void ResolvedCallResources::apply(const ResolvedCallResources &overrides)
+{
+    for (auto field : { &CallResources::programId, &CallResources::targetId,
+             &CallResources::vertexStreamId, &CallResources::indexBufferBlockId })
+        if (overrides.values.*field) {
+            values.*field = overrides.values.*field;
+            sources.*field = overrides.sources.*field;
+        }
+}
+
 CallKind getKind(const Call &call)
 {
     auto kind = CallKind{ };
 
     switch (call.callType) {
+    case Call::CallType::ExecuteCallGroup: kind.executeGroup = true; break;
     case Call::CallType::Draw:         kind.draw = true; break;
     case Call::CallType::DrawIndexed:  kind.draw = kind.indexed = true; break;
     case Call::CallType::DrawIndirect: kind.draw = kind.indirect = true; break;

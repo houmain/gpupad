@@ -96,11 +96,13 @@ namespace {
         case Item::Type::Shader:      return new Shader();
         case Item::Type::ShaderTable: return new ShaderTable();
         case Item::Type::Record:      return new Record();
+        case Item::Type::BindingSet:  return new BindingSet();
         case Item::Type::Binding:     return new Binding();
         case Item::Type::Stream:      return new Stream();
         case Item::Type::Attribute:   return new Attribute();
         case Item::Type::Target:      return new Target();
         case Item::Type::Attachment:  return new Attachment();
+        case Item::Type::CallGroup:   return new CallGroup();
         case Item::Type::Call:        return new Call();
         case Item::Type::Script:      return new Script();
         case Item::Type::AccelerationStructure:
@@ -138,6 +140,8 @@ namespace {
                 return new ShaderTable(static_cast<const ShaderTable &>(item));
             case Item::Type::Record:
                 return new Record(static_cast<const Record &>(item));
+            case Item::Type::BindingSet:
+                return new BindingSet(static_cast<const BindingSet &>(item));
             case Item::Type::Binding:
                 return new Binding(static_cast<const Binding &>(item));
             case Item::Type::Stream:
@@ -148,6 +152,8 @@ namespace {
                 return new Attribute(static_cast<const Attribute &>(item));
             case Item::Type::Attachment:
                 return new Attachment(static_cast<const Attachment &>(item));
+            case Item::Type::CallGroup:
+                return new CallGroup(static_cast<const CallGroup &>(item));
             case Item::Type::Call:
                 return new Call(static_cast<const Call &>(item));
             case Item::Type::Script:
@@ -231,9 +237,11 @@ bool SessionModelCore::canContainType(const QModelIndex &index,
         case Item::Type::Texture:
         case Item::Type::Program:
         case Item::Type::ShaderTable:
+        case Item::Type::BindingSet:
         case Item::Type::Binding:
         case Item::Type::Stream:
         case Item::Type::Target:
+        case Item::Type::CallGroup:
         case Item::Type::Call:
         case Item::Type::Script:
         case Item::Type::AccelerationStructure:
@@ -244,6 +252,9 @@ bool SessionModelCore::canContainType(const QModelIndex &index,
     case Item::Type::Block:       return (type == Item::Type::Field);
     case Item::Type::Program:     return (type == Item::Type::Shader);
     case Item::Type::ShaderTable: return (type == Item::Type::Record);
+    case Item::Type::CallGroup:   return (type == Item::Type::Call);
+    case Item::Type::Call:
+    case Item::Type::BindingSet:
     case Item::Type::Record:      return (type == Item::Type::Binding);
     case Item::Type::Stream:      return (type == Item::Type::Attribute);
     case Item::Type::Target:      return (type == Item::Type::Attachment);
@@ -255,13 +266,16 @@ bool SessionModelCore::canContainType(const QModelIndex &index,
     }
 }
 
-Item::Type SessionModelCore::getDefaultChildType(const QModelIndex &index) const
+Item::Type SessionModelCore::getDefaultChildType(Item::Type parentType)
 {
-    switch (getItemType(index)) {
+    switch (parentType) {
     case Item::Type::Buffer:                return Item::Type::Block;
     case Item::Type::Block:                 return Item::Type::Field;
     case Item::Type::Program:               return Item::Type::Shader;
     case Item::Type::ShaderTable:           return Item::Type::Record;
+    case Item::Type::CallGroup:             return Item::Type::Call;
+    case Item::Type::Call:
+    case Item::Type::BindingSet:
     case Item::Type::Record:                return Item::Type::Binding;
     case Item::Type::Stream:                return Item::Type::Attribute;
     case Item::Type::Target:                return Item::Type::Attachment;

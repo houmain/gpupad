@@ -2,23 +2,6 @@
 #include "FileDialog.h"
 #include <QApplication>
 
-QString formatDuration(const std::chrono::duration<double> &duration)
-{
-    auto toString = [](double v) { return QString::number(v, 'f', 2); };
-
-    auto seconds = duration.count();
-    if (duration > std::chrono::seconds(1))
-        return toString(seconds) + "s";
-
-    if (duration > std::chrono::milliseconds(1))
-        return toString(seconds * 1000) + "ms";
-
-    if (duration > std::chrono::microseconds(1))
-        return toString(seconds * 1000000ull) + QChar(181) + "s";
-
-    return toString(seconds * 1000000000ull) + "ns";
-}
-
 MessageSeverity getMessageSeverity(const Message &message)
 {
     using enum MessageType;
@@ -30,9 +13,7 @@ MessageSeverity getMessageSeverity(const Message &message)
     case TooManyPrintfCalls:       return MessageSeverity::Warning;
 
     case ShaderInfo:
-    case ScriptMessage:
-    case CallDuration:
-    case TotalDuration: return MessageSeverity::Info;
+    case ScriptMessage: return MessageSeverity::Info;
 
     default: return MessageSeverity::Error;
     }
@@ -48,7 +29,7 @@ QString getMessageSeverityText(const Message &message)
     return "";
 }
 
-QString getMessageText(const Message &message)
+static QString messageText(const Message &message)
 {
 #define tr qApp->tr
     using enum MessageType;
@@ -111,8 +92,6 @@ QString getMessageText(const Message &message)
     case SubroutineNotSet:
         return tr("Subroutine '%1' not set").arg(message.text);
     case AttributeNotSet:           return tr("Attribute '%1' not set").arg(message.text);
-    case CallDuration:              return tr("Call took %1").arg(message.text);
-    case TotalDuration:             return tr("Total duration %1").arg(message.text);
     case CallFailed:                return tr("Call failed: %1").arg(message.text);
     case ClearingTextureFailed:     return tr("Clearing texture failed");
     case CopyingTextureFailed:      return tr("Copying texture failed");
@@ -136,6 +115,10 @@ QString getMessageText(const Message &message)
         return tr("Includable shader '%1' not found").arg(message.text);
     case RecursiveInclude:
         return tr("Recursive #include '%1'").arg(message.text);
+    case InvalidCallGroup:
+        return tr("Call group must refer to an earlier group in scope");
+    case InvalidBindingSet:
+        return tr("Binding set must refer to an earlier set in scope");
     case InvalidAttribute: return tr("Invalid stream attribute");
     case InvalidIndexType:
         return tr("Invalid index type (%1)").arg(message.text);
@@ -181,4 +164,11 @@ QString getMessageText(const Message &message)
     }
     return message.text;
 #undef tr
+}
+
+QString getMessageText(const Message &message)
+{
+    if (message.callPath.isEmpty())
+        return messageText(message);
+    return message.callPath + QStringLiteral(" / ") + messageText(message);
 }

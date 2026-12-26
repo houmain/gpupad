@@ -49,6 +49,7 @@ protected:
     bool applyBufferMemberBindings(std::span<std::byte> bufferData,
         const SpvReflectBlockVariable &block, uint32_t arrayElement,
         ScriptEngine &scriptEngine);
+    void useBinding(ItemId id);
     void addWritableBuffer(BufferBase *buffer);
 
     ItemId mItemId{ };

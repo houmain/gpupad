@@ -255,6 +255,10 @@ void AppScriptObject::replaceItems(QJSValue parentIdent, QJSValue array)
             session.dropJson(update, session.rowCount(parent), parent);
         });
 
+    // A reused item can gain children during deserialization. Refresh its
+    // cached script object before returning it in the parent's items array.
+    for (const auto *item : parent->items)
+        updateItemProperties(item);
     updateItemProperties(parent);
 
     // update id in place

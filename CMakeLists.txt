@@ -118,7 +118,10 @@ set(SOURCES
   src/render/Renderer.cpp
   src/render/ProcessSource.cpp
   src/render/RenderTask.cpp
+  src/render/CallPlan.cpp
+  src/render/Inspector.cpp
   src/render/RenderSessionBase.cpp
+  src/render/RenderSessionBase_Commands.cpp
   src/render/ShaderBase.cpp
   src/render/BufferBase.cpp
   src/render/PipelineBase.cpp
@@ -163,7 +166,7 @@ set(SOURCES
   src/session/properties/CallProperties.ui
   src/session/properties/FieldProperties.ui
   src/session/properties/GeometryProperties.ui
-  src/session/properties/GeometrySetProperties.ui
+  src/session/properties/SetProperties.ui
   src/session/properties/GroupProperties.ui
   src/session/properties/InstanceProperties.ui
   src/session/properties/ProgramProperties.ui

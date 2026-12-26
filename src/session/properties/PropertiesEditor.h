@@ -23,7 +23,7 @@ namespace Ui {
     class AccelerationStructureProperties;
     class InstanceProperties;
     class GeometryProperties;
-    class GeometrySetProperties;
+    class SetProperties;
 } // namespace Ui
 
 class QStackedWidget;
@@ -94,12 +94,14 @@ private:
     std::unique_ptr<Ui::StreamProperties> mStreamProperties;
     AttachmentProperties *mAttachmentProperties{ };
     CallProperties *mCallProperties{ };
+    CallProperties *mCallGroupProperties{ };
     std::unique_ptr<Ui::ScriptProperties> mScriptProperties;
     std::unique_ptr<Ui::AccelerationStructureProperties>
         mAccelerationStructureProperties;
     std::unique_ptr<Ui::InstanceProperties> mInstanceProperties;
     std::unique_ptr<Ui::GeometryProperties> mGeometryProperties;
-    std::unique_ptr<Ui::GeometrySetProperties> mGeometrySetProperties;
+    std::unique_ptr<Ui::SetProperties> mGeometrySetProperties;
+    std::unique_ptr<Ui::SetProperties> mBindingSetProperties;
 };
 
 QString splitPascalCase(QString str);

@@ -62,8 +62,8 @@ void MessageLocationIndex::sortMessages(QList<Message> &messages) const
         });
 
     const auto equals = [](const Message &a, const Message &b) {
-        return std::tie(a.type, a.text, a.itemId, a.fileName, a.line)
-            == std::tie(b.type, b.text, b.itemId, b.fileName, b.line);
+        return std::tie(a.type, a.text, a.itemId, a.fileName, a.line, a.callPath)
+            == std::tie(b.type, b.text, b.itemId, b.fileName, b.line, b.callPath);
     };
     messages.erase(std::unique(messages.begin(), messages.end(), equals),
         messages.end());

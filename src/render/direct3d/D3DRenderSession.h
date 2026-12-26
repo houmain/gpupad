@@ -21,8 +21,8 @@ public:
     void finish() override;
     void release() override;
     quint64 getBufferHandle(ItemId itemId) override;
-    std::vector<Duration> resetTimeQueries(size_t count) override;
-    std::shared_ptr<void> beginTimeQuery(size_t index) override;
+    bool beginTimeQuery(size_t index);
+    void endTimeQuery(size_t index);
 
 private:
     D3DDevice &d3dDevice();
@@ -34,8 +34,14 @@ private:
     ComPtr<ID3D12Fence> mFence;
     HANDLE mFenceEvent{};
     uint64_t mFenceValue{};
-    ComPtr<ID3D12QueryHeap> mTimeQueryHeap;
-    ComPtr<ID3D12Resource> mTimeQueryResolveBuffer;
+
+    struct TimeQueryPage
+    {
+        ComPtr<ID3D12QueryHeap> heap;
+        ComPtr<ID3D12Resource> readback;
+    };
+    std::vector<TimeQueryPage> mTimeQueryPages;
+    uint64_t mTimestampFrequency{};
 };
 
 #endif // D3D_ENABLED

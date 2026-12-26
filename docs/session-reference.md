@@ -42,12 +42,12 @@ This complete session allocates a texture and clears it to opaque blue:
 Every object in the tree is an Item. An Item has the following common properties in addition to those of its concrete type:
 
 - `id: Item-ID` - Session-wide reference ID. Positive IDs are unique across the Session, and `0` means no item. GPUpad assigns an ID when it is omitted. Referenced items consequently have an explicit ID in the file. The property cannot be changed after insertion.
-- `type: ItemType` - Concrete item type. The root is a `Session`. On a child, an omitted type becomes the parent's standard child type (`Block` in a Buffer, `Field` in a Block, `Shader` in a Program, `Record` in a ShaderTable, `Binding` in a Record, `Attribute` in a Stream, `Attachment` in a Target, `Instance` in an AccelerationStructure, or `Geometry` in an Instance or GeometrySet); otherwise it becomes `Group`. The property cannot be changed after insertion.
+- `type: ItemType` - Concrete item type. The root is a `Session`. On a child, an omitted type becomes the parent's standard child type (`Block` in a Buffer, `Field` in a Block, `Shader` in a Program, `Record` in a ShaderTable, `Call` in a CallGroup, `Binding` in a Call, Record or BindingSet, `Attribute` in a Stream, `Attachment` in a Target, `Instance` in an AccelerationStructure, or `Geometry` in an Instance or GeometrySet); otherwise it becomes `Group`. The property cannot be changed after insertion.
 - `name: String` - The name the item has in the session tree. Scripting functions can find items by name. `Binding` and `Attribute` items bind values to shader resources by this name. Defaults to the `type`.
 - `custom: Object` - Allows scripts to set custom properties which are serialized in the session.
 - `items: [Item]` - Ordered child items. The allowed combinations are listed under [Hierarchy](#hierarchy).
 
-**ItemType:** `"Session|Group|Buffer|Block|Field|Texture|Program|Shader|ShaderTable|Record|Binding|Stream|Attribute|Target|Attachment|Call|Script|GeometrySet|Geometry|AccelerationStructure|Instance"`
+**ItemType:** `"Session|Group|Buffer|Block|Field|Texture|Program|Shader|ShaderTable|Record|Binding|Stream|Attribute|Target|Attachment|Call|Script|GeometrySet|Geometry|AccelerationStructure|Instance|BindingSet|CallGroup"`
 
 All properties have defaults unless stated otherwise: `Number` and ID properties default to `0`, `String` properties to `""`, `Boolean` properties to `false`, arrays to `[]`, objects to `{}`, and enums to their first listed value.
 
@@ -59,10 +59,11 @@ Shader, script, buffer, texture, and media contents live in separate files named
 
 Only these parent-child combinations are valid:
 
-- `Session` and `Group` can contain `Group`, `Buffer`, `Texture`, `Program`, `ShaderTable`, `Binding`, `Stream`, `Target`, `Call`, `Script`, `AccelerationStructure`, and `GeometrySet`.
+- `Session` and `Group` can contain `Group`, `Buffer`, `Texture`, `Program`, `ShaderTable`, `BindingSet`, `Binding`, `Stream`, `Target`, `CallGroup`, `Call`, `Script`, `AccelerationStructure`, and `GeometrySet`.
 - `Buffer` contains `Block`; `Block` contains `Field`.
 - `Program` contains `Shader`.
-- `ShaderTable` contains `Record`; `Record` contains `Binding`.
+- `CallGroup` contains only `Call` items.
+- `ShaderTable` contains `Record`. `Call`, `Record` and `BindingSet` can contain only `Binding` items.
 - `Stream` contains `Attribute`.
 - `Target` contains `Attachment`.
 - `AccelerationStructure` contains `Instance`; `Instance` contains `Geometry`.
@@ -70,11 +71,11 @@ Only these parent-child combinations are valid:
 
 ## Evaluation
 
-Evaluation traverses the item tree from top to bottom and executes Calls in that order. Items that produce resources or data therefore precede the Calls that consume them. Calls may share Programs, Targets, Streams, Buffers, and Textures by referencing the same Item IDs; later Calls observe earlier writes in tree order. GPUpad inserts the required GPU resource transitions and memory barriers between Calls.
+Evaluation traverses the item tree from top to bottom and executes Calls in that order. A CallGroup definition is skipped during traversal. Its Calls run at each ExecuteCallGroup that references it. Items that produce resources or data therefore precede the Calls that consume them. Calls may share Programs, Targets, Streams, Buffers, and Textures by referencing the same Item IDs; later Calls observe earlier writes in tree order. GPUpad inserts the required GPU resource transitions and memory barriers between Calls.
 
 Ordinary Scripts and Uniform Binding Expressions present when evaluation begins are evaluated once in tree order before the Call command sequence. They share JavaScript state, so a Binding Expression may only reference globals defined by ordinary Scripts and Bindings that precede it. Uniform Bindings inserted into a dynamic Group by a Script are evaluated later, while the command sequence is built. Uniform Bindings inside active ShaderTable Records are evaluated after the ordinary items and may use globals established by them, but record-local names are not written back as globals. A scalar property uses the first numeric result. Uniform Expressions may return scalars or nested arrays; arrays are recursively flattened before being passed to the shader.
 
-Non-inline `Group` items open binding scopes. A Binding applies to subsequent Calls in the current scope, and a later Binding with the same name replaces it. Bindings inside a ShaderTable `Record` are local to that Record and do not change ordinary binding state. Item scopes are binding and resource scopes, not JavaScript scopes.
+Non-inline `Group` items open binding scopes. A Binding applies to subsequent Calls in the current scope, and a later Binding with the same name replaces it. Bindings inside a `Call` or ShaderTable `Record` apply only to their parent. Item scopes are binding and resource scopes, not JavaScript scopes.
 
 Resource references resolve to compatible items in enclosing scopes or earlier items in the current scope. Contents of a non-inline Group are hidden from the parent scope, while contents of an inline Group are visible to following items there. Later siblings are not visible.
 
@@ -275,14 +276,25 @@ A Record is one shader-table entry. Its child Bindings are local resources used 
 - `"Miss"` - Uses `shaderId`.
 - `"Hit"` - Uses any applicable combination of `intersectionShaderId`, `anyHitShaderId`, and `closestHitShaderId`.
 
+### BindingSet
+
+A BindingSet contains only `Binding` items. Its definition does not change binding state. To apply it, insert a Binding with `bindingType` set to `"BindingSet"` and `bindingSetId` pointing to an earlier visible definition. Activate the reference in the session tree to jump to the definition.
+
+The reference applies the members in order in the current scope. Each member keeps its own shader name. The reference name is only a tree label. A set can reference other earlier sets. Forward, cyclic and out-of-scope references are invalid. ShaderTable Records accept only Uniform bindings.
+
+For example, define a material set with a sampler and a tint. Reference it inside a Group before a draw. A subsequent tint Binding overrides just the tint. The Group's end restores the previous bindings. A set reference alone does not open a scope.
+
+Uniform expressions in referenced sets run once per member per evaluation, after ordinary Scripts and Uniform Bindings. Invoking a CallGroup multiple times in one evaluation reuses its members' evaluated uniform values. They can read shared globals without publishing their own names. Unreferenced definitions are skipped.
+
 ### Binding
 
 A Binding assigns a value or resource to a shader name. Before each Call, GPUpad combines the Bindings active at that tree position; a later Binding with the same name replaces an earlier one in the same scope. A Binding whose name and resource class are not reflected by a Call's Program is ignored for that Call without a warning and remains active for subsequent Calls. A reflected shader resource without a matching active Binding produces a diagnostic.
 
-- `name: String` - Must exactly match the reflected shader uniform, resource, or subroutine name.
+- `name: String` - For a BindingSet reference this is a label. For other types it must match the reflected shader uniform, resource, or subroutine name.
 - `bindingType: BindingType = Uniform`
+- `bindingSetId: BindingSet-ID` - The set to apply for a BindingSet reference.
 - `editor: BindingEditor = Expression` - Describes the expected scalar, vector, matrix, or color shape of a Uniform. Each element in `values` is evaluated and any returned arrays are flattened; the resulting component sequence is matched to the reflected uniform type.
-- `values: [Expression] = ["0"]` - Used by Uniform. The evaluated value is also stored as a JavaScript global named by `name`, so later scripts and expressions can use it. Record-local Bindings do not create or replace this global.
+- `values: [Expression] = ["0"]` - Used by Uniform. The evaluated value is also stored as a JavaScript global named by `name`, so later scripts and expressions can use it. Bindings inside a Call, Record or BindingSet do not create or replace this global.
 - `textureId: Texture-ID` - Required by Sampler and Image; references the Texture to bind.
 - `bufferId: Buffer-ID` - Required by Buffer and TextureBuffer; references the Buffer to bind.
 - `blockId: Block-ID` - Required by BufferBlock; binds only that Block's byte range.
@@ -309,6 +321,7 @@ A Binding assigns a value or resource to a shader name. Before each Call, GPUpad
 - `"TextureBuffer"` - Exposes Buffer `bufferId` as a one-dimensional typed texture. Uses the first child Block's stride and requires a matching explicit `imageFormat`.
 - `"Subroutine"` - Uses `subroutine`.
 - `"AccelerationStructure"` - Uses `accelerationStructureId`.
+- `"BindingSet"` - Applies the Bindings in `bindingSetId`.
 
 **BindingEditor:** `"Expression|Expression2|Expression3|Expression4|Expression2x2|Expression2x3|Expression2x4|Expression3x2|Expression3x3|Expression3x4|Expression4x2|Expression4x3|Expression4x4|Color"` - `ExpressionN` presents an N-component vector, `ExpressionRxC` an R-row/C-column matrix, and `Color` four color components. It controls editing shape; the reflected Uniform type determines the actual upload.
 
@@ -403,11 +416,39 @@ An Attachment connects one Texture subresource to a Target. The Texture format d
 
 **StencilOperation:** `"Keep|Zero|Replace|Increment|IncrementWrap|Decrement|DecrementWrap|Invert"`
 
+### CallGroup
+
+A CallGroup defines an ordered list of Calls for reuse. Define it before its first use. A Call with `callType` set to `"ExecuteCallGroup"` runs the list at the Call's position in the tree. Activate the reference in the session tree to jump to the definition.
+
+The following defaults are optional. An ExecuteCallGroup can override any of them for one invocation.
+
+- `programId: Program-ID` - Program for draws or compute dispatches.
+- `targetId: Target-ID` - Render Target for draws.
+- `vertexStreamId: Stream-ID` - Vertex Stream for conventional draws.
+- `indexBufferBlockId: Block-ID` - Index Block for indexed draws.
+
+For each property independently, GPUpad uses the first nonzero ID in this order.
+
+1. The individual GPU Call.
+2. ExecuteCallGroup overrides, from the innermost invocation to the outermost.
+3. CallGroup defaults, from the innermost definition to the outermost.
+
+An omitted ID or `0` means inherit. Required resources must be available after resolution. For a mix of draws with and without vertex attributes, leave the shared Vertex Stream empty and assign a Stream only to the draws that need one. All other properties, including draw ranges and topology, belong to the individual Call.
+
+For example, store the Stream and index Block on a CallGroup and put a DrawIndexed Call with a material BindingSet under it for each mesh. Execute the group twice, supplying a shadow Program and Target on the first invocation and a lighting Program and Target on the second.
+
+A member can execute an earlier visible CallGroup. Self-references and forward references are invalid. Each invocation and member must be enabled and scheduled for the current evaluation. Each invocation inherits the bindings at the point of execution and applies its own child Bindings for the entire list. Each member can override those bindings locally. Returning from the invocation restores the caller's bindings.
+
 ### Call
 
-A Call records one ordered GPU command: a draw, dispatch, trace, clear, copy, or swap. Only the properties named by its `callType` are used.
+A Call records a GPU command or invokes a CallGroup. Its `callType` selects which properties it uses.
+
+Draw, compute and ray-tracing Calls inherit the surrounding bindings and apply their child Bindings in order for that Call alone. For example, put a BindingSet reference first and a Uniform named `uRoughness` second to override the material's roughness for one draw. Subsequent Calls still see the surrounding bindings. Clear, copy and swap Calls ignore child Bindings.
+
+Local uniform expressions run after ordinary Scripts and Uniform Bindings, once per evaluation in which the Call is enabled and scheduled. Invoking a CallGroup multiple times in one evaluation reuses its members' evaluated uniform values. They can read shared globals without publishing their own names.
 
 - `checked: Boolean = true` - When `false`, the Call is disabled and does not execute.
+- `callGroupId: CallGroup-ID` - Earlier visible CallGroup to execute with ExecuteCallGroup.
 - `callType: CallType = Draw` - Command to execute. Every value and its required properties are described below.
 - `executeOn: ExecuteOn = EveryEvaluation` - Evaluation classes in which the Call runs. Ignored by ComputeSound.
   - `"ResetEvaluation"` - Reset only.
@@ -416,7 +457,7 @@ A Call records one ordered GPU command: a draw, dispatch, trace, clear, copy, or
 - `programId: Program-ID` - Required by graphics, mesh, Compute, ComputeIndirect, and ComputeSound Calls; the Program must contain stages compatible with the Call.
 - `shaderTableId: ShaderTable-ID` - Required by TraceRays; the table supplies its Program and record-local Bindings.
 - `targetId: Target-ID` - Required by every graphics or mesh draw.
-- `vertexStreamId: Stream-ID` - Vertex input Stream for conventional draws. It may be `0` only when the shaders use no user vertex attributes, such as a full-screen draw using a built-in vertex ID.
+- `vertexStreamId: Stream-ID` - Vertex input Stream for conventional draws. The resolved Stream may be `0` only when the shaders use no user vertex attributes, such as a full-screen draw using a built-in vertex ID.
 - `primitiveType: PrimitiveType = Triangles` - Topology assembled from vertices or indices by conventional draws.
 - `count: Expression` - Number of vertices for Draw or indices for DrawIndexed. When empty, a direct Draw uses the smallest `rowCount` among Stream Attributes with `divisor: 0`, and a direct DrawIndexed uses all available indices, in both cases after `first`.
 - `first: Expression = "0"` - First vertex for Draw or first index for DrawIndexed.
@@ -440,6 +481,7 @@ A Call records one ordered GPU command: a draw, dispatch, trace, clear, copy, or
 
 **CallType:**
 
+- `"ExecuteCallGroup"` - Runs `callGroupId` with optional overrides for `programId`, `targetId`, `vertexStreamId` and `indexBufferBlockId`. See [CallGroup](#callgroup).
 - `"Draw"` - Direct non-indexed conventional graphics draw. Uses `programId`, `targetId`, optional `vertexStreamId`, `primitiveType`, `count`, `first`, `instanceCount`, and `baseInstance`.
 - `"DrawIndexed"` - Direct indexed conventional graphics draw. Uses the Draw properties plus required `indexBufferBlockId` and `baseVertex`.
 - `"DrawIndirect"` - Conventional non-indexed draw(s) whose arguments come from `indirectBufferBlockId`. Uses `programId`, `targetId`, optional `vertexStreamId`, `primitiveType`, and `drawCount`. Each 16-byte command row is `Uint32 count, instanceCount, first, baseInstance`.

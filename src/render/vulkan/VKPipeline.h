@@ -47,7 +47,7 @@ private:
     {
         std::vector<KDGpu::ResourceBindingLayout> bindings;
         std::vector<KDGpu::BindGroupEntry> resources;
-        KDGpu::BindGroup bindGroup;
+        KDGpu::Handle<KDGpu::BindGroup_t> bindGroup;
         uint32_t maxVariableArrayLength{ 0 };
     };
 

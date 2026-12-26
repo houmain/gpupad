@@ -1,5 +1,6 @@
 
 #include "VKCall.h"
+#include "render/Inspector.h"
 #include "VKBuffer.h"
 #include "VKProgram.h"
 #include "VKStream.h"
@@ -140,11 +141,11 @@ void VKCall::execute(VKContext &context, Bindings &&bindings,
     }
 
     if (mProgram && !mPipeline) {
-        if (!validateShaderTypes())
+        if (!validateShaderTypes() || !mProgram->link(context)) {
+            if (auto inspected = InspectedCall::current)
+                inspected->status = "Failed";
             return;
-
-        if (!mProgram->link(context))
-            return;
+        }
 
         if (mVertexStream)
             mUsedItems += mVertexStream->usedItems();
@@ -152,6 +153,11 @@ void VKCall::execute(VKContext &context, Bindings &&bindings,
         mPipeline =
             std::make_unique<VKPipeline>(mCall.id, mProgram, mShaderTable);
     }
+
+    if (auto inspected = InspectedCall::current;
+        inspected && mProgram && inspected->programInterface.isEmpty())
+        for (const auto &shader : mProgram->shaders())
+            inspected->addReflection(shader.reflection());
 
     if (mKind.draw) {
         if (!mTarget) {
@@ -175,6 +181,7 @@ void VKCall::execute(VKContext &context, Bindings &&bindings,
         mPipeline->setBindings(std::move(bindings));
 
     switch (mCall.callType) {
+    case Call::CallType::ExecuteCallGroup: Q_UNREACHABLE();
     case Call::CallType::Draw:
     case Call::CallType::DrawIndexed:
     case Call::CallType::DrawIndirect:
@@ -237,6 +244,9 @@ void VKCall::executeDraw(VKContext &context, MessageList &messages,
     const auto firstInstance =
         scriptEngine.evaluateUInt(mCall.baseInstance, mCall.id);
     const auto drawCount = scriptEngine.evaluateUInt(mCall.drawCount, mCall.id);
+    if (auto inspected = InspectedCall::current)
+        inspected->setDrawParameters(first, count, instanceCount, baseVertex,
+            firstInstance, drawCount);
     const auto indirectOffset = (mKind.indirect
             ? scriptEngine.evaluateUInt(mIndirectOffset, mCall.id)
             : 0);
@@ -259,7 +269,7 @@ void VKCall::executeDraw(VKContext &context, MessageList &messages,
     //primitiveOptions.primitiveRestart = true;
     primitiveOptions.topology = toKDGpu(mCall.primitiveType);
     primitiveOptions.patchControlPoints =
-        scriptEngine.evaluateUInt(mCall.patchVertices, mCall.id);
+        inspectParameter(CallParameter::PatchVertices, scriptEngine.evaluateUInt(mCall.patchVertices, mCall.id));
 
     if (!mPipeline
         || !mPipeline->createGraphics(context, primitiveOptions, mTarget,
@@ -337,11 +347,11 @@ void VKCall::executeDraw(VKContext &context, MessageList &messages,
     } else if (mCall.callType == Call::CallType::DrawMeshTasks) {
         renderPass.drawMeshTasks({
             .workGroupX =
-                scriptEngine.evaluateUInt(mCall.workGroupsX, mCall.id),
+                inspectParameter(CallParameter::WorkGroupsX, scriptEngine.evaluateUInt(mCall.workGroupsX, mCall.id)),
             .workGroupY =
-                scriptEngine.evaluateUInt(mCall.workGroupsY, mCall.id),
+                inspectParameter(CallParameter::WorkGroupsY, scriptEngine.evaluateUInt(mCall.workGroupsY, mCall.id)),
             .workGroupZ =
-                scriptEngine.evaluateUInt(mCall.workGroupsZ, mCall.id),
+                inspectParameter(CallParameter::WorkGroupsZ, scriptEngine.evaluateUInt(mCall.workGroupsZ, mCall.id)),
         });
     } else if (mCall.callType == Call::CallType::DrawMeshTasksIndirect) {
         renderPass.drawMeshTasksIndirect({
@@ -392,9 +402,9 @@ void VKCall::executeCompute(VKContext &context, MessageList &messages,
                     == Call::CallType::ComputeSound
                 ? KDGpu::ComputeCommand{ context.soundWorkGroupCount, 1u, 1u }
                 : KDGpu::ComputeCommand{
-                      scriptEngine.evaluateUInt(mCall.workGroupsX, mCall.id),
-                      scriptEngine.evaluateUInt(mCall.workGroupsY, mCall.id),
-                      scriptEngine.evaluateUInt(mCall.workGroupsZ, mCall.id) });
+                      inspectParameter(CallParameter::WorkGroupsX, scriptEngine.evaluateUInt(mCall.workGroupsX, mCall.id)),
+                      inspectParameter(CallParameter::WorkGroupsY, scriptEngine.evaluateUInt(mCall.workGroupsY, mCall.id)),
+                      inspectParameter(CallParameter::WorkGroupsZ, scriptEngine.evaluateUInt(mCall.workGroupsZ, mCall.id)) });
         computePass.dispatchCompute(computeCommand);
     }
     computePass.end();
@@ -430,9 +440,9 @@ void VKCall::executeTraceRays(VKContext &context, MessageList &messages,
         .hitShaderBindingTable = sbt.hitShaderRegion(),
         .callableShaderBindingTable = {},
         .extent = {
-            .width = scriptEngine.evaluateUInt(mCall.workGroupsX, mCall.id),
-            .height = scriptEngine.evaluateUInt(mCall.workGroupsY, mCall.id),
-            .depth = scriptEngine.evaluateUInt(mCall.workGroupsZ, mCall.id),
+            .width = inspectParameter(CallParameter::WorkGroupsX, scriptEngine.evaluateUInt(mCall.workGroupsX, mCall.id)),
+            .height = inspectParameter(CallParameter::WorkGroupsY, scriptEngine.evaluateUInt(mCall.workGroupsY, mCall.id)),
+            .depth = inspectParameter(CallParameter::WorkGroupsZ, scriptEngine.evaluateUInt(mCall.workGroupsZ, mCall.id)),
         },
     });
 

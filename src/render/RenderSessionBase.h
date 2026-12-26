@@ -2,6 +2,7 @@
 
 #include "AccelerationStructureBase.h"
 #include "BufferBase.h"
+#include "CallPlan.h"
 #include "RenderTask.h"
 #include "message/MessageList.h"
 #include "TextureData.h"
@@ -16,8 +17,11 @@
 #include <vector>
 #include <QMap>
 #include <QMutex>
+#include <QStack>
 
 class TextureBase;
+struct InspectorSnapshot;
+struct InspectedCall;
 class MediaFrameWriter;
 class SoundOutput;
 
@@ -89,11 +93,12 @@ struct Bindings
     std::map<QString, SubroutineBinding> subroutines;
     std::map<QString, AccelerationStructureBinding> accelerationStructures;
     QMap<ItemId, ScriptValueList> evaluatedUniformValues;
+    QList<ItemId> sources;
 };
 
-using Duration = std::chrono::duration<double>;
 using BindingState = QStack<Bindings>;
 using Command = std::function<void(BindingState &)>;
+using Commands = std::vector<Command>;
 using SoundBufferKey = std::pair<ItemId, int>;
 using AudioTextureKey = std::pair<ItemId, int>;
 
@@ -115,9 +120,6 @@ public:
     SessionModel &sessionModelCopy() override { return mSessionModelCopy; }
     quint64 getTextureHandle(ItemId itemId) override { return 0; }
     quint64 getBufferHandle(ItemId itemId) override { return 0; }
-    virtual std::vector<Duration> resetTimeQueries(size_t count) = 0;
-    virtual std::shared_ptr<void> beginTimeQuery(size_t index) = 0;
-
     const Session &session() const;
     bool itemsChanged() const { return mItemsChanged; }
     EvaluationType evaluationType() const { return mEvaluationType; }
@@ -125,6 +127,15 @@ public:
     bool usesKeyboardState() const;
     bool usesViewportSize(const QString &fileName) const;
     void setBindingValues(ItemId bindingId, QStringList values);
+
+    void setInspector(std::shared_ptr<InspectorSnapshot> inspector)
+    {
+        mInspector = std::move(inspector);
+    }
+    std::shared_ptr<InspectorSnapshot> takeInspector()
+    {
+        return std::move(mInspector);
+    }
 
     void setSoundPlaying(bool playing);
     std::optional<double> soundTime() const;
@@ -141,12 +152,10 @@ public:
         int *layers, bool cached = true);
 
 protected:
-    static const auto maxTimeQueries = 128;
-
     void addMessage(MessagePtr message) { mMessages += message; }
     void addUsedItems(const QSet<ItemId> &itemIds) { mUsedItems += itemIds; }
-    size_t timeQueryCount() const { return mTimeQueryCallIds.size(); }
-    void obtainTimeQueryResults();
+    size_t timeQueryCount() const;
+    void setTimeQueryResult(size_t index, double seconds);
 
     template <typename CommandQueue>
     void reuseUnmodifiedItems(CommandQueue &commandQueue,
@@ -155,8 +164,7 @@ protected:
     template <typename RenderSession, typename CommandQueue>
     void buildCommandQueue(CommandQueue &commandQueue) noexcept;
 
-    template <typename CommandQueue>
-    void executeCommandQueue(CommandQueue &commandQueue) noexcept;
+    void executeCommands(const Commands &commands) noexcept;
 
     template <typename CommandQueue>
     void beginDownloadModifiedResources(CommandQueue &commandQueue) noexcept;
@@ -165,22 +173,42 @@ protected:
     void finishCommandQueue(CommandQueue &commandQueue) noexcept;
 
 private:
-    struct GroupIteration
+    struct Invocation
     {
-        size_t commandQueueBeginIndex;
-        int iterations;
-        int iterationsLeft;
+        ItemId id;
+        ResolvedCallResources resources;
+        QString path;
+        Call::ExecuteOn gate;
     };
 
-    void setNextCommandQueueIndex(size_t index);
+    struct CommandBuilder
+    {
+        struct CallContext;
+        RenderSessionBase &session;
+        std::function<void(Commands &, const Binding &, ItemId)> addBinding;
+        std::function<Command(Call, const Invocation &)> makeLeafCall;
+
+        Commands buildScope(const ScopeItem &scope) const;
+        void addBindingOrSet(Commands &commands, const Binding &binding) const;
+        void addCall(Commands &commands, const Call &call,
+            const CallContext &context) const;
+    };
+
+    InspectedCall *inspectCall(const Invocation &invocation, bool scheduled);
+    void executeCallGroup(const Invocation &invocation, const Commands &members,
+        bool valid, BindingState &state);
+    template <typename RenderSession, typename CommandQueue>
+    void executeLeafCall(CommandQueue &queue, typename CommandQueue::Call &call,
+        const Invocation &invocation, Call::ExecuteOn executeOn,
+        const BindingState &state);
     void invalidateCachedProperties();
     QList<int> getCachedProperties(ItemId itemId);
     void updateCachedProperties(ItemId itemId, QList<int> values);
-    std::optional<size_t> addTimeQuery(ItemId callId);
     void evaluateBindingValues(const Binding &binding,
         ScriptEngine &scriptEngine, bool setGlobal = true);
 
-    static Bindings mergeBindings(const BindingState &state);
+    Bindings prepareBindings(const BindingState &state,
+        InspectedCall *inspected) const;
 
     template <typename CommandQueue>
     void applyAudioTextures(CommandQueue &commandQueue, Bindings &bindings,
@@ -205,6 +233,7 @@ private:
         std::vector<std::pair<SoundBufferKey, QByteArray>> soundBuffers);
     bool recording() const;
 
+    std::shared_ptr<InspectorSnapshot> mInspector;
     QSet<ItemId> mUsedItems;
     bool mItemsChanged{ };
     EvaluationType mEvaluationType{ };
@@ -212,14 +241,12 @@ private:
     std::unique_ptr<ScriptSession> mScriptSession;
     MessageList mMessages;
     MessageList mLastResetMessages;
-    MessageList mTimeQueryMessages;
-    std::vector<ItemId> mTimeQueryCallIds;
     mutable QMutex mUsedItemsCopyMutex;
     QSet<ItemId> mUsedItemsCopy;
     mutable QMutex mPropertyCacheMutex;
     QMap<ItemId, QList<int>> mPropertyCache;
-    size_t mNextCommandQueueIndex{ };
-    QMap<ItemId, GroupIteration> mGroupIterations;
+    QHash<ItemId, const CallGroup *> mCallGroups;
+    QHash<ItemId, ResolvedBindingSet> mBindingSets;
     QMap<ItemId, ScriptValueList> mBindingValues;
     QMap<ItemId, QStringList> mBindingValueOverrides;
     std::unique_ptr<MediaFrameWriter> mMediaFrameWriter;

@@ -1,5 +1,6 @@
 
 #include "D3DCall.h"
+#include "render/Inspector.h"
 #include "D3DBuffer.h"
 #include "D3DProgram.h"
 #include "D3DStream.h"
@@ -126,15 +127,20 @@ void D3DCall::execute(D3DContext &context, Bindings &&bindings,
     }
 
     if (mProgram && !mPipeline) {
-        if (!validateShaderTypes())
+        if (!validateShaderTypes() || !mProgram->link(context)) {
+            if (auto inspected = InspectedCall::current)
+                inspected->status = "Failed";
             return;
-
-        if (!mProgram->link(context))
-            return;
+        }
 
         mPipeline =
             std::make_unique<D3DPipeline>(mCall.id, mProgram, mShaderTable);
     }
+
+    if (auto inspected = InspectedCall::current;
+        inspected && mProgram && inspected->programInterface.isEmpty())
+        for (const auto &shader : mProgram->shaders())
+            inspected->addReflection(shader.reflection());
 
     if (mKind.draw) {
         if (!mTarget) {
@@ -158,6 +164,7 @@ void D3DCall::execute(D3DContext &context, Bindings &&bindings,
         mPipeline->setBindings(std::move(bindings));
 
     switch (mCall.callType) {
+    case Call::CallType::ExecuteCallGroup: Q_UNREACHABLE();
     case Call::CallType::Draw:
     case Call::CallType::DrawIndexed:
     case Call::CallType::DrawIndirect:
@@ -217,6 +224,9 @@ void D3DCall::executeDraw(D3DContext &context, MessageList &messages,
     const auto firstInstance =
         scriptEngine.evaluateUInt(mCall.baseInstance, mCall.id);
     const auto drawCount = scriptEngine.evaluateUInt(mCall.drawCount, mCall.id);
+    if (auto inspected = InspectedCall::current)
+        inspected->setDrawParameters(first, count, instanceCount, baseVertex,
+            firstInstance, drawCount);
     const auto indirectOffset = (mKind.indirect
             ? scriptEngine.evaluateUInt(mIndirectOffset, mCall.id)
             : 0);
@@ -256,7 +266,7 @@ void D3DCall::executeDraw(D3DContext &context, MessageList &messages,
     if (!mKind.mesh)
         context.graphicsCommandList->IASetPrimitiveTopology(
             toD3DPrimitiveTopology(mCall.primitiveType,
-                scriptEngine.evaluateUInt(mCall.patchVertices, mCall.id)));
+                inspectParameter(CallParameter::PatchVertices, scriptEngine.evaluateUInt(mCall.patchVertices, mCall.id))));
 
     if (mTarget && !mTarget->bind(context)) {
         mMessages.insert(mCall.id, MessageType::TargetNotAssigned);
@@ -267,9 +277,9 @@ void D3DCall::executeDraw(D3DContext &context, MessageList &messages,
         auto commandList = ComPtr<ID3D12GraphicsCommandList6>();
         if (SUCCEEDED(context.graphicsCommandList.As(&commandList)))
             commandList->DispatchMesh(
-                scriptEngine.evaluateUInt(mCall.workGroupsX, mCall.id),
-                scriptEngine.evaluateUInt(mCall.workGroupsY, mCall.id),
-                scriptEngine.evaluateUInt(mCall.workGroupsZ, mCall.id));
+                inspectParameter(CallParameter::WorkGroupsX, scriptEngine.evaluateUInt(mCall.workGroupsX, mCall.id)),
+                inspectParameter(CallParameter::WorkGroupsY, scriptEngine.evaluateUInt(mCall.workGroupsY, mCall.id)),
+                inspectParameter(CallParameter::WorkGroupsZ, scriptEngine.evaluateUInt(mCall.workGroupsZ, mCall.id)));
     } else if (mCall.callType == Call::CallType::Draw) {
         context.graphicsCommandList->DrawInstanced(count, instanceCount, first,
             firstInstance);
@@ -371,9 +381,9 @@ void D3DCall::executeCompute(D3DContext &context, MessageList &messages,
             1);
     } else if (mCall.callType == Call::CallType::Compute) {
         context.graphicsCommandList->Dispatch(
-            scriptEngine.evaluateUInt(mCall.workGroupsX, mCall.id),
-            scriptEngine.evaluateUInt(mCall.workGroupsY, mCall.id),
-            scriptEngine.evaluateUInt(mCall.workGroupsZ, mCall.id));
+            inspectParameter(CallParameter::WorkGroupsX, scriptEngine.evaluateUInt(mCall.workGroupsX, mCall.id)),
+            inspectParameter(CallParameter::WorkGroupsY, scriptEngine.evaluateUInt(mCall.workGroupsY, mCall.id)),
+            inspectParameter(CallParameter::WorkGroupsZ, scriptEngine.evaluateUInt(mCall.workGroupsZ, mCall.id)));
     } else if (mCall.callType == Call::CallType::ComputeIndirect) {
         if (!mIndirectCommandSignature) {
             const auto argument = D3D12_INDIRECT_ARGUMENT_DESC{
@@ -416,9 +426,9 @@ void D3DCall::executeTraceRays(D3DContext &context, MessageList &messages,
         executeTraceRaysIndirect(context, scriptEngine);
     } else {
         mPipeline->dispatchRays(context,
-            scriptEngine.evaluateUInt(mCall.workGroupsX, mCall.id),
-            scriptEngine.evaluateUInt(mCall.workGroupsY, mCall.id),
-            scriptEngine.evaluateUInt(mCall.workGroupsZ, mCall.id));
+            inspectParameter(CallParameter::WorkGroupsX, scriptEngine.evaluateUInt(mCall.workGroupsX, mCall.id)),
+            inspectParameter(CallParameter::WorkGroupsY, scriptEngine.evaluateUInt(mCall.workGroupsY, mCall.id)),
+            inspectParameter(CallParameter::WorkGroupsZ, scriptEngine.evaluateUInt(mCall.workGroupsZ, mCall.id)));
     }
     mPipeline->markBufferWrites();
 }

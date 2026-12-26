@@ -61,6 +61,7 @@ public:
         BindingBufferId,
         BindingBlockId,
         BindingAccelerationStructureId,
+        BindingBindingSetId,
         BindingLevel,
         BindingLayer,
         BindingImageFormat,
@@ -114,6 +115,11 @@ public:
         TargetDefaultHeight,
         TargetDefaultLayers,
         TargetDefaultSamples,
+        CallGroupProgramId,
+        CallGroupTargetId,
+        CallGroupVertexStreamId,
+        CallGroupIndexBufferBlockId,
+        CallGroupId,
         CallChecked,
         CallType,
         CallExecuteOn,
@@ -181,7 +187,7 @@ public:
     void endUndoMacro();
 
     bool canContainType(const QModelIndex &index, Item::Type type) const;
-    Item::Type getDefaultChildType(const QModelIndex &index) const;
+    static Item::Type getDefaultChildType(Item::Type parentType);
     QModelIndex insertItem(Item::Type type, QModelIndex parent, int row = -1,
         ItemId id = 0, bool isDynamicGroup = false);
     void deleteItem(const QModelIndex &index);

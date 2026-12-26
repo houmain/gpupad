@@ -1,5 +1,6 @@
 
 #include "PipelineBase.h"
+#include "Inspector.h"
 #include "BufferBase.h"
 
 namespace {
@@ -191,6 +192,13 @@ std::vector<std::byte> packShaderRecordData(
 
 PipelineBase::PipelineBase(ItemId itemId) : mItemId(itemId) { }
 
+void PipelineBase::useBinding(ItemId id)
+{
+    mUsedItems += id;
+    if (InspectedCall::current)
+        InspectedCall::current->usedBindings.insert(id);
+}
+
 void PipelineBase::setBindings(Bindings &&bindings)
 {
     mBindings = std::move(bindings);
@@ -261,7 +269,7 @@ bool PipelineBase::applyBufferMemberBindings(std::span<std::byte> bufferData,
         if (bindingName == name) {
             applyBufferMemberBinding(bufferData, member, binding, memberOffset,
                 0, getBufferMemberArraySize(member), scriptEngine);
-            mUsedItems += binding.bindingItemId;
+            useBinding(binding.bindingItemId);
             bindingSet = true;
             continue;
         }
@@ -286,7 +294,7 @@ bool PipelineBase::applyBufferMemberBindings(std::span<std::byte> bufferData,
 
             applyBufferMemberBinding(bufferData, member, binding, memberOffset,
                 elementOffset, elementCount, scriptEngine);
-            mUsedItems += binding.bindingItemId;
+            useBinding(binding.bindingItemId);
             bindingSet = true;
         }
     }

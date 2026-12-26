@@ -457,7 +457,7 @@ void D3DPipeline::addStaticSampler(const D3D12_SHADER_INPUT_BIND_DESC &bindDesc,
     name = name.remove(QRegularExpression("_sampler$"));
 
     if (auto binding = find(mBindings.samplers, name)) {
-        mUsedItems += binding->bindingItemId;
+        useBinding(binding->bindingItemId);
 
         sampler.Filter = getFilter(binding->minFilter, binding->magFilter,
             binding->anisotropic,
@@ -653,7 +653,7 @@ bool D3DPipeline::setDescriptors(D3DContext &context,
                 auto buffer = std::add_pointer_t<D3DBuffer>{ };
                 if (auto bufferBinding = find(mBindings.buffers, bindingName)) {
                     buffer = static_cast<D3DBuffer *>(bufferBinding->buffer);
-                    mUsedItems += bufferBinding->bindingItemId;
+                    useBinding(bufferBinding->bindingItemId);
                     mUsedItems += bufferBinding->blockItemId;
                 } else {
                     // TODO:
@@ -727,7 +727,7 @@ bool D3DPipeline::setDescriptors(D3DContext &context,
                         std::tie(bufferOffset, bufferSize) =
                             getBufferBindingOffsetSize(*bufferBinding,
                                 scriptEngine);
-                        mUsedItems += bufferBinding->bindingItemId;
+                        useBinding(bufferBinding->bindingItemId);
                         mUsedItems += bufferBinding->blockItemId;
                     }
                     if (!buffer || buffer->size() < structureByteStride) {
@@ -763,7 +763,7 @@ bool D3DPipeline::setDescriptors(D3DContext &context,
                     continue;
                 }
 
-                mUsedItems += samplerBinding->bindingItemId;
+                useBinding(samplerBinding->bindingItemId);
                 mUsedItems += samplerBinding->texture->itemId();
                 auto texture =
                     static_cast<D3DTexture *>(samplerBinding->texture);
@@ -791,7 +791,7 @@ bool D3DPipeline::setDescriptors(D3DContext &context,
                         continue;
                     }
 
-                    mUsedItems += imageBinding->bindingItemId;
+                    useBinding(imageBinding->bindingItemId);
                     mUsedItems += imageBinding->texture->itemId();
                     auto texture =
                         static_cast<D3DTexture *>(imageBinding->texture);
@@ -825,7 +825,7 @@ bool D3DPipeline::setDescriptors(D3DContext &context,
                         descriptor.Offset(1, context.descriptorSize);
                         continue;
                     }
-                    mUsedItems += binding->bindingItemId;
+                    useBinding(binding->bindingItemId);
                     mUsedItems += accelerationStructure->usedItems();
                     const auto srvDesc = D3D12_SHADER_RESOURCE_VIEW_DESC{
                         .Format = DXGI_FORMAT_UNKNOWN,

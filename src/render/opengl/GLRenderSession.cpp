@@ -8,8 +8,6 @@
 #include "GLTarget.h"
 #include "GLTexture.h"
 #include "render/RenderSessionBase_CommandQueue.h"
-#include <QStack>
-#include <deque>
 #include <functional>
 #include <type_traits>
 
@@ -27,7 +25,7 @@ struct GLRenderSession::CommandQueue
     std::map<ItemId, GLAccelerationStructure> accelerationStructures;
     std::map<SoundBufferKey, GLBuffer> soundBuffers;
     std::map<AudioTextureKey, GLTexture> audioTextures;
-    std::deque<Command> commands;
+    Commands commands;
     std::vector<GLProgram> failedPrograms;
 
     void addTextureSwap(GLTexture *, GLTexture *) { }
@@ -52,24 +50,19 @@ void GLRenderSession::createCommandQueue()
     mCommandQueue = std::make_unique<CommandQueue>(CommandQueue{ gl });
 }
 
-std::vector<Duration> GLRenderSession::resetTimeQueries(size_t count)
+bool GLRenderSession::beginTimeQuery(size_t index)
 {
-    Q_ASSERT(count <= mTimeQueries.size());
-    auto durations = std::vector<Duration>();
-    durations.reserve(count);
-    for (auto i = 0u; i < count; ++i)
-        durations.push_back(
-            std::chrono::nanoseconds(mTimeQueries[i].waitForResult()));
-    return durations;
+    if (index == mTimeQueries.size() && !mTimeQueries.emplace_back().create()) {
+        mTimeQueries.pop_back();
+        return false;
+    }
+    mTimeQueries[index].begin();
+    return true;
 }
 
-std::shared_ptr<void> GLRenderSession::beginTimeQuery(size_t index)
+void GLRenderSession::endTimeQuery(size_t index)
 {
-    if (index >= mTimeQueries.size())
-        mTimeQueries.emplace_back().create();
-    mTimeQueries[index].begin();
-    return std::shared_ptr<void>(nullptr,
-        [this, index](void *) { mTimeQueries[index].end(); });
+    mTimeQueries[index].end();
 }
 
 void GLRenderSession::render()
@@ -95,13 +88,14 @@ void GLRenderSession::render()
         mPrevCommandQueue.reset();
     }
 
-    executeCommandQueue(*mCommandQueue);
+    executeCommands(mCommandQueue->commands);
     Q_ASSERT(glGetError() == GL_NO_ERROR);
 
     beginDownloadModifiedResources(*mCommandQueue);
     Q_ASSERT(glGetError() == GL_NO_ERROR);
 
-    obtainTimeQueryResults();
+    for (auto i = size_t{}; i < timeQueryCount(); ++i)
+        setTimeQueryResult(i, mTimeQueries[i].waitForResult() * 1e-9);
     Q_ASSERT(glGetError() == GL_NO_ERROR);
 
     gl.glFinish();

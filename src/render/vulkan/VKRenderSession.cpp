@@ -10,8 +10,6 @@
 #include "VKGeometrySet.h"
 #include "render/RenderSessionBase_CommandQueue.h"
 #include <algorithm>
-#include <QStack>
-#include <deque>
 #include <functional>
 #include <type_traits>
 
@@ -38,7 +36,7 @@ struct VKRenderSession::CommandQueue
     std::map<ItemId, VKAccelerationStructure> accelerationStructures;
     std::map<SoundBufferKey, VKBuffer> soundBuffers;
     std::map<AudioTextureKey, VKTexture> audioTextures;
-    std::deque<Command> commands;
+    Commands commands;
     std::vector<VKProgram> failedPrograms;
     std::vector<std::pair<VKTexture *, VKTexture *>> textureSwaps;
 
@@ -94,26 +92,21 @@ void VKRenderSession::createCommandQueue()
     });
 }
 
-std::vector<Duration> VKRenderSession::resetTimeQueries(size_t count)
+bool VKRenderSession::beginTimeQuery(size_t index)
 {
-    Q_ASSERT(count <= maxTimeQueries);
-    auto durations = std::vector<Duration>();
-    durations.reserve(count);
-    for (auto i = 0u; i < count; ++i)
-        durations.push_back(std::chrono::nanoseconds(
-            mTimestampQueries.nsInterval(i * 2, i * 2 + 1)));
-    return durations;
+    if (!mTimestampQueries)
+        mTimestampQueries =
+            mCommandQueue->context.commandRecorder->beginTimestampRecording();
+    const auto begin = mTimestampQueries->writeTimestamp(
+        KDGpu::PipelineStageFlagBit::TopOfPipeBit);
+    return begin != KDGpu::InvalidTimestampIndex && begin == index * 2;
 }
 
-std::shared_ptr<void> VKRenderSession::beginTimeQuery(size_t index)
+void VKRenderSession::endTimeQuery(size_t index)
 {
-    Q_ASSERT(index < maxTimeQueries);
-    mTimestampQueries.writeTimestamp(KDGpu::PipelineStageFlagBit::TopOfPipeBit);
-
-    return std::shared_ptr<void>(nullptr, [this](void *) {
-        mTimestampQueries.writeTimestamp(
-            KDGpu::PipelineStageFlagBit::BottomOfPipeBit);
-    });
+    const auto end = mTimestampQueries->writeTimestamp(
+        KDGpu::PipelineStageFlagBit::BottomOfPipeBit);
+    Q_ASSERT(end == index * 2 + 1);
 }
 
 void VKRenderSession::render()
@@ -132,11 +125,8 @@ void VKRenderSession::render()
     }
 
     context.commandRecorder = context.device.createCommandRecorder();
-    mTimestampQueries =
-        mCommandQueue->context.commandRecorder->beginTimestampRecording(
-            { .queryCount = maxTimeQueries * 2 });
 
-    executeCommandQueue(*mCommandQueue);
+    executeCommands(mCommandQueue->commands);
 
     beginDownloadModifiedResources(*mCommandQueue);
 
@@ -151,8 +141,15 @@ void VKRenderSession::render()
     context.queue.submit(submitOptions);
     context.queue.waitUntilIdle();
 
-    obtainTimeQueryResults();
+    if (mTimestampQueries) {
+        const auto count = mTimestampQueries->queryResults().size() / 2;
+        for (auto i = 0u; i < count; ++i)
+            setTimeQueryResult(i,
+                mTimestampQueries->nsInterval(i * 2, i * 2 + 1) * 1e-9);
+        mTimestampQueries.reset();
+    }
     context.commandBuffers.clear();
+    context.bindGroups.clear();
     context.stagingBuffers.clear();
     context.stagingAccelerationStructures.clear();
 }
@@ -170,6 +167,7 @@ void VKRenderSession::finish()
 void VKRenderSession::release()
 {
     auto deviceLock = vkDevice().lock();
+    mTimestampQueries.reset();
     mCommandQueue.reset();
     mPrevCommandQueue.reset();
 

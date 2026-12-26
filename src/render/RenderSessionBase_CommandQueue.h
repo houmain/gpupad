@@ -1,10 +1,11 @@
 #pragma once
 
 #include "RenderSessionBase.h"
+#include "Inspector.h"
+#include "message/MessageCapture.h"
 #include "Singletons.h"
 #include "SynchronizeLogic.h"
 #include "media/MediaFrameWriter.h"
-#include <QStack>
 
 class VKTexture;
 
@@ -130,10 +131,6 @@ void RenderSessionBase::buildCommandQueue(CommandQueue &commandQueue) noexcept
     auto &scriptEngine = mScriptSession->engine();
     const auto &sessionModel = mSessionModelCopy;
 
-    const auto addCommand = [&](auto &&command) {
-        commandQueue.commands.emplace_back(std::move(command));
-    };
-
     const auto addProgramOnce = [&](ItemId programId) {
         return addOnce(commandQueue.programs,
             sessionModel.findItem<Program>(programId),
@@ -230,280 +227,212 @@ void RenderSessionBase::buildCommandQueue(CommandQueue &commandQueue) noexcept
         return as;
     };
 
-    sessionModel.forEachItem([&](const Item &item) {
-        if (auto group = castItem<Group>(item)) {
-            // mark begin of iteration
-            addCommand([this, groupId = group->id](BindingState &) {
-                auto &iteration = mGroupIterations[groupId];
-                iteration.iterationsLeft = iteration.iterations;
+    const auto addBinding = [&](Commands &commands, const Binding &b,
+                                ItemId sourceId) {
+        const auto bind = [&](auto apply) {
+            commands.emplace_back([this, sourceId, apply = std::move(apply)](
+                                      BindingState &state) {
+                auto &scope = state.top();
+                if (mInspector && sourceId) {
+                    // Inline loops can reapply a binding in the same scope.
+                    scope.sources.removeOne(sourceId);
+                    scope.sources.append(sourceId);
+                }
+                apply(scope);
             });
-            auto &iteration = mGroupIterations[group->id];
-            iteration.commandQueueBeginIndex = commandQueue.commands.size();
-            const auto max_iterations = 1000;
-            iteration.iterations = std::min(max_iterations,
-                scriptEngine.evaluateInt(group->iterations, group->id));
-
-            // push binding scope
-            if (!group->inlineScope)
-                addCommand([](BindingState &state) { state.push({ }); });
-        } else if (castItem<ScopeItem>(item)) {
-            // push binding scope
-            addCommand([](BindingState &state) { state.push({ }); });
-        } else if (auto script = castItem<Script>(item)) {
-            if (script->executeOn == Script::ExecuteOn::EveryEvaluation)
-                mUsedItems += script->id;
-        } else if (auto binding = castItem<Binding>(item)) {
-            const auto &b = *binding;
-            if (b.parent && b.parent->type == Item::Type::Record)
-                return;
-            switch (b.bindingType) {
-            case Binding::BindingType::Uniform: {
-                // evaluate dynamically created bindings
+        };
+        switch (b.bindingType) {
+        case Binding::BindingType::BindingSet:
+            // No resolved members. Keep the reference for the Inspector.
+            bind([](Bindings &) { });
+            break;
+        case Binding::BindingType::Uniform: {
+            // evaluate dynamically created bindings
+            if (castItem<ScopeItem>(b.parent))
                 evaluateBindingValues(b, scriptEngine);
 
-                addCommand([this, b](BindingState &state) {
-                    state.top().uniforms[b.name] = UniformBinding{ b.id, b.name,
-                        b.bindingType, false, mBindingValues[b.id] };
-                });
-                break;
-            }
-
-            case Binding::BindingType::Sampler: {
-                auto texture = addTextureOnce(b.textureId);
-                if (texture)
-                    texture->boundAsSampler();
-                addCommand(
-                    [binding = SamplerBinding{ b.id, b.name, std::move(texture),
-                         b.minFilter, b.magFilter, b.anisotropic, b.wrapModeX,
-                         b.wrapModeY, b.wrapModeZ, b.borderColor,
-                         b.comparisonFunc }](BindingState &state) {
-                        state.top().samplers[binding.name] = binding;
-                    });
-                break;
-            }
-            case Binding::BindingType::Image: {
-                auto texture = addTextureOnce(b.textureId);
-                if (texture)
-                    texture->boundAsImage(b.level);
-                addCommand([binding = ImageBinding{ b.id, b.name,
-                                std::move(texture), b.level, b.layer,
-                                b.imageFormat }](BindingState &state) {
-                    state.top().images[binding.name] = binding;
-                });
-                break;
-            }
-
-            case Binding::BindingType::TextureBuffer: {
-                addCommand(
-                    [binding = ImageBinding{ b.id, b.name,
-                         addTextureBufferOnce(b.bufferId,
-                             addBufferOnce(b.bufferId),
-                             static_cast<Texture::Format>(b.imageFormat)),
-                         b.level, b.layer,
-                         b.imageFormat }](BindingState &state) {
-                        state.top().images[binding.name] = binding;
-                    });
-                break;
-            }
-
-            case Binding::BindingType::Buffer:
-                addCommand([binding = BufferBinding{ b.id, b.name,
-                                addBufferOnce(b.bufferId), 0, "", "",
-                                0 }](BindingState &state) {
-                    state.top().buffers[binding.name] = binding;
-                });
-                break;
-
-            case Binding::BindingType::BufferBlock:
-                if (auto block = sessionModel.findItem<Block>(b.blockId))
-                    addCommand(
-                        [binding = BufferBinding{ b.id, b.name,
-                             addBufferOnce(block->parent->id), block->id,
-                             block->offset, block->rowCount,
-                             getBlockStride(*block) }](BindingState &state) {
-                            state.top().buffers[binding.name] = binding;
-                        });
-                break;
-
-            case Binding::BindingType::Subroutine:
-                addCommand([binding = SubroutineBinding{ b.id, b.name,
-                                b.subroutine }](BindingState &state) {
-                    state.top().subroutines[binding.name] = binding;
-                });
-                break;
-
-            case Binding::BindingType::AccelerationStructure:
-                addCommand([binding = AccelerationStructureBinding{ b.id,
-                                b.name, addAccelerationStructureOnce(
-                                            b.accelerationStructureId) }](
-                               BindingState &state) {
-                    state.top().accelerationStructures[binding.name] = binding;
-                });
-                break;
-            }
-        } else if (auto call = castItem<Call>(item)) {
-            if (call->checked) {
-                if (call->executeOn == Call::ExecuteOn::EveryEvaluation)
-                    mUsedItems += call->id;
-
-                auto queueCallPtr =
-                    std::make_shared<typename CommandQueue::Call>(*call,
-                        sessionModel.sessionItem());
-                auto &queueCall = *queueCallPtr;
-                switch (call->callType) {
-                case Call::CallType::Draw:
-                case Call::CallType::DrawIndexed:
-                case Call::CallType::DrawIndirect:
-                case Call::CallType::DrawIndexedIndirect:
-                case Call::CallType::DrawMeshTasks:
-                case Call::CallType::DrawMeshTasksIndirect:
-                    queueCall.setProgram(addProgramOnce(call->programId));
-                    queueCall.setTarget(addTargetOnce(call->targetId));
-                    queueCall.setVextexStream(
-                        addVertexStreamOnce(call->vertexStreamId));
-                    if (auto block = sessionModel.findItem<Block>(
-                            call->indexBufferBlockId))
-                        queueCall.setIndexBuffer(
-                            addBufferOnce(block->parent->id), *block);
-                    if (auto block = sessionModel.findItem<Block>(
-                            call->indirectBufferBlockId))
-                        queueCall.setIndirectBuffer(
-                            addBufferOnce(block->parent->id), *block);
-                    break;
-
-                case Call::CallType::Compute:
-                case Call::CallType::ComputeIndirect:
-                case Call::CallType::ComputeSound:
-                    queueCall.setProgram(addProgramOnce(call->programId));
-                    if (auto block = sessionModel.findItem<Block>(
-                            call->indirectBufferBlockId))
-                        queueCall.setIndirectBuffer(
-                            addBufferOnce(block->parent->id), *block);
-                    break;
-
-                case Call::CallType::TraceRays:
-                case Call::CallType::TraceRaysIndirect:
-                    if (const auto shaderTable =
-                            sessionModel.findItem<ShaderTable>(
-                                call->shaderTableId)) {
-                        queueCall.setShaderTable(shaderTable);
-                        queueCall.setProgram(
-                            addProgramOnce(shaderTable->programId));
-                    }
-                    if (auto block = sessionModel.findItem<Block>(
-                            call->indirectBufferBlockId))
-                        queueCall.setIndirectBuffer(
-                            addBufferOnce(block->parent->id), *block);
-                    break;
-
-                case Call::CallType::ClearTexture:
-                case Call::CallType::CopyTexture:
-                    queueCall.setTextures(addTextureOnce(call->textureId),
-                        addTextureOnce(call->fromTextureId));
-                    break;
-
-                case Call::CallType::SwapTextures: {
-                    auto texture = addTextureOnce(call->textureId);
-                    auto fromTexture = addTextureOnce(call->fromTextureId);
-                    queueCall.setTextures(texture, fromTexture);
-                    commandQueue.addTextureSwap(texture, fromTexture);
-                    break;
-                }
-
-                case Call::CallType::ClearBuffer:
-                case Call::CallType::CopyBuffer:
-                case Call::CallType::SwapBuffers:
-                    queueCall.setBuffers(addBufferOnce(call->bufferId),
-                        addBufferOnce(call->fromBufferId));
-                    break;
-                }
-
-                addCommand([this, executeOn = call->executeOn,
-                               commandQueue = &commandQueue,
-                               queueCallPtr = std::move(queueCallPtr)](
-                               BindingState &state) {
-                    auto &call = *queueCallPtr;
-                    const auto isComputeSound = call.kind().sound;
-                    if (!(isComputeSound
-                                ? mAudioChunkCount > 0
-                                : shouldExecute(executeOn, mEvaluationType)))
-                        return;
-
-                    const auto callItemId = call.itemId();
-                    auto &context = commandQueue->context;
-                    auto merged = mergeBindings(state);
-                    merged.evaluatedUniformValues = mBindingValues;
-
-                    auto &self = *static_cast<RenderSession *>(this);
-                    auto timeQuery = std::shared_ptr<void>();
-                    if (auto index = addTimeQuery(callItemId))
-                        timeQuery = self.beginTimeQuery(*index);
-
-                    if (isComputeSound) {
-                        const auto size = getSoundBufferSize();
-                        context.soundWorkGroupCount =
-                            getSoundWorkGroupCount(size);
-                        for (auto i = 0; i < mAudioChunkCount; ++i)
-                            call.execute(context,
-                                prepareSoundChunkBindings(*commandQueue, merged,
-                                    callItemId, i, size),
-                                mMessages, mScriptSession->engine());
-
-                    } else {
-                        call.execute(context, std::move(merged), mMessages,
-                            mScriptSession->engine());
-                    }
-
-                    if (executeOn == Call::ExecuteOn::EveryEvaluation)
-                        mUsedItems += call.usedItems();
-                });
-            }
+            bind([this, id = b.id, name = b.name](Bindings &scope) {
+                scope.uniforms[name] = UniformBinding{ id, name,
+                    Binding::BindingType::Uniform, false, mBindingValues.value(id) };
+            });
+            break;
         }
 
-        // pop binding scope(s) after scopes's last item
-        if (!castItem<ScopeItem>(&item)) {
-            for (auto it = &item; it && castItem<ScopeItem>(it->parent)
-                && it->parent->items.back() == it;
-                it = it->parent)
-                if (auto group = castItem<Group>(it->parent)) {
-                    if (!group->inlineScope)
-                        addCommand([](BindingState &state) { state.pop(); });
-
-                    // jump to begin of group
-                    addCommand([this, groupId = group->id](BindingState &) {
-                        auto &iteration = mGroupIterations[groupId];
-                        if (--iteration.iterationsLeft > 0)
-                            setNextCommandQueueIndex(
-                                iteration.commandQueueBeginIndex);
-                    });
-
-                    // undo pushing commands, when there is not a single iteration
-                    const auto &iteration = mGroupIterations[group->id];
-                    if (!iteration.iterations) {
-                        commandQueue.commands.resize(
-                            iteration.commandQueueBeginIndex);
-                    } else {
-                        mUsedItems += group->id;
-                    }
-                } else {
-                    addCommand([](BindingState &state) { state.pop(); });
-                }
+        case Binding::BindingType::Sampler: {
+            auto texture = addTextureOnce(b.textureId);
+            if (texture)
+                texture->boundAsSampler();
+            bind(
+                [binding = SamplerBinding{ b.id, b.name, std::move(texture),
+                     b.minFilter, b.magFilter, b.anisotropic, b.wrapModeX,
+                     b.wrapModeY, b.wrapModeZ, b.borderColor,
+                     b.comparisonFunc }](Bindings &scope) {
+                    scope.samplers[binding.name] = binding;
+                });
+            break;
         }
-    });
+        case Binding::BindingType::Image: {
+            auto texture = addTextureOnce(b.textureId);
+            if (texture)
+                texture->boundAsImage(b.level);
+            bind([binding = ImageBinding{ b.id, b.name,
+                            std::move(texture), b.level, b.layer,
+                            b.imageFormat }](Bindings &scope) {
+                scope.images[binding.name] = binding;
+            });
+            break;
+        }
+
+        case Binding::BindingType::TextureBuffer: {
+            bind(
+                [binding = ImageBinding{ b.id, b.name,
+                     addTextureBufferOnce(b.bufferId,
+                         addBufferOnce(b.bufferId),
+                         static_cast<Texture::Format>(b.imageFormat)),
+                     b.level, b.layer,
+                     b.imageFormat }](Bindings &scope) {
+                    scope.images[binding.name] = binding;
+                });
+            break;
+        }
+
+        case Binding::BindingType::Buffer:
+            bind([binding = BufferBinding{ b.id, b.name,
+                            addBufferOnce(b.bufferId), 0, "", "",
+                            0 }](Bindings &scope) {
+                scope.buffers[binding.name] = binding;
+            });
+            break;
+
+        case Binding::BindingType::BufferBlock:
+            if (auto block = sessionModel.findItem<Block>(b.blockId))
+                bind(
+                    [binding = BufferBinding{ b.id, b.name,
+                         addBufferOnce(block->parent->id), block->id,
+                         block->offset, block->rowCount,
+                         getBlockStride(*block) }](Bindings &scope) {
+                        scope.buffers[binding.name] = binding;
+                    });
+            else if (sourceId)
+                bind([](Bindings &) { });
+            break;
+
+        case Binding::BindingType::Subroutine:
+            bind([binding = SubroutineBinding{ b.id, b.name,
+                            b.subroutine }](Bindings &scope) {
+                scope.subroutines[binding.name] = binding;
+            });
+            break;
+
+        case Binding::BindingType::AccelerationStructure:
+            bind([binding = AccelerationStructureBinding{ b.id,
+                            b.name, addAccelerationStructureOnce(
+                                        b.accelerationStructureId) }](
+                           Bindings &scope) {
+                scope.accelerationStructures[binding.name] = binding;
+            });
+            break;
+        }
+    };
+
+    const auto makeLeafCall = [&](Call call, const Invocation &invocation) {
+        static_cast<CallResources &>(call) = invocation.resources.values;
+        const auto path = MessageList::scopedCallPath(invocation.path);
+        auto queueCall = std::make_shared<typename CommandQueue::Call>(
+            call, sessionModel.sessionItem());
+        const auto &kind = queueCall->kind();
+        if (kind.draw || kind.compute)
+            queueCall->setProgram(addProgramOnce(call.programId));
+        if (kind.draw) {
+            queueCall->setTarget(addTargetOnce(call.targetId));
+            if (!kind.mesh)
+                queueCall->setVextexStream(addVertexStreamOnce(call.vertexStreamId));
+            if (kind.indexed)
+                if (auto block = sessionModel.findItem<Block>(call.indexBufferBlockId))
+                    queueCall->setIndexBuffer(addBufferOnce(block->parent->id), *block);
+        }
+        if (kind.trace)
+            if (auto table = sessionModel.findItem<ShaderTable>(call.shaderTableId)) {
+                queueCall->setShaderTable(table);
+                queueCall->setProgram(addProgramOnce(table->programId));
+            }
+        if (kind.indirect)
+            if (auto block = sessionModel.findItem<Block>(call.indirectBufferBlockId))
+                queueCall->setIndirectBuffer(addBufferOnce(block->parent->id), *block);
+
+        switch (call.callType) {
+        case Call::CallType::ClearTexture:
+        case Call::CallType::CopyTexture:
+        case Call::CallType::SwapTextures: {
+            auto texture = addTextureOnce(call.textureId);
+            auto fromTexture = addTextureOnce(call.fromTextureId);
+            queueCall->setTextures(texture, fromTexture);
+            if (call.callType == Call::CallType::SwapTextures)
+                commandQueue.addTextureSwap(texture, fromTexture);
+            break;
+        }
+        case Call::CallType::ClearBuffer:
+        case Call::CallType::CopyBuffer:
+        case Call::CallType::SwapBuffers:
+            queueCall->setBuffers(addBufferOnce(call.bufferId),
+                addBufferOnce(call.fromBufferId));
+            break;
+        default: break;
+        }
+
+        return [this, &commandQueue, invocation, executeOn = call.executeOn,
+                   queueCall = std::move(queueCall)](BindingState &state) {
+            executeLeafCall<RenderSession>(commandQueue, *queueCall,
+                invocation, executeOn, state);
+        };
+    };
+
+    const auto builder = CommandBuilder{ *this, addBinding, makeLeafCall };
+    commandQueue.commands = builder.buildScope(sessionModel.sessionItem());
     commandQueue.prepareTextureSwaps();
 }
 
-template <typename CommandQueue>
-void RenderSessionBase::executeCommandQueue(CommandQueue &commandQueue) noexcept
+template <typename RenderSession, typename CommandQueue>
+void RenderSessionBase::executeLeafCall(CommandQueue &queue,
+    typename CommandQueue::Call &call, const Invocation &invocation,
+    Call::ExecuteOn executeOn, const BindingState &state)
 {
-    auto state = BindingState{ };
-    mNextCommandQueueIndex = 0;
-    while (mNextCommandQueueIndex < commandQueue.commands.size()) {
-        const auto index = mNextCommandQueueIndex++;
-        // executing command might call setNextCommandQueueIndex
-        commandQueue.commands[index](state);
+    const auto &kind = call.kind();
+    const auto scheduled = shouldExecute(invocation.gate, mEvaluationType)
+        && shouldExecuteCall(executeOn, kind.sound, mEvaluationType, mAudioChunkCount > 0);
+    auto inspected = inspectCall(invocation, scheduled);
+    if (!scheduled)
+        return;
+
+    const auto inspection = QScopedValueRollback(InspectedCall::current, inspected);
+    const auto capture = MessageCapture(inspected ? &inspected->messageIds : nullptr);
+    const auto path = MessageList::scopedCallPath(invocation.path);
+    auto merged = kind.usesBindings() ? prepareBindings(state, inspected) : Bindings{ };
+
+    auto &self = *static_cast<RenderSession *>(this);
+    const auto query = timeQueryCount();
+    const auto timing = inspected && self.beginTimeQuery(query);
+    if (timing)
+        mInspector->queries.append(inspected->id);
+
+    if (kind.sound) {
+        const auto size = getSoundBufferSize();
+        queue.context.soundWorkGroupCount = getSoundWorkGroupCount(size);
+        for (auto i = 0; i < mAudioChunkCount; ++i)
+            call.execute(queue.context,
+                prepareSoundChunkBindings(queue, merged, invocation.id, i, size),
+                mMessages, mScriptSession->engine());
+    } else {
+        call.execute(queue.context, std::move(merged), mMessages,
+            mScriptSession->engine());
     }
-    mMessages += mScriptSession->resetMessages();
+
+    if (timing)
+        self.endTimeQuery(query);
+    if (inspected && !inspected->programInterface.isEmpty())
+        mInspector->interfaces.insert(inspected->programId(), inspected->programInterface);
+    if (executeOn == Call::ExecuteOn::EveryEvaluation)
+        mUsedItems += call.usedItems();
 }
 
 template <typename CommandQueue>

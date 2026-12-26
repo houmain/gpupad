@@ -4,10 +4,11 @@
 #include "ui_CallProperties.h"
 #include <QDataWidgetMapper>
 
-CallProperties::CallProperties(PropertiesEditor *propertiesEditor)
+CallProperties::CallProperties(PropertiesEditor *propertiesEditor, bool group)
     : QWidget(propertiesEditor)
     , mPropertiesEditor(*propertiesEditor)
     , mUi(new Ui::CallProperties)
+    , mGroup(group)
 {
     mUi->setupUi(this);
 
@@ -22,29 +23,38 @@ CallProperties::CallProperties(PropertiesEditor *propertiesEditor)
     connect(mUi->primitiveType, &DataComboBox::currentDataChanged, this,
         &CallProperties::updateWidgets);
 
-    for (auto combobox :
-        { mUi->program, mUi->shaderTable, mUi->vertexStream, mUi->target, mUi->indexBufferBlock,
-            mUi->indirectBufferBlock, mUi->texture, mUi->fromTexture,
-            mUi->buffer, mUi->fromBuffer })
+    const auto resource = [this](ReferenceComboBox *box, Item::Type type) {
+        connect(box, &ReferenceComboBox::textRequired, [this](QVariant data) {
+            if (!data.toInt() && canInherit())
+                return tr("Inherit");
+            return mPropertiesEditor.getItemName(data.toInt());
+        });
+        connect(box, &ReferenceComboBox::listRequired, [this, type]() {
+            return mPropertiesEditor.getItemIds(type,
+                canInherit() || type == Item::Type::Stream);
+        });
+    };
+    resource(mUi->program, Item::Type::Program);
+    resource(mUi->vertexStream, Item::Type::Stream);
+    resource(mUi->target, Item::Type::Target);
+    resource(mUi->indexBufferBlock, Item::Type::Block);
+
+    for (auto combobox : { mUi->callGroup, mUi->shaderTable,
+             mUi->indirectBufferBlock, mUi->texture, mUi->fromTexture,
+             mUi->buffer, mUi->fromBuffer })
         connect(combobox, &ReferenceComboBox::textRequired,
             [this](QVariant data) {
                 return mPropertiesEditor.getItemName(data.toInt());
             });
 
-    connect(mUi->program, &ReferenceComboBox::listRequired,
-        [this]() { return mPropertiesEditor.getItemIds(Item::Type::Program); });
+    connect(mUi->callGroup, &ReferenceComboBox::listRequired, [this]() {
+        return mPropertiesEditor.getItemIds(Item::Type::CallGroup);
+    });
     connect(mUi->shaderTable, &ReferenceComboBox::listRequired, [this]() {
         return mPropertiesEditor.getItemIds(Item::Type::ShaderTable);
     });
-    connect(mUi->vertexStream, &ReferenceComboBox::listRequired, [this]() {
-        return mPropertiesEditor.getItemIds(Item::Type::Stream, true);
-    });
-    connect(mUi->target, &ReferenceComboBox::listRequired,
-        [this]() { return mPropertiesEditor.getItemIds(Item::Type::Target); });
-    for (auto block : { mUi->indexBufferBlock, mUi->indirectBufferBlock })
-        connect(block, &ReferenceComboBox::listRequired, [this]() {
-            return mPropertiesEditor.getItemIds(Item::Type::Block);
-        });
+    connect(mUi->indirectBufferBlock, &ReferenceComboBox::listRequired,
+        [this]() { return mPropertiesEditor.getItemIds(Item::Type::Block); });
     for (auto buffer : { mUi->buffer, mUi->fromBuffer })
         connect(buffer, &ReferenceComboBox::listRequired, [this]() {
             return mPropertiesEditor.getItemIds(Item::Type::Buffer);
@@ -95,7 +105,16 @@ TextureKind CallProperties::currentTextureKind() const
 void CallProperties::addMappings(QDataWidgetMapper &mapper)
 {
     mapper.addMapping(mUi->name, SessionModel::Name);
+    if (mGroup) {
+        mapper.addMapping(mUi->program, SessionModel::CallGroupProgramId);
+        mapper.addMapping(mUi->target, SessionModel::CallGroupTargetId);
+        mapper.addMapping(mUi->vertexStream, SessionModel::CallGroupVertexStreamId);
+        mapper.addMapping(mUi->indexBufferBlock,
+            SessionModel::CallGroupIndexBufferBlockId);
+        return;
+    }
     mapper.addMapping(mUi->type, SessionModel::CallType);
+    mapper.addMapping(mUi->callGroup, SessionModel::CallGroupId);
     mapper.addMapping(mUi->executeOn, SessionModel::CallExecuteOn);
 
     mapper.addMapping(mUi->program, SessionModel::CallProgramId);
@@ -133,22 +152,44 @@ void CallProperties::addMappings(QDataWidgetMapper &mapper)
     mapper.addMapping(mUi->fromBuffer, SessionModel::CallFromBufferId);
 }
 
+bool CallProperties::canInherit() const
+{
+    return mGroup || currentType() == Call::CallType::ExecuteCallGroup
+        || mPropertiesEditor.model().item<CallGroup>(
+            mPropertiesEditor.currentModelIndex().parent());
+}
+
+void CallProperties::updateInheritanceLabels()
+{
+    const auto label = canInherit() ? tr("Inherit") : QString();
+    for (auto box : { mUi->program, mUi->target, mUi->vertexStream,
+             mUi->indexBufferBlock })
+        box->setItemText(box->findData(0), label);
+}
+
 void CallProperties::updateWidgets()
 {
     const auto type = currentType();
-    const auto kind = currentCallKind();
+    const auto kind = mGroup ? CallKind{ } : currentCallKind();
+    const auto resources = mGroup || kind.executeGroup;
+    if (mGroup)
+        setFormVisibility(mUi->formLayout, mUi->labelType, mUi->type, false);
+    else if (sender() == mUi->type)
+        updateInheritanceLabels();
     setFormVisibility(mUi->formLayout, mUi->labelExecuteOn, mUi->executeOn,
-        !kind.sound);
+        !mGroup && !kind.sound);
+    setFormVisibility(mUi->formLayout, mUi->labelCallGroup, mUi->callGroup,
+        kind.executeGroup);
     setFormVisibility(mUi->formLayout, mUi->labelProgram, mUi->program,
-        kind.draw || kind.compute);
+        resources || kind.draw || kind.compute);
     setFormVisibility(mUi->formLayout, mUi->labelShaderTable,
         mUi->shaderTable, kind.trace);
     setFormVisibility(mUi->formLayout, mUi->labelTarget, mUi->target,
-        kind.draw);
+        resources || kind.draw);
     setFormVisibility(mUi->formLayout, mUi->labelVertexStream,
-        mUi->vertexStream, kind.draw && !kind.mesh);
+        mUi->vertexStream, resources || (kind.draw && !kind.mesh));
     setFormVisibility(mUi->formLayout, mUi->labelIndexBufferBlock,
-        mUi->indexBufferBlock, kind.indexed);
+        mUi->indexBufferBlock, resources || kind.indexed);
     setFormVisibility(mUi->formLayout, mUi->labelPrimitiveType,
         mUi->primitiveType, kind.draw && !kind.mesh);
     setFormVisibility(mUi->formLayout, mUi->labelIndirectBufferBlock,
@@ -156,7 +197,7 @@ void CallProperties::updateWidgets()
 
     setFormVisibility(mUi->formLayout, mUi->labelPatchVertices,
         mUi->patchVertices,
-        currentPrimitiveType() == Call::PrimitiveType::Patches);
+        kind.draw && !kind.mesh && currentPrimitiveType() == Call::PrimitiveType::Patches);
     setFormVisibility(mUi->formLayout, mUi->labelVertexCount, mUi->vertexCount,
         kind.draw && !kind.mesh && !kind.indirect);
     setFormVisibility(mUi->formLayout, mUi->labelInstanceCount,

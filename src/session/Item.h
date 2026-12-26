@@ -134,6 +134,10 @@ struct Record : Item
     ItemId closestHitShaderId{ };
 };
 
+struct BindingSet : Item
+{
+};
+
 struct Binding : Item
 {
     using BindingType = ItemEnums::BindingType;
@@ -150,6 +154,7 @@ struct Binding : Item
     ItemId bufferId{ };
     ItemId blockId{ };
     ItemId accelerationStructureId{ };
+    ItemId bindingSetId{ };
     int level{ };
     int layer{ -1 };
     Filter minFilter{ Filter::Nearest };
@@ -235,7 +240,28 @@ struct Attachment : Item
     unsigned int stencilBackWriteMask{ 0xFF };
 };
 
-struct Call : Item
+struct CallResources
+{
+    ItemId programId{ };
+    ItemId targetId{ };
+    ItemId vertexStreamId{ };
+    ItemId indexBufferBlockId{ };
+};
+
+struct ResolvedCallResources
+{
+    CallResources values;
+    CallResources sources;
+
+    void apply(const CallResources &resources, ItemId source);
+    void apply(const ResolvedCallResources &overrides);
+};
+
+struct CallGroup : Item, CallResources
+{
+};
+
+struct Call : Item, CallResources
 {
     using CallType = ItemEnums2::CallType;
     using PrimitiveType = ItemEnums::PrimitiveType;
@@ -244,16 +270,13 @@ struct Call : Item
     ExecuteOn executeOn{ ExecuteOn::EveryEvaluation };
     bool checked{ true };
     CallType callType{ };
-    ItemId programId{ };
+    ItemId callGroupId{ };
     ItemId shaderTableId{ };
-    ItemId targetId{ };
-    ItemId vertexStreamId{ };
 
     PrimitiveType primitiveType{ PrimitiveType::Triangles };
     QString count;
     QString first{ "0" };
 
-    ItemId indexBufferBlockId{ };
     QString baseVertex{ "0" };
 
     QString instanceCount{ "1" };
@@ -342,6 +365,9 @@ struct CallKind
     bool compute;
     bool sound;
     bool trace;
+    bool executeGroup;
+
+    bool usesBindings() const { return draw || compute || trace || executeGroup; }
 };
 
 QString getItemTypeName(Item::Type type);
@@ -448,6 +474,11 @@ inline Item::Type getItemType<Record>()
     return Item::Type::Record;
 }
 template <>
+inline Item::Type getItemType<BindingSet>()
+{
+    return Item::Type::BindingSet;
+}
+template <>
 inline Item::Type getItemType<Binding>()
 {
     return Item::Type::Binding;
@@ -471,6 +502,11 @@ template <>
 inline Item::Type getItemType<Attachment>()
 {
     return Item::Type::Attachment;
+}
+template <>
+inline Item::Type getItemType<CallGroup>()
+{
+    return Item::Type::CallGroup;
 }
 template <>
 inline Item::Type getItemType<Call>()

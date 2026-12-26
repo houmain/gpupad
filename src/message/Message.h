@@ -1,7 +1,6 @@
 #pragma once
 
 #include <QString>
-#include <chrono>
 #include <memory>
 
 using ItemId = int;
@@ -31,8 +30,6 @@ enum class MessageType {
     ShaderInfo,
     ShaderWarning,
     ShaderError,
-    TotalDuration,
-    CallDuration,
     CallFailed,
     ClearingTextureFailed,
     CopyingTextureFailed,
@@ -49,6 +46,8 @@ enum class MessageType {
     SwappingTexturesFailed,
     SwappingBuffersFailed,
     InvalidAttribute,
+    InvalidBindingSet,
+    InvalidCallGroup,
     InvalidSubroutine,
     InvalidIndexType,
     InvalidIndirectStride,
@@ -90,6 +89,7 @@ struct Message
     ItemId itemId;
     QString fileName;
     int line;
+    QString callPath;
 };
 
 using MessagePtr = std::shared_ptr<const Message>;
@@ -100,7 +100,6 @@ enum class MessageSeverity {
     Info,
 };
 
-QString formatDuration(const std::chrono::duration<double> &duration);
 MessageSeverity getMessageSeverity(const Message &message);
 QString getMessageSeverityText(const Message &message);
 QString getMessageText(const Message &message);

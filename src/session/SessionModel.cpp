@@ -23,23 +23,6 @@ namespace {
         return result;
     }
 
-    Item::Type defaultChildType(Item::Type type)
-    {
-        switch (type) {
-        case Item::Type::Buffer:                return Item::Type::Block;
-        case Item::Type::Block:                 return Item::Type::Field;
-        case Item::Type::Program:               return Item::Type::Shader;
-        case Item::Type::ShaderTable:           return Item::Type::Record;
-        case Item::Type::Record:                return Item::Type::Binding;
-        case Item::Type::Stream:                return Item::Type::Attribute;
-        case Item::Type::Target:                return Item::Type::Attachment;
-        case Item::Type::AccelerationStructure: return Item::Type::Instance;
-        case Item::Type::Instance:              return Item::Type::Geometry;
-        case Item::Type::GeometrySet:           return Item::Type::Geometry;
-        default:                                return Item::Type::Group;
-        }
-    }
-
     bool isFileItemType(Item::Type type)
     {
         switch (type) {
@@ -51,17 +34,35 @@ namespace {
         }
     }
 
-    bool hasValidProperties(const JsonObject &object, Item::Type defaultType,
+    bool validChildType(Item::Type parent, Item::Type type)
+    {
+        switch (parent) {
+        case Item::Type::CallGroup: return type == Item::Type::Call;
+        case Item::Type::BindingSet:
+        case Item::Type::Call:      return type == Item::Type::Binding;
+        default:                    return true;
+        }
+    }
+
+    bool hasValidProperties(const JsonObject &object, Item::Type parentType,
         const QString &path, QString *errorMessage)
     {
         auto ok = true;
         const auto explicitType = jsonValue<QString>(object, "type");
         const auto type = (object.count("type")
                 ? getItemTypeByName(explicitType, &ok)
-                : defaultType);
+                : SessionModelCore::getDefaultChildType(parentType));
         if (!ok) {
             *errorMessage =
                 QString("Unknown item type '%1' at %2").arg(explicitType, path);
+            return false;
+        }
+
+        if (!validChildType(parentType, type)) {
+            const auto expected = SessionModelCore::getDefaultChildType(parentType);
+            *errorMessage = QString("Expected a %1 in %2 at %3")
+                                .arg(getItemTypeName(expected),
+                                    getItemTypeName(parentType), path);
             return false;
         }
 
@@ -97,8 +98,7 @@ namespace {
                     *errorMessage = "Expected an Item object at " + childPath;
                     return false;
                 }
-                if (!hasValidProperties(*child, defaultChildType(type),
-                        childPath, errorMessage)) {
+                if (!hasValidProperties(*child, type, childPath, errorMessage)) {
                     return false;
                 }
             }
@@ -120,8 +120,7 @@ namespace {
                 *errorMessage = "Expected an Item object at " + path;
                 return false;
             }
-            if (!hasValidProperties(*object, defaultChildType(parentType), path,
-                    errorMessage)) {
+            if (!hasValidProperties(*object, parentType, path, errorMessage)) {
                 return false;
             }
         }
@@ -196,12 +195,15 @@ SessionModel::SessionModel(QObject *parent) : SessionModelCore(parent)
     mTypeIcons[Item::Type::ShaderTable] =
         QIcon::fromTheme("applications-system");
     mTypeIcons[Item::Type::Record] = QIcon::fromTheme("mail-attachment");
+    mTypeIcons[Item::Type::BindingSet] =
+        QIcon::fromTheme("format-justify-left");
     mTypeIcons[Item::Type::Binding] = QIcon::fromTheme("insert-text");
     mTypeIcons[Item::Type::Stream] =
         QIcon::fromTheme("media-playback-start-rtl");
     mTypeIcons[Item::Type::Attribute] = QIcon::fromTheme("mail-attachment");
     mTypeIcons[Item::Type::Target] = QIcon::fromTheme("video-display");
     mTypeIcons[Item::Type::Attachment] = QIcon::fromTheme("mail-attachment");
+    mTypeIcons[Item::Type::CallGroup] = QIcon::fromTheme("folder");
     mTypeIcons[Item::Type::Call] = QIcon::fromTheme("dialog-information");
     mTypeIcons[Item::Type::Script] =
         QIcon::fromTheme("accessories-text-editor");
@@ -264,6 +266,20 @@ QVariant SessionModel::data(const QModelIndex &index, int role) const
     }
 
     const auto &item = getItem(index);
+    if (role == Qt::DisplayRole && index.column() == Name) {
+        if (auto call = castItem<Call>(item);
+            call && call->callType == Call::CallType::ExecuteCallGroup) {
+            const auto group = findItem<CallGroup>(call->callGroupId);
+            return QStringLiteral("%1 \u2192 %2")
+                .arg(item.name, group ? group->name : tr("(missing)"));
+        }
+        if (auto binding = castItem<Binding>(item);
+            binding && binding->bindingType == Binding::BindingType::BindingSet) {
+            const auto set = findItem<BindingSet>(binding->bindingSetId);
+            return QStringLiteral("%1 \u2192 %2")
+                .arg(item.name, set ? set->name : tr("(missing)"));
+        }
+    }
     if (role == Qt::ForegroundRole) {
         if (mActiveItemIds.contains(item.id))
             return mActiveItemsColor;
@@ -296,6 +312,9 @@ Qt::ItemFlags SessionModel::flags(const QModelIndex &index) const
     case Item::Type::Texture:
     case Item::Type::Program:
     case Item::Type::ShaderTable:
+    case Item::Type::CallGroup:
+    case Item::Type::Call:
+    case Item::Type::BindingSet:
     case Item::Type::Record:
     case Item::Type::Stream:
     case Item::Type::Target:
@@ -745,8 +764,8 @@ void SessionModel::deserialize(const JsonObject &object,
     const auto type = (existingItem ? existingItem->type
             : object.count("type")
             ? getItemTypeByName(jsonValue<QString>(object, "type"), &ok)
-            : getDefaultChildType(parent));
-    if (!ok)
+            : getDefaultChildType(getItemType(parent)));
+    if (!ok || !validChildType(getItemType(parent), type))
         return;
 
     const auto isDynamicGroup =
@@ -932,6 +951,8 @@ bool SessionModel::shouldSerializeColumn(const Item &item,
             (binding.bindingType == Binding::BindingType::Subroutine);
         const auto accelerationStructure = (binding.bindingType
             == Binding::BindingType::AccelerationStructure);
+        result &= (column != BindingBindingSetId
+            || binding.bindingType == Binding::BindingType::BindingSet);
         result &= (column != BindingEditor || uniform);
         result &= (column != BindingValues || uniform);
         result &= (column != BindingTextureId || image || sampler);
@@ -995,13 +1016,17 @@ bool SessionModel::shouldSerializeColumn(const Item &item,
         const auto &call = static_cast<const Call &>(item);
         const auto kind = getKind(call);
         const auto callType = call.callType;
-        result &= (column != CallProgramId || kind.draw || kind.compute);
+        result &= (column != CallGroupId || kind.executeGroup);
+        result &= (column != CallProgramId || kind.draw || kind.compute
+            || kind.executeGroup);
         result &= (column != CallShaderTableId || kind.trace);
-        result &= (column != CallTargetId || kind.draw);
-        result &= (column != CallVertexStreamId || (kind.draw && !kind.mesh));
+        result &= (column != CallTargetId || kind.draw || kind.executeGroup);
+        result &= (column != CallVertexStreamId || kind.executeGroup
+            || (kind.draw && !kind.mesh));
         result &= (column != CallPrimitiveType || (kind.draw && !kind.mesh));
         result &= (column != CallPatchVertices || kind.patches);
-        result &= (column != CallIndexBufferBlockId || kind.indexed);
+        result &= (column != CallIndexBufferBlockId || kind.indexed
+            || kind.executeGroup);
         result &= (column != CallCount
             || ((kind.draw && !kind.mesh) && !kind.indirect));
         result &= (column != CallFirst

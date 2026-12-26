@@ -53,6 +53,7 @@
     ADD(BindingBufferId, Binding, bufferId)                                   \
     ADD(BindingBlockId, Binding, blockId)                                     \
     ADD(BindingAccelerationStructureId, Binding, accelerationStructureId)     \
+    ADD(BindingBindingSetId, Binding, bindingSetId)                           \
     ADD(BindingLevel, Binding, level)                                         \
     ADD(BindingLayer, Binding, layer)                                         \
     ADD(BindingImageFormat, Binding, imageFormat)                             \
@@ -110,6 +111,11 @@
     ADD(TargetDefaultHeight, Target, defaultHeight)                           \
     ADD(TargetDefaultLayers, Target, defaultLayers)                           \
     ADD(TargetDefaultSamples, Target, defaultSamples)                         \
+    ADD(CallGroupProgramId, CallGroup, programId)                             \
+    ADD(CallGroupTargetId, CallGroup, targetId)                               \
+    ADD(CallGroupVertexStreamId, CallGroup, vertexStreamId)                   \
+    ADD(CallGroupIndexBufferBlockId, CallGroup, indexBufferBlockId)           \
+    ADD(CallGroupId, Call, callGroupId)                                       \
     ADD(CallChecked, Call, checked)                                           \
     ADD(CallType, Call, callType)                                             \
     ADD(CallProgramId, Call, programId)                                       \

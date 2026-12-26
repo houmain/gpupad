@@ -1,10 +1,12 @@
 #include "MessageList.h"
+#include "MessageCapture.h"
 #include <QMutex>
 #include <atomic>
 #include <memory>
 #include <utility>
 
 namespace {
+    thread_local QString gCallPath;
     QMutex gMessagesMutex;
     QList<std::weak_ptr<const Message>> gMessages;
     MessageId gNextMessageId{ 1 };
@@ -43,17 +45,23 @@ namespace {
     }
 } // namespace
 
+QScopedValueRollback<QString> MessageList::scopedCallPath(const QString &path)
+{
+    return QScopedValueRollback<QString>(gCallPath, path);
+}
+
 MessagePtr MessageList::makeMessage(ItemId itemId, MessageType type,
     QString text, QString fileName, int line)
 {
     QMutexLocker lock(&gMessagesMutex);
     const auto messagePtr =
         MessagePtr(new Message{ gNextMessageId++, type, std::move(text), itemId,
-                       std::move(fileName), line },
+                       std::move(fileName), line, gCallPath },
             [](const Message *message) {
                 delete message;
                 markMessagesChanged();
             });
+    MessageCapture::record(messagePtr->id);
     gMessages.append(messagePtr);
     markMessagesChanged();
     return messagePtr;

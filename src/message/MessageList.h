@@ -2,6 +2,7 @@
 
 #include "Message.h"
 #include <QList>
+#include <QScopedValueRollback>
 
 struct MessagesSnapshot : QList<Message>
 {
@@ -11,6 +12,7 @@ struct MessagesSnapshot : QList<Message>
 class MessageList : QList<MessagePtr>
 {
 public:
+    static QScopedValueRollback<QString> scopedCallPath(const QString &path);
     static MessagePtr makeMessage(ItemId itemId, MessageType type, QString text,
         QString fileName, int line);
     static MessagesSnapshot getMessagesSnapshot();

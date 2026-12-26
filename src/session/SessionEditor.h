@@ -70,11 +70,13 @@ private:
     QAction *mAddShaderAction{};
     QAction *mAddShaderTableAction{};
     QAction *mAddRecordAction{};
+    QAction *mAddBindingSetAction{ };
     QAction *mAddBindingAction{};
     QAction *mAddStreamAction{};
     QAction *mAddAttributeAction{};
     QAction *mAddTargetAction{};
     QAction *mAddAttachmentAction{};
+    QAction *mAddCallGroupAction{ };
     QAction *mAddCallAction{};
     QAction *mAddScriptAction{};
     QAction *mAddAccelerationStructureAction{};

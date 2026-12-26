@@ -17,8 +17,8 @@ public:
     void finish() override;
     void release() override;
     quint64 getTextureHandle(ItemId itemId) override;
-    std::vector<Duration> resetTimeQueries(size_t count) override;
-    std::shared_ptr<void> beginTimeQuery(size_t index) override;
+    bool beginTimeQuery(size_t index);
+    void endTimeQuery(size_t index);
 
 private:
     void createCommandQueue();

@@ -9,10 +9,14 @@
 #include "D3DAccelerationStructure.h"
 #include "D3DGeometrySet.h"
 #include "render/RenderSessionBase_CommandQueue.h"
-#include <QStack>
-#include <deque>
 #include <functional>
 #include <type_traits>
+
+namespace {
+    // Allocate timestamp pairs in pages as calls execute. Previously recorded
+    // commands can keep referencing their pages as the recording grows.
+    static constexpr size_t timeQueriesPerPage = 256;
+} // namespace
 
 struct D3DRenderSession::CommandQueue
 {
@@ -28,7 +32,7 @@ struct D3DRenderSession::CommandQueue
     std::map<ItemId, D3DAccelerationStructure> accelerationStructures;
     std::map<SoundBufferKey, D3DBuffer> soundBuffers;
     std::map<AudioTextureKey, D3DTexture> audioTextures;
-    std::deque<Command> commands;
+    Commands commands;
     std::vector<D3DProgram> failedPrograms;
 
     void addTextureSwap(D3DTexture *, D3DTexture *) { }
@@ -76,59 +80,46 @@ void D3DRenderSession::createCommandQueue()
         D3D12_COMMAND_LIST_TYPE_DIRECT, mCommandAllocator.Get(), nullptr,
         IID_PPV_ARGS(&context.graphicsCommandList)));
     AssertIfFailed(context.graphicsCommandList->Close());
+}
 
-    if (!mTimeQueryHeap) {
-        const auto queryHeapDesc = D3D12_QUERY_HEAP_DESC{
+bool D3DRenderSession::beginTimeQuery(size_t index)
+{
+    auto &context = mCommandQueue->context;
+    const auto page = index / timeQueriesPerPage;
+    if (page == mTimeQueryPages.size()) {
+        if (!mTimestampFrequency
+            && (FAILED(context.queue.GetTimestampFrequency(&mTimestampFrequency))
+                || !mTimestampFrequency))
+            return false;
+
+        auto queries = TimeQueryPage{};
+        const auto desc = D3D12_QUERY_HEAP_DESC{
             .Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP,
-            .Count = maxTimeQueries * 2,
+            .Count = timeQueriesPerPage * 2,
         };
-        context.device.CreateQueryHeap(&queryHeapDesc,
-            IID_PPV_ARGS(&mTimeQueryHeap));
-
-        const auto stagingHeapProperties =
-            CD3DX12_HEAP_PROPERTIES(D3D12_HEAP_TYPE_READBACK);
-        const auto stagingBufferDesc = CD3DX12_RESOURCE_DESC::Buffer(
-            sizeof(uint64_t) * queryHeapDesc.Count);
-        AssertIfFailed(context.device.CreateCommittedResource(
-            &stagingHeapProperties, D3D12_HEAP_FLAG_NONE, &stagingBufferDesc,
-            D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
-            IID_PPV_ARGS(&mTimeQueryResolveBuffer)));
+        if (FAILED(context.device.CreateQueryHeap(&desc,
+                IID_PPV_ARGS(&queries.heap))))
+            return false;
+        const auto properties = CD3DX12_HEAP_PROPERTIES(D3D12_HEAP_TYPE_READBACK);
+        const auto buffer = CD3DX12_RESOURCE_DESC::Buffer(
+            sizeof(uint64_t) * desc.Count);
+        if (FAILED(context.device.CreateCommittedResource(&properties,
+                D3D12_HEAP_FLAG_NONE, &buffer, D3D12_RESOURCE_STATE_COPY_DEST,
+                nullptr, IID_PPV_ARGS(&queries.readback))))
+            return false;
+        mTimeQueryPages.push_back(std::move(queries));
     }
+
+    context.graphicsCommandList->EndQuery(mTimeQueryPages[page].heap.Get(),
+        D3D12_QUERY_TYPE_TIMESTAMP, static_cast<UINT>(index % timeQueriesPerPage * 2));
+    return true;
 }
 
-std::vector<Duration> D3DRenderSession::resetTimeQueries(size_t count)
+void D3DRenderSession::endTimeQuery(size_t index)
 {
-    Q_ASSERT(count <= maxTimeQueries);
-    if (!count)
-        return {};
-
-    auto mappedData = std::add_pointer_t<void>{ };
-    AssertIfFailed(mTimeQueryResolveBuffer->Map(0, nullptr, &mappedData));
-    const auto *timestamps = static_cast<const uint64_t *>(mappedData);
-    if (!timestamps)
-        return { };
-
-    auto durations = std::vector<Duration>();
-    durations.reserve(count);
-    for (auto i = 0u; i < count; ++i)
-        durations.push_back(std::chrono::nanoseconds(
-            timestamps[i * 2 + 1] - timestamps[i * 2]));
-
-    mTimeQueryResolveBuffer->Unmap(0, nullptr);
-    return durations;
-}
-
-std::shared_ptr<void> D3DRenderSession::beginTimeQuery(size_t index)
-{
-    Q_ASSERT(index < maxTimeQueries);
-    mCommandQueue->context.graphicsCommandList->EndQuery(mTimeQueryHeap.Get(),
-        D3D12_QUERY_TYPE_TIMESTAMP, static_cast<UINT>(index * 2));
-
-    return std::shared_ptr<void>(nullptr, [this, index](void *) {
-        mCommandQueue->context.graphicsCommandList->EndQuery(
-            mTimeQueryHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP,
-            static_cast<UINT>(index * 2 + 1));
-    });
+    const auto &page = mTimeQueryPages[index / timeQueriesPerPage];
+    mCommandQueue->context.graphicsCommandList->EndQuery(page.heap.Get(),
+        D3D12_QUERY_TYPE_TIMESTAMP, static_cast<UINT>(index % timeQueriesPerPage * 2 + 1));
 }
 
 void D3DRenderSession::render()
@@ -154,18 +145,21 @@ void D3DRenderSession::render()
         context.graphicsCommandList->Reset(mCommandAllocator.Get(), nullptr));
     ++context.frameIndex;
 
-    executeCommandQueue(*mCommandQueue);
+    executeCommands(mCommandQueue->commands);
 
     beginDownloadModifiedResources(*mCommandQueue);
 
     for (auto &[itemId, texture] : mCommandQueue->textures)
         texture.prepareExternalRead(context);
 
-    if (const auto queryCount = timeQueryCount())
-        context.graphicsCommandList->ResolveQueryData(mTimeQueryHeap.Get(),
-            D3D12_QUERY_TYPE_TIMESTAMP, 0,
-            static_cast<UINT>(queryCount * 2), mTimeQueryResolveBuffer.Get(),
-            0);
+    const auto queryCount = timeQueryCount();
+    for (auto first = size_t{}; first < queryCount; first += timeQueriesPerPage) {
+        const auto &page = mTimeQueryPages[first / timeQueriesPerPage];
+        const auto count = std::min(queryCount - first, timeQueriesPerPage);
+        context.graphicsCommandList->ResolveQueryData(page.heap.Get(),
+            D3D12_QUERY_TYPE_TIMESTAMP, 0, static_cast<UINT>(count * 2),
+            page.readback.Get(), 0);
+    }
 
     AssertIfFailed(context.graphicsCommandList->Close());
     auto commandLists =
@@ -189,7 +183,21 @@ void D3DRenderSession::render()
     }
 
     context.stagingBuffers.clear();
-    obtainTimeQueryResults();
+    for (auto first = size_t{}; first < queryCount; first += timeQueriesPerPage) {
+        const auto &page = mTimeQueryPages[first / timeQueriesPerPage];
+        const auto count = std::min(queryCount - first, timeQueriesPerPage);
+        void *data = nullptr;
+        const auto range = D3D12_RANGE{ 0, count * 2 * sizeof(uint64_t) };
+        if (FAILED(page.readback->Map(0, &range, &data)))
+            continue;
+        const auto timestamps = static_cast<const uint64_t *>(data);
+        for (auto i = size_t{}; i < count; ++i) {
+            const auto ticks = timestamps[i * 2 + 1] - timestamps[i * 2];
+            setTimeQueryResult(first + i, static_cast<double>(ticks) / mTimestampFrequency);
+        }
+        const auto noWrites = D3D12_RANGE{};
+        page.readback->Unmap(0, &noWrites);
+    }
 }
 
 void D3DRenderSession::finish()
@@ -202,6 +210,8 @@ void D3DRenderSession::finish()
 
 void D3DRenderSession::release()
 {
+    mTimeQueryPages.clear();
+    mTimestampFrequency = 0;
     mCommandAllocator.Reset();
     mFence.Reset();
     if (mFenceEvent) {

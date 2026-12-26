@@ -1,5 +1,6 @@
 
 #include "RenderSessionBase.h"
+#include "Inspector.h"
 #include "BufferBase.h"
 #include "FileCache.h"
 #include "InputState.h"
@@ -15,7 +16,6 @@
 #include "media/MediaFrameWriter.h"
 #include "media/SoundOutput.h"
 #include <QScopeGuard>
-#include <QStack>
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -167,11 +167,8 @@ int RenderSessionBase::getSoundWorkGroupCount(int bufferSize) const
 
 bool RenderSessionBase::hasAudio() const
 {
-    auto result = Singletons::mediaManager().hasAudio();
-    mSessionModelCopy.forEachItem<Call>([&](const Call &call) {
-        result |= call.checked && call.callType == Call::CallType::ComputeSound;
-    });
-    return result;
+    return Singletons::mediaManager().hasAudio()
+        || hasSoundCalls(mSessionModelCopy, mEvaluationType);
 }
 
 void RenderSessionBase::prepareAudioGeneration()
@@ -265,30 +262,6 @@ uint64_t RenderSessionBase::advanceVisualAudioSampleBase()
     return mVisualAudioSampleBase;
 }
 
-Bindings RenderSessionBase::mergeBindings(const BindingState &state)
-{
-    auto merged = Bindings{ };
-    for (const Bindings &scope : state) {
-        for (const auto &[name, binding] : scope.uniforms)
-            merged.uniforms[name] = binding;
-        for (const auto &[name, binding] : scope.samplers)
-            if (binding.texture)
-                merged.samplers[name] = binding;
-        for (const auto &[name, binding] : scope.images)
-            if (binding.texture)
-                merged.images[name] = binding;
-        for (const auto &[name, binding] : scope.buffers)
-            if (binding.buffer)
-                merged.buffers[name] = binding;
-        for (const auto &[name, binding] : scope.subroutines)
-            merged.subroutines[name] = binding;
-        for (const auto &[name, binding] : scope.accelerationStructures)
-            if (binding.accelerationStructure)
-                merged.accelerationStructures[name] = binding;
-    }
-    return merged;
-}
-
 void RenderSessionBase::prepareSoundBuffer(Bindings &bindings,
     ItemId callItemId, int chunkIndex, BufferBase &buffer) const
 {
@@ -364,29 +337,14 @@ void RenderSessionBase::configure()
 
     // collect items to evaluate, since doing so can modify list
     auto itemsToEvaluate = QVector<const Item *>();
-    auto recordBindings = QVector<const Binding *>();
-    auto activeShaderTables = QSet<ItemId>();
-    mSessionModelCopy.forEachItem<Call>([&](const Call &call) {
-        if (call.checked && getKind(call).trace
-            && shouldExecute(call.executeOn, mEvaluationType))
-            activeShaderTables.insert(call.shaderTableId);
-    });
     mSessionModelCopy.forEachItem([&](const Item &item) {
         if (auto script = castItem<Script>(item)) {
             if (shouldExecute(script->executeOn, mEvaluationType))
                 itemsToEvaluate.append(script);
         } else if (auto binding = castItem<Binding>(item)) {
-            if (binding->bindingType == Binding::BindingType::Uniform) {
-                if (binding->parent
-                    && binding->parent->type == Item::Type::Record) {
-                    if (binding->parent->parent
-                        && activeShaderTables.contains(
-                            binding->parent->parent->id))
-                        recordBindings.append(binding);
-                } else {
-                    itemsToEvaluate.append(binding);
-                }
-            }
+            if (castItem<ScopeItem>(binding->parent)
+                && binding->bindingType == Binding::BindingType::Uniform)
+                itemsToEvaluate.append(binding);
         }
     });
 
@@ -403,9 +361,13 @@ void RenderSessionBase::configure()
         }
     }
 
-    // Record bindings may use globals established by scripts and ordinary
-    // bindings, but record-local names must not overwrite those globals.
-    for (const auto *binding : std::as_const(recordBindings))
+    // Scripts can generate calls and references. Plan after they have run,
+    // while local uniform expressions still have access to the session.
+    auto plan = planCalls(mSessionModelCopy, mEvaluationType,
+        mAudioChunkCount > 0, mUsedItems, mMessages);
+    mCallGroups = std::move(plan.groups);
+    mBindingSets = std::move(plan.bindingSets);
+    for (const auto *binding : std::as_const(plan.uniforms))
         evaluateBindingValues(*binding, scriptEngine, false);
 }
 
@@ -487,11 +449,6 @@ bool RenderSessionBase::usesViewportSize(const QString &fileName) const
     return (mScriptSession && mScriptSession->usesViewportSize(fileName));
 }
 
-void RenderSessionBase::setNextCommandQueueIndex(size_t index)
-{
-    mNextCommandQueueIndex = index;
-}
-
 int RenderSessionBase::getBufferSize(const Buffer &buffer)
 {
     auto size = 1;
@@ -522,12 +479,15 @@ void RenderSessionBase::updateCachedProperties(ItemId itemId, QList<int> values)
     mPropertyCache[itemId] = values;
 }
 
-std::optional<size_t> RenderSessionBase::addTimeQuery(ItemId callId)
+size_t RenderSessionBase::timeQueryCount() const
 {
-    if (mTimeQueryCallIds.size() >= maxTimeQueries)
-        return std::nullopt;
-    mTimeQueryCallIds.push_back(callId);
-    return mTimeQueryCallIds.size() - 1;
+    return mInspector ? mInspector->queries.size() : 0;
+}
+
+void RenderSessionBase::setTimeQueryResult(size_t index, double seconds)
+{
+    const auto id = mInspector->queries.at(index);
+    mInspector->calls[id - 1].duration = seconds;
 }
 
 void RenderSessionBase::evaluateBlockProperties(const Block &block, int *offset,
@@ -607,21 +567,4 @@ void RenderSessionBase::evaluateTargetProperties(const Target &target,
     } else {
         evaluate(Singletons::defaultScriptEngine());
     }
-}
-
-void RenderSessionBase::obtainTimeQueryResults()
-{
-    mTimeQueryMessages.clear();
-    auto total = std::chrono::duration<double>::zero();
-    for (const auto &duration : resetTimeQueries(timeQueryCount())) {
-        const auto itemId = mTimeQueryCallIds[mTimeQueryMessages.size()];
-        mTimeQueryMessages.insert(itemId, MessageType::CallDuration,
-            formatDuration(duration));
-        total += duration;
-    }
-    mTimeQueryCallIds.clear();
-
-    if (mTimeQueryMessages.size() > 1)
-        mTimeQueryMessages.insert(MessageType::TotalDuration,
-            formatDuration(total));
 }

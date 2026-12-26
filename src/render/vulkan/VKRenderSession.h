@@ -3,7 +3,6 @@
 
 #  include "render/RenderSessionBase.h"
 #  include "VKContext.h"
-#  include <vector>
 
 class VKDevice;
 
@@ -20,8 +19,8 @@ public:
     void release() override;
     quint64 getBufferHandle(ItemId itemId) override;
     KDGpu::Device &device();
-    std::vector<Duration> resetTimeQueries(size_t count) override;
-    std::shared_ptr<void> beginTimeQuery(size_t index) override;
+    bool beginTimeQuery(size_t index);
+    void endTimeQuery(size_t index);
 
 private:
     VKDevice &vkDevice();
@@ -29,7 +28,7 @@ private:
 
     std::unique_ptr<CommandQueue> mCommandQueue;
     std::unique_ptr<CommandQueue> mPrevCommandQueue;
-    KDGpu::TimestampQueryRecorder mTimestampQueries;
+    std::optional<KDGpu::TimestampQueryRecorder> mTimestampQueries;
 };
 
 #endif // defined(VULKAN_ENABLED)

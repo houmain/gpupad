@@ -299,7 +299,7 @@ bool VKPipeline::updatePushConstants(ScriptEngine &scriptEngine)
                 }
 
                 auto &buffer = static_cast<VKBuffer &>(*bufferBinding->buffer);
-                mUsedItems += bufferBinding->bindingItemId;
+                useBinding(bufferBinding->bindingItemId);
                 mUsedItems += bufferBinding->blockItemId;
                 mUsedItems += buffer.usedItems();
 
@@ -816,11 +816,13 @@ bool VKPipeline::updateBindings(VKContext &context, ScriptEngine &scriptEngine)
             return false;
         }
 
-        bindGroup.bindGroup = context.device.createBindGroup({
+        // A later iteration can reuse the pipeline before this draw is submitted.
+        context.bindGroups.push_back(context.device.createBindGroup({
             .layout = mBindGroupLayouts[i],
             .resources = bindGroup.resources,
             .maxVariableArrayLength = bindGroup.maxVariableArrayLength,
-        });
+        }));
+        bindGroup.bindGroup = context.bindGroups.back().handle();
     }
     return true;
 }
@@ -836,7 +838,7 @@ MessageType VKPipeline::updateBindings(VKContext &context,
             if (!bufferBinding->buffer)
                 return MessageType::BufferNotSet;
             auto &buffer = static_cast<VKBuffer &>(*bufferBinding->buffer);
-            mUsedItems += bufferBinding->bindingItemId;
+            useBinding(bufferBinding->bindingItemId);
             mUsedItems += bufferBinding->blockItemId;
             mUsedItems += buffer.usedItems();
 
@@ -905,7 +907,7 @@ MessageType VKPipeline::updateBindings(VKContext &context,
             buffer = static_cast<VKBuffer *>(bufferBinding->buffer);
             std::tie(offset, size) =
                 getBufferBindingOffsetSize(*bufferBinding, scriptEngine);
-            mUsedItems += bufferBinding->bindingItemId;
+            useBinding(bufferBinding->bindingItemId);
             mUsedItems += buffer->usedItems();
         }
         if (!buffer)
@@ -938,7 +940,7 @@ MessageType VKPipeline::updateBindings(VKContext &context,
         if (!samplerBinding)
             return MessageType::SamplerNotSet;
 
-        mUsedItems += samplerBinding->bindingItemId;
+        useBinding(samplerBinding->bindingItemId);
 
         const auto &sampler = getSampler(context, *samplerBinding);
 
@@ -997,7 +999,7 @@ MessageType VKPipeline::updateBindings(VKContext &context,
             return MessageType::ImageNotSet;
         texture->boundAsImage(imageBinding->level);
 
-        mUsedItems += imageBinding->bindingItemId;
+        useBinding(imageBinding->bindingItemId);
         mUsedItems += texture->itemId();
 
         setBindGroupResource(desc.set, isVariableLengthArray,
@@ -1031,7 +1033,7 @@ MessageType VKPipeline::updateBindings(VKContext &context,
         if (writeable)
             addWritableBuffer(buffer);
 
-        mUsedItems += imageBinding->bindingItemId;
+        useBinding(imageBinding->bindingItemId);
         mUsedItems += texture->itemId();
         setBindGroupResource(desc.set, isVariableLengthArray,
             {
@@ -1056,7 +1058,7 @@ MessageType VKPipeline::updateBindings(VKContext &context,
             return MessageType::AccelerationStructureNotAssigned;
 
         accelerationStructure->prepare(context, scriptEngine);
-        mUsedItems += binding->bindingItemId;
+        useBinding(binding->bindingItemId);
         mUsedItems += accelerationStructure->usedItems();
         const auto &topLevelAs = accelerationStructure->topLevelAs();
         if (!topLevelAs.isValid())

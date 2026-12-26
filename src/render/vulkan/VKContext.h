@@ -43,6 +43,7 @@ struct VKContext
     ktxVulkanDeviceInfo &ktxDeviceInfo;
     std::vector<KDGpu::CommandBuffer> commandBuffers;
     std::optional<KDGpu::CommandRecorder> commandRecorder;
+    std::vector<KDGpu::BindGroup> bindGroups;
     std::vector<KDGpu::Buffer> stagingBuffers;
     std::vector<KDGpu::AccelerationStructure> stagingAccelerationStructures;
     uint32_t soundWorkGroupCount{ };
