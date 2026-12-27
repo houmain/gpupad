@@ -13,6 +13,7 @@ namespace ItemEnums {
         Block,
         Field,
         Texture,
+        Sampler,
         Program,
         Shader,
         ShaderTable,
@@ -200,10 +201,6 @@ namespace ItemEnums {
     enum TextureFilter {
         Nearest = 0x2600,
         Linear = 0x2601,
-        NearestMipMapNearest = 0x2700,
-        NearestMipMapLinear = 0x2702,
-        LinearMipMapNearest = 0x2701,
-        LinearMipMapLinear = 0x2703,
     };
     Q_ENUM_NS(TextureFilter)
 
@@ -252,6 +249,7 @@ namespace ItemEnums {
 
     enum BindingType {
         Uniform,
+        Texture,
         Sampler,
         Buffer,
         BufferBlock,
@@ -456,6 +454,9 @@ namespace ItemEnums {
 // enums moved to another namespace because of name clashes
 namespace ItemEnums2 {
     Q_NAMESPACE
+
+    enum MipFilter { Disabled, Nearest, Linear };
+    Q_ENUM_NS(MipFilter)
 
     enum CallType {
         Draw, // glDrawArrays(InstancedBaseInstance)

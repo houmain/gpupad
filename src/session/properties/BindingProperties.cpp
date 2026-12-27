@@ -104,28 +104,6 @@ BindingProperties::BindingProperties(PropertiesEditor *propertiesEditor)
             { "Color", Binding::Editor::Color },
         });
 
-    fillComboBox<Binding::Filter>(mUi->minFilter,
-        {
-            { "Nearest", Binding::Filter::Nearest },
-            { "Linear", Binding::Filter::Linear },
-            { "Nearest MipMap-Nearest", Binding::Filter::NearestMipMapNearest },
-            { "Nearest MipMap-Linear", Binding::Filter::NearestMipMapLinear },
-            { "Linear MipMap-Nearest", Binding::Filter::LinearMipMapNearest },
-            { "Linear MipMap-Linear", Binding::Filter::LinearMipMapLinear },
-        });
-
-    fillComboBox<Binding::Filter>(mUi->magFilter,
-        {
-            { "Nearest", Binding::Filter::Nearest },
-            { "Linear", Binding::Filter::Linear },
-        });
-
-    fillComboBox<Binding::WrapMode>(mUi->wrapModeX);
-    mUi->wrapModeY->setModel(mUi->wrapModeX->model());
-    mUi->wrapModeZ->setModel(mUi->wrapModeX->model());
-
-    fillComboBox<Binding::ComparisonFunc>(mUi->comparisonFunc);
-
     connect(mUi->type, &DataComboBox::currentDataChanged, this,
         &BindingProperties::updateWidgets);
     connect(mUi->editor, &DataComboBox::currentDataChanged, this,
@@ -139,6 +117,13 @@ BindingProperties::BindingProperties(PropertiesEditor *propertiesEditor)
         &BindingProperties::updateWidgets);
     connect(mUi->texture, &ReferenceComboBox::listRequired, [this]() {
         return mPropertiesEditor.getItemIds(Item::Type::Texture, true);
+    });
+    connect(mUi->sampler, &ReferenceComboBox::listRequired, [this]() {
+        return mPropertiesEditor.getItemIds(Item::Type::Sampler, true);
+    });
+    connect(mUi->sampler, &ReferenceComboBox::textRequired, [this](QVariant id) {
+        return id.toInt() ? mPropertiesEditor.getItemName(id.toInt())
+                          : tr("Default");
     });
     connect(mUi->buffer, &ReferenceComboBox::listRequired,
         [this]() { return mPropertiesEditor.getItemIds(Item::Type::Buffer); });
@@ -186,14 +171,7 @@ void BindingProperties::addMappings(QDataWidgetMapper &mapper)
         SessionModel::BindingAccelerationStructureId);
     mapper.addMapping(mUi->level, SessionModel::BindingLevel);
     mapper.addMapping(mUi->layer, SessionModel::BindingLayer);
-    mapper.addMapping(mUi->minFilter, SessionModel::BindingMinFilter);
-    mapper.addMapping(mUi->magFilter, SessionModel::BindingMagFilter);
-    mapper.addMapping(mUi->anisotropic, SessionModel::BindingAnisotropic);
-    mapper.addMapping(mUi->wrapModeX, SessionModel::BindingWrapModeX);
-    mapper.addMapping(mUi->wrapModeY, SessionModel::BindingWrapModeY);
-    mapper.addMapping(mUi->wrapModeZ, SessionModel::BindingWrapModeZ);
-    mapper.addMapping(mUi->borderColor, SessionModel::BindingBorderColor);
-    mapper.addMapping(mUi->comparisonFunc, SessionModel::BindingComparisonFunc);
+    mapper.addMapping(mUi->sampler, SessionModel::BindingSamplerId);
     mapper.addMapping(mUi->subroutine, SessionModel::BindingSubroutine);
     mapper.addMapping(this, SessionModel::BindingValues);
     mapper.addMapping(mUi->imageFormat, SessionModel::BindingImageFormat);
@@ -216,8 +194,7 @@ TextureKind BindingProperties::currentTextureKind() const
     if (auto texture = mPropertiesEditor.model().findItem<Texture>(itemId))
         return getKind(*texture);
 
-    // sampler without texture
-    return TextureKind{ 2, true };
+    return { };
 }
 
 int BindingProperties::getTextureStride(QVariant textureId) const
@@ -262,6 +239,7 @@ void BindingProperties::updateWidgets()
     const auto type = currentType();
     const auto editor = currentEditor();
     const auto uniform = (type == Binding::BindingType::Uniform);
+    const auto texture = (type == Binding::BindingType::Texture);
     const auto sampler = (type == Binding::BindingType::Sampler);
     const auto image = (type == Binding::BindingType::Image);
     const auto textureBuffer = (type == Binding::BindingType::TextureBuffer);
@@ -285,7 +263,9 @@ void BindingProperties::updateWidgets()
     mUi->expressions->setValues(mValues);
 
     setFormVisibility(mUi->formLayout, mUi->labelTexture, mUi->texture,
-        image || sampler);
+        image || texture);
+    setFormVisibility(mUi->formLayout, mUi->labelSampler, mUi->sampler,
+        texture || sampler);
     setFormVisibility(mUi->formLayout, mUi->labelBuffer, mUi->buffer,
         buffer || textureBuffer);
     setFormVisibility(mUi->formLayout, mUi->labelBlock, mUi->block, block);
@@ -294,8 +274,7 @@ void BindingProperties::updateWidgets()
     setFormVisibility(mUi->formLayout, mUi->labelAccelerationStructure,
         mUi->accelerationStructure, accelerationStructure);
 
-    const auto textureKind =
-        (image || sampler ? currentTextureKind() : TextureKind{ });
+    const auto textureKind = (image ? currentTextureKind() : TextureKind{ });
     setFormVisibility(mUi->formLayout, mUi->labelLevel, mUi->level, image);
     setFormVisibility(mUi->formLayout, mUi->labelLayer, mUi->layerWidget,
         textureKind.array || textureKind.dimensions == 3
@@ -309,23 +288,6 @@ void BindingProperties::updateWidgets()
     filterImageFormats(stride);
     setFormVisibility(mUi->formLayout, mUi->labelImageFormat, mUi->imageFormat,
         stride);
-
-    setFormVisibility(mUi->formLayout, mUi->labelWrapModeX, mUi->wrapModeX,
-        sampler && textureKind.dimensions > 0);
-    setFormVisibility(mUi->formLayout, mUi->labelWrapModeY, mUi->wrapModeY,
-        sampler && textureKind.dimensions > 1);
-    setFormVisibility(mUi->formLayout, mUi->labelWrapModeZ, mUi->wrapModeZ,
-        sampler && textureKind.dimensions > 2);
-    setFormVisibility(mUi->formLayout, mUi->labelComparisonFunc,
-        mUi->comparisonFunc, sampler && textureKind.depth);
-    setFormVisibility(mUi->formLayout, mUi->labelMagFilter, mUi->magFilter,
-        sampler);
-    setFormVisibility(mUi->formLayout, mUi->labelMinFilter, mUi->minFilter,
-        sampler);
-    setFormVisibility(mUi->formLayout, mUi->labelAnisotropic, mUi->anisotropic,
-        sampler);
-    setFormVisibility(mUi->formLayout, mUi->labelBorderColor, mUi->borderColor,
-        sampler);
 
     setFormVisibility(mUi->formLayout, mUi->labelSubroutine, mUi->subroutine,
         subroutine);

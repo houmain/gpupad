@@ -86,6 +86,7 @@ SessionEditor::SessionEditor(QWidget *parent)
     addAction(mAddProgramAction, Item::Type::Program);
     addAction(mAddBufferAction, Item::Type::Buffer);
     addAction(mAddTextureAction, Item::Type::Texture);
+    addAction(mAddSamplerAction, Item::Type::Sampler);
     addAction(mAddCallGroupAction, Item::Type::CallGroup);
     addAction(mAddCallAction, Item::Type::Call);
     addAction(mAddAttachmentAction, Item::Type::Attachment);
@@ -132,6 +133,7 @@ void SessionEditor::addItemActions(QMenu *menu)
     menu->addAction(mAddBufferAction);
     menu->addAction(mAddStreamAction);
     menu->addAction(mAddTextureAction);
+    menu->addAction(mAddSamplerAction);
     menu->addAction(mAddTargetAction);
     menu->addAction(mAddBindingAction);
     menu->addAction(mAddBindingSetAction);
@@ -476,6 +478,9 @@ void SessionEditor::handleItemActivated(const QModelIndex &index)
             setCurrentItem(group->id);
             expand(currentIndex());
         }
+    } else if (binding && binding->bindingType == Binding::BindingType::Sampler) {
+        if (auto sampler = mModel.findItem<Sampler>(binding->samplerId))
+            setCurrentItem(sampler->id);
     } else if (mModel.item<Group>(index) || mModel.item<BindingSet>(index)
         || mModel.item<CallGroup>(index)) {
         setExpanded(index, !isExpanded(index));

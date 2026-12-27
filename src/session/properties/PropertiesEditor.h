@@ -23,6 +23,7 @@ namespace Ui {
     class AccelerationStructureProperties;
     class InstanceProperties;
     class GeometryProperties;
+    class SamplerProperties;
     class SetProperties;
 } // namespace Ui
 
@@ -82,6 +83,7 @@ private:
     std::unique_ptr<Ui::GroupProperties> mGroupProperties;
     std::unique_ptr<Ui::BlockProperties> mBlockProperties;
     std::unique_ptr<Ui::BufferProperties> mBufferProperties;
+    std::unique_ptr<Ui::SamplerProperties> mSamplerProperties;
     std::unique_ptr<Ui::FieldProperties> mFieldProperties;
     TextureProperties *mTextureProperties{ };
     std::unique_ptr<Ui::ProgramProperties> mProgramProperties;

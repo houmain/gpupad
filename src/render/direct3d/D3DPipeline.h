@@ -105,10 +105,8 @@ private:
         CD3DX12_STATE_OBJECT_DESC &stateObject);
     bool updateShaderTable(ScriptEngine &scriptEngine);
     bool createRootSignatureFromTables(D3DContext &context,
-        std::vector<DescriptorTableDesc> descriptorTableDescs,
-        std::vector<CD3DX12_STATIC_SAMPLER_DESC> staticSamplers);
-    void addStaticSampler(const D3D12_SHADER_INPUT_BIND_DESC &bindDesc,
-        std::vector<CD3DX12_STATIC_SAMPLER_DESC> *staticSamplers);
+        std::vector<DescriptorTableDesc> descriptorTableDescs);
+    void bindDescriptorTables(D3DContext &context, bool graphics);
     void createDescriptorHeap(D3DContext &context);
     UINT getDescriptorHeapOffset(D3D12_SHADER_VISIBILITY visibility,
         D3D_SHADER_INPUT_TYPE inputType, UINT space, UINT bindPoint) const;
@@ -130,6 +128,14 @@ private:
     D3D12_GPU_VIRTUAL_ADDRESS_RANGE_AND_STRIDE mHitGroupTable{ };
     ComPtr<ID3D12GraphicsCommandList> mGraphicsCommandList;
     ComPtr<ID3D12RootSignature> mRootSignature;
+    struct SamplerSlot
+    {
+        QString name;
+        bool combined;
+    };
+    std::vector<SamplerSlot> mSamplerSlots;
+    std::vector<UINT> mSamplerTableEntries;
+    ComPtr<ID3D12DescriptorHeap> mSamplerHeap;
     ComPtr<ID3D12DescriptorHeap> mDescriptorHeap;
     std::vector<DescriptorHeapEntry> mDescriptorHeapEntries;
     std::vector<UINT> mDescriptorTableEntries;

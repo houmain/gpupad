@@ -38,7 +38,11 @@ namespace {
             result.values = merged.evaluatedUniformValues.value(binding.id);
             break;
         case Type::BindingSet:    result.resourceId = binding.bindingSetId; break;
-        case Type::Sampler:
+        case Type::Sampler: result.samplerId = binding.samplerId; break;
+        case Type::Texture:
+            result.samplerId = binding.samplerId;
+            result.resourceId = binding.textureId;
+            break;
         case Type::Image:         result.resourceId = binding.textureId; break;
         case Type::TextureBuffer:
         case Type::Buffer:        result.resourceId = binding.bufferId; break;
@@ -89,6 +93,8 @@ namespace {
     {
         switch (type) {
         case MessageType::UniformNotSet:    return "Uniform";
+        case MessageType::TextureSamplerNotSet:
+        case MessageType::TextureNotSet:    return "Texture";
         case MessageType::SamplerNotSet:    return "Sampler";
         case MessageType::BufferNotSet:     return "Buffer";
         case MessageType::ImageNotSet:      return "Image";
@@ -305,6 +311,7 @@ void InspectorSnapshot::captureBindings(InspectedCall &call,
     };
     for (const auto &binding : merged.uniforms)
         call.effectiveBindings.append({ binding.bindingItemId });
+    record(merged.textures);
     record(merged.samplers);
     record(merged.images);
     record(merged.buffers);
@@ -338,7 +345,11 @@ QJsonObject InspectedBinding::toJson() const
         entry["values"] = array;
         break;
     }
-    case Type::Sampler:
+    case Type::Sampler: entry["samplerId"] = samplerId; break;
+    case Type::Texture:
+        entry["textureId"] = resourceId;
+        entry["samplerId"] = samplerId;
+        break;
     case Type::Image:         entry["textureId"] = resourceId; break;
     case Type::TextureBuffer:
     case Type::Buffer:        entry["bufferId"] = resourceId; break;
@@ -378,6 +389,8 @@ QJsonArray InspectedCall::bindings() const
             }
         const auto &winner = *entries.at(index);
         auto entry = winner.toJson();
+        if (winner.type == Type::Texture || winner.type == Type::Sampler)
+            entry["samplerUsed"] = sampledBindings.contains(winner.id);
         switch (effective.value(winner.id, BindingUse::Invalid)) {
         case BindingUse::Bound:      entry["status"] = "Bound"; break;
         case BindingUse::Additional: entry["status"] = "Additional"; break;

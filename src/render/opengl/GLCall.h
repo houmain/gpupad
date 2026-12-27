@@ -55,8 +55,7 @@ private:
     void applyUniformBinding(const GLProgram::Uniform &uniform,
         const UniformBinding &bindings, int offset, int count, GLContext &gl,
         ScriptEngine &scriptEngine);
-    bool applySamplerBinding(const SpvReflectDescriptorBinding &desc,
-        uint32_t arrayElement, GLContext &gl, const SamplerBinding &binding);
+    GLuint getSampler(GLContext &gl, const Sampler &sampler);
     bool applyImageBinding(const SpvReflectDescriptorBinding &desc,
         uint32_t arrayElement, GLContext &gl, const ImageBinding &binding);
     void selectSubroutines(GLContext &gl);
@@ -72,6 +71,7 @@ private:
     GLStream *mVertexStream{ };
     GLBuffer *mBuffer{ };
     GLBuffer *mFromBuffer{ };
+    std::map<ItemId, GLObject> mSamplers;
     GLTexture *mTexture{ };
     GLTexture *mFromTexture{ };
 

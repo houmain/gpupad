@@ -375,9 +375,9 @@ D3D12_BLEND toD3D(Attachment::BlendFactor factor)
     return D3D12_BLEND_ONE;
 }
 
-D3D12_TEXTURE_ADDRESS_MODE toD3D(Binding::WrapMode wrapMode)
+D3D12_TEXTURE_ADDRESS_MODE toD3D(Sampler::WrapMode wrapMode)
 {
-    using WM = Binding::WrapMode;
+    using WM = Sampler::WrapMode;
     switch (wrapMode) {
     case WM::Repeat:         return D3D12_TEXTURE_ADDRESS_MODE_WRAP;
     case WM::MirroredRepeat: return D3D12_TEXTURE_ADDRESS_MODE_MIRROR;

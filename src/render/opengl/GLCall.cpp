@@ -60,15 +60,17 @@ namespace {
         return { offset, count };
     }
 
-    GLenum getMagFilter(Binding::Filter filter)
+    GLint getMinFilter(const Sampler &sampler)
     {
-        switch (filter) {
-        case Binding::Filter::Linear:
-        case Binding::Filter::LinearMipMapNearest:
-        case Binding::Filter::LinearMipMapLinear:  return GL_LINEAR;
-        default:                                   break;
+        const auto linear = (sampler.minFilter == Sampler::Filter::Linear);
+        switch (sampler.mipFilter) {
+        case Sampler::MipFilter::Disabled: return linear ? GL_LINEAR : GL_NEAREST;
+        case Sampler::MipFilter::Nearest:
+            return linear ? GL_LINEAR_MIPMAP_NEAREST : GL_NEAREST_MIPMAP_NEAREST;
+        case Sampler::MipFilter::Linear:
+            return linear ? GL_LINEAR_MIPMAP_LINEAR : GL_NEAREST_MIPMAP_LINEAR;
         }
-        return GL_NEAREST;
+        Q_UNREACHABLE();
     }
 } // namespace
 
@@ -554,7 +556,8 @@ bool GLCall::updateBindings(GLContext &gl, ScriptEngine &scriptEngine)
                 const auto failed = (message != MessageType::None);
                 if (variableLengthArrayDone && failed) {
                     *variableLengthArrayDone = true;
-                    if (message == MessageType::SamplerNotSet
+                    if (message == MessageType::TextureNotSet
+                        || message == MessageType::SamplerNotSet
                         || message == MessageType::BufferNotSet)
                         return;
                 }
@@ -652,17 +655,24 @@ MessageType GLCall::applyBinding(const SpvReflectDescriptorBinding &desc,
 
     case SPV_REFLECT_DESCRIPTOR_TYPE_SAMPLED_IMAGE:
     case SPV_REFLECT_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER: {
-        const auto samplerBinding = find(mBindings.samplers, desc.name);
-        if (!samplerBinding)
-            return MessageType::SamplerNotSet;
-        useBinding(samplerBinding->bindingItemId);
+        const auto binding = find(mBindings.textures, desc.name);
+        if (!binding || !binding->texture)
+            return MessageType::TextureNotSet;
+        if (!binding->sampler)
+            return MessageType::TextureSamplerNotSet;
 
-        if (!samplerBinding->texture)
-            return MessageType::TextureNotAssigned;
-        mUsedItems += samplerBinding->texture->itemId();
+        auto &texture = static_cast<GLTexture &>(*binding->texture);
+        mUsedItems += texture.itemId();
+        useSampler(binding->bindingItemId, *binding->sampler);
 
-        if (!applySamplerBinding(desc, arrayElement, gl, *samplerBinding))
-            return MessageType::TextureNotAssigned;
+        const auto unit = desc.binding + arrayElement;
+        gl.glActiveTexture(GL_TEXTURE0 + unit);
+        texture.updateMipmaps(gl);
+        gl.glBindTexture(texture.target(), texture.getReadOnlyTextureId(gl));
+        gl.glBindSampler(unit, getSampler(gl, *binding->sampler));
+        const auto location =
+            mProgram->getDescriptorBindingPoint(desc, arrayElement).index;
+        gl.glUniform1i(location, static_cast<GLint>(unit));
         break;
     }
 
@@ -789,67 +799,45 @@ void GLCall::applyUniformBinding(const GLProgram::Uniform &uniform,
     }
 }
 
-bool GLCall::applySamplerBinding(const SpvReflectDescriptorBinding &desc,
-    uint32_t arrayElement, GLContext &gl, const SamplerBinding &binding)
+GLuint GLCall::getSampler(GLContext &gl, const Sampler &sampler)
 {
-    Q_ASSERT(static_cast<GLint>(desc.binding) >= 0);
-    Q_ASSERT(binding.texture);
+    auto &object = mSamplers[sampler.id];
+    if (object)
+        return object;
 
-    float borderColor[] = { static_cast<float>(binding.borderColor.redF()),
-        static_cast<float>(binding.borderColor.greenF()),
-        static_cast<float>(binding.borderColor.blueF()),
-        static_cast<float>(binding.borderColor.alphaF()) };
-
-    auto &texture = static_cast<GLTexture &>(*binding.texture);
-    const auto target = texture.target();
-    const auto textureUnit = desc.binding + arrayElement;
-    gl.glActiveTexture(static_cast<GLenum>(GL_TEXTURE0 + textureUnit));
-    texture.updateMipmaps(gl);
-    gl.glBindTexture(target, texture.getReadOnlyTextureId(gl));
-    const auto location =
-        mProgram->getDescriptorBindingPoint(desc, arrayElement).index;
-    gl.glUniform1i(location, static_cast<GLint>(textureUnit));
-
-    switch (target) {
-    case Texture::Target::Target1D:
-    case Texture::Target::Target1DArray:
-    case Texture::Target::Target2D:
-    case Texture::Target::Target2DArray:
-    case Texture::Target::Target3D:
-    case Texture::Target::TargetCubeMap:
-    case Texture::Target::TargetCubeMapArray:
-    case Texture::Target::TargetRectangle:
-        gl.glTexParameteri(target, GL_TEXTURE_MIN_FILTER,
-            static_cast<GLint>(binding.minFilter));
-        gl.glTexParameteri(target, GL_TEXTURE_MAG_FILTER,
-            getMagFilter(binding.magFilter));
-        if (binding.minFilter != Binding::Filter::Nearest) {
-            auto anisotropy = 1.0f;
-            if (binding.anisotropic)
-                gl.glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &anisotropy);
-            gl.glTexParameteri(target, GL_TEXTURE_MAX_ANISOTROPY_EXT,
-                anisotropy);
-        }
-        gl.glTexParameteri(target, GL_TEXTURE_WRAP_S,
-            static_cast<GLint>(binding.wrapModeX));
-        gl.glTexParameteri(target, GL_TEXTURE_WRAP_T,
-            static_cast<GLint>(binding.wrapModeY));
-        gl.glTexParameteri(target, GL_TEXTURE_WRAP_R,
-            static_cast<GLint>(binding.wrapModeZ));
-        gl.glTexParameterfv(target, GL_TEXTURE_BORDER_COLOR, borderColor);
-        if (binding.comparisonFunc) {
-            gl.glTexParameteri(target, GL_TEXTURE_COMPARE_MODE,
-                GL_COMPARE_REF_TO_TEXTURE);
-            gl.glTexParameteri(target, GL_TEXTURE_COMPARE_FUNC,
-                binding.comparisonFunc);
-        } else {
-            gl.glTexParameteri(target, GL_TEXTURE_COMPARE_MODE, GL_NONE);
-        }
-        break;
-
-    default: return false;
+    auto id = GLuint{ };
+    gl.glGenSamplers(1, &id);
+    object = GLObject(&gl, id, [](GLContext &gl, GLuint id) {
+        gl.glDeleteSamplers(1, &id);
+    });
+    gl.glSamplerParameteri(id, GL_TEXTURE_MIN_FILTER, getMinFilter(sampler));
+    gl.glSamplerParameteri(id, GL_TEXTURE_MAG_FILTER, sampler.magFilter);
+    gl.glSamplerParameteri(id, GL_TEXTURE_WRAP_S, sampler.wrapModeX);
+    gl.glSamplerParameteri(id, GL_TEXTURE_WRAP_T, sampler.wrapModeY);
+    gl.glSamplerParameteri(id, GL_TEXTURE_WRAP_R, sampler.wrapModeZ);
+    const auto &color = sampler.borderColor;
+    const float border[] = { color.redF(), color.greenF(), color.blueF(),
+        color.alphaF() };
+    gl.glSamplerParameterfv(id, GL_TEXTURE_BORDER_COLOR, border);
+    if (sampler.comparisonFunc) {
+        gl.glSamplerParameteri(id, GL_TEXTURE_COMPARE_MODE,
+            GL_COMPARE_REF_TO_TEXTURE);
+        gl.glSamplerParameteri(id, GL_TEXTURE_COMPARE_FUNC,
+            sampler.comparisonFunc);
     }
-    return true;
+    if (sampler.anisotropy != 1
+        && (gl.hasExtension("GL_EXT_texture_filter_anisotropic")
+            || gl.hasExtension("GL_ARB_texture_filter_anisotropic"))) {
+        auto limit = 1.0f;
+        gl.glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &limit);
+        gl.glSamplerParameterf(id, GL_TEXTURE_MAX_ANISOTROPY_EXT,
+            sampler.maxAnisotropy(limit));
+    }
+    gl.glSamplerParameterf(id, GL_TEXTURE_LOD_BIAS,
+        static_cast<float>(sampler.lodBias));
+    gl.glSamplerParameterf(id, GL_TEXTURE_MIN_LOD, sampler.minLodClamp());
+    gl.glSamplerParameterf(id, GL_TEXTURE_MAX_LOD, sampler.maxLodClamp());
+    return object;
 }
 
 bool GLCall::applyImageBinding(const SpvReflectDescriptorBinding &desc,
@@ -875,8 +863,6 @@ bool GLCall::applyImageBinding(const SpvReflectDescriptorBinding &desc,
             MessageType::ImageFormatNotBindable);
         return false;
     }
-    gl.glActiveTexture(static_cast<GLenum>(GL_TEXTURE0 + imageUnit));
-    gl.glBindTexture(target, textureId);
     const auto location =
         mProgram->getDescriptorBindingPoint(desc, arrayElement).index;
     gl.glUniform1i(location, static_cast<GLint>(imageUnit));

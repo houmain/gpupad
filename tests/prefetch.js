@@ -37,7 +37,7 @@ for (const edited of [false, true]) {
   output.setData(new Float32Array(4))
   app.session.insert({
     type: "Call", callType: "Compute", programId: program.id, items: [
-      { name: "image", bindingType: "Sampler", textureId: texture.id },
+      { name: "image", bindingType: "Texture", textureId: texture.id },
       { name: "Source", bindingType: "Buffer", bufferId: source.id },
       { name: "Result", bindingType: "Buffer", bufferId: output.id },
     ],

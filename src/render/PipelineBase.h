@@ -43,6 +43,7 @@ protected:
         const SpvReflectBlockVariable &block, uint32_t arrayElement,
         const Reflection &reflection, ScriptEngine &scriptEngine);
     void useBinding(ItemId id);
+    void useSampler(ItemId bindingId, const Sampler &sampler);
     void addWritableBuffer(BufferBase *buffer);
 
     ItemId mItemId{ };

@@ -23,6 +23,8 @@ enum class MessageType {
     DownloadingImageFailed,
     UniformNotSet,
     BufferNotSet,
+    TextureNotSet,
+    TextureSamplerNotSet,
     SamplerNotSet,
     ImageNotSet,
     SubroutineNotSet,

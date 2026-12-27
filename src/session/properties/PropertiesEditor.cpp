@@ -31,6 +31,7 @@
 #include "ui_AccelerationStructureProperties.h"
 #include "ui_InstanceProperties.h"
 #include "ui_GeometryProperties.h"
+#include "ui_SamplerProperties.h"
 #include "ui_SetProperties.h"
 #include <QDataWidgetMapper>
 #include <QLabel>
@@ -121,6 +122,7 @@ PropertiesEditor::PropertiesEditor(QWidget *parent)
     add(Item::Type::Field, mFieldProperties);
     mTextureProperties = new TextureProperties(this);
     addWidget(Item::Type::Texture, mTextureProperties);
+    add(Item::Type::Sampler, mSamplerProperties);
     add(Item::Type::Program, mProgramProperties);
     add(Item::Type::Shader, mShaderProperties);
     add(Item::Type::ShaderTable, mShaderTableProperties);
@@ -266,6 +268,13 @@ PropertiesEditor::~PropertiesEditor() = default;
 
 void PropertiesEditor::fillComboBoxes()
 {
+    fillComboBox<Sampler::Filter>(mSamplerProperties->minFilter);
+    fillComboBox<Sampler::Filter>(mSamplerProperties->magFilter);
+    fillComboBox<Sampler::MipFilter>(mSamplerProperties->mipFilter);
+    fillComboBox<Sampler::WrapMode>(mSamplerProperties->wrapModeX);
+    fillComboBox<Sampler::WrapMode>(mSamplerProperties->wrapModeY);
+    fillComboBox<Sampler::WrapMode>(mSamplerProperties->wrapModeZ);
+    fillComboBox<Sampler::ComparisonFunc>(mSamplerProperties->comparisonFunc);
     fillComboBox<Field::DataType>(mFieldProperties->type);
     fillComboBox<Target::FrontFace>(mTargetProperties->frontFace);
     fillComboBox<Target::CullMode>(mTargetProperties->cullMode);
@@ -434,6 +443,22 @@ void PropertiesEditor::addMappings(const QModelIndex &index,
         map(mFieldProperties->type, SessionModel::FieldDataType);
         map(mFieldProperties->count, SessionModel::FieldCount);
         map(mFieldProperties->padding, SessionModel::FieldPadding);
+        break;
+
+    case Item::Type::Sampler:
+        map(mSamplerProperties->name, SessionModel::Name);
+        map(mSamplerProperties->minFilter, SessionModel::SamplerMinFilter);
+        map(mSamplerProperties->magFilter, SessionModel::SamplerMagFilter);
+        map(mSamplerProperties->mipFilter, SessionModel::SamplerMipFilter);
+        map(mSamplerProperties->anisotropy, SessionModel::SamplerAnisotropy);
+        map(mSamplerProperties->wrapModeX, SessionModel::SamplerWrapModeX);
+        map(mSamplerProperties->wrapModeY, SessionModel::SamplerWrapModeY);
+        map(mSamplerProperties->wrapModeZ, SessionModel::SamplerWrapModeZ);
+        map(mSamplerProperties->borderColor, SessionModel::SamplerBorderColor);
+        map(mSamplerProperties->comparisonFunc, SessionModel::SamplerComparisonFunc);
+        map(mSamplerProperties->lodBias, SessionModel::SamplerLodBias);
+        map(mSamplerProperties->minLod, SessionModel::SamplerMinLod);
+        map(mSamplerProperties->maxLod, SessionModel::SamplerMaxLod);
         break;
 
     case Item::Type::Texture: mTextureProperties->addMappings(*mMapper); break;
@@ -706,7 +731,7 @@ IEditor *PropertiesEditor::openItemEditor(const QModelIndex &index)
     // open item of binding
     if (auto binding = castItem<Binding>(item)) {
         switch (binding->bindingType) {
-        case Binding::BindingType::Sampler:
+        case Binding::BindingType::Texture:
         case Binding::BindingType::Image:
             return openItemEditor(
                 mModel.getIndex(mModel.findItem(binding->textureId)));

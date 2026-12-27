@@ -117,9 +117,9 @@ QVariant ShaderCompilerSettingsModel::getColumnDefaultValue(int column) const
     using enum Session::ShaderCompilerSetting;
     auto setting = static_cast<Session::ShaderCompilerSetting>(column);
     switch (setting) {
+    case autoSampledTextures: return false;
     case autoMapBindings:
     case autoMapLocations:
-    case autoSampledTextures:
     case vulkanRulesRelaxed:  return true;
     case spirvVersion:        return {};
     case shaderModel:         return QString{};

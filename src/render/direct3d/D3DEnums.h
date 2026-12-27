@@ -17,9 +17,8 @@ D3D12_CULL_MODE toD3D(Target::CullMode cullMode);
 BOOL isFrontCouterClockwise(Target::FrontFace frontFace);
 D3D12_FILL_MODE toD3D(Target::PolygonMode polygonMode);
 D3D12_COMPARISON_FUNC toD3D(Attachment::ComparisonFunc func);
-D3D12_COMPARISON_FUNC toD3D(Binding::ComparisonFunc compareFunc);
 D3D12_BLEND_OP toD3D(Attachment::BlendEquation eq);
 D3D12_BLEND toD3D(Attachment::BlendFactor factor);
-D3D12_TEXTURE_ADDRESS_MODE toD3D(Binding::WrapMode wrapMode);
+D3D12_TEXTURE_ADDRESS_MODE toD3D(Sampler::WrapMode wrapMode);
 
 #endif // D3D_ENABLED

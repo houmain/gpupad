@@ -216,9 +216,10 @@ Bindings RenderSessionBase::prepareBindings(const BindingState &state,
     auto merged = Bindings{ };
     for (const Bindings &scope : state.scopes) {
         merged.uniforms.insert(scope.uniforms);
+        for (const auto &[name, binding] : scope.textures)
+            merged.textures[name] = binding;
         for (const auto &[name, binding] : scope.samplers)
-            if (binding.texture)
-                merged.samplers[name] = binding;
+            merged.samplers[name] = binding;
         for (const auto &[name, binding] : scope.images)
             if (binding.texture)
                 merged.images[name] = binding;

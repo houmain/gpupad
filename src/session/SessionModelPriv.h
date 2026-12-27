@@ -46,10 +46,23 @@
     ADD(RecordIntersectionShaderId, Record, intersectionShaderId)             \
     ADD(RecordAnyHitShaderId, Record, anyHitShaderId)                         \
     ADD(RecordClosestHitShaderId, Record, closestHitShaderId)                 \
+    ADD(SamplerMinFilter, Sampler, minFilter)                                 \
+    ADD(SamplerMagFilter, Sampler, magFilter)                                 \
+    ADD(SamplerMipFilter, Sampler, mipFilter)                                 \
+    ADD(SamplerAnisotropy, Sampler, anisotropy)                               \
+    ADD(SamplerWrapModeX, Sampler, wrapModeX)                                 \
+    ADD(SamplerWrapModeY, Sampler, wrapModeY)                                 \
+    ADD(SamplerWrapModeZ, Sampler, wrapModeZ)                                 \
+    ADD(SamplerBorderColor, Sampler, borderColor)                             \
+    ADD(SamplerComparisonFunc, Sampler, comparisonFunc)                       \
+    ADD(SamplerLodBias, Sampler, lodBias)                                     \
+    ADD(SamplerMinLod, Sampler, minLod)                                       \
+    ADD(SamplerMaxLod, Sampler, maxLod)                                       \
     ADD(BindingType, Binding, bindingType)                                    \
     ADD(BindingEditor, Binding, editor)                                       \
     ADD(BindingValues, Binding, values)                                       \
     ADD(BindingTextureId, Binding, textureId)                                 \
+    ADD(BindingSamplerId, Binding, samplerId)                                 \
     ADD(BindingBufferId, Binding, bufferId)                                   \
     ADD(BindingBlockId, Binding, blockId)                                     \
     ADD(BindingAccelerationStructureId, Binding, accelerationStructureId)     \
@@ -57,14 +70,6 @@
     ADD(BindingLevel, Binding, level)                                         \
     ADD(BindingLayer, Binding, layer)                                         \
     ADD(BindingImageFormat, Binding, imageFormat)                             \
-    ADD(BindingMinFilter, Binding, minFilter)                                 \
-    ADD(BindingMagFilter, Binding, magFilter)                                 \
-    ADD(BindingAnisotropic, Binding, anisotropic)                             \
-    ADD(BindingWrapModeX, Binding, wrapModeX)                                 \
-    ADD(BindingWrapModeY, Binding, wrapModeY)                                 \
-    ADD(BindingWrapModeZ, Binding, wrapModeZ)                                 \
-    ADD(BindingBorderColor, Binding, borderColor)                             \
-    ADD(BindingComparisonFunc, Binding, comparisonFunc)                       \
     ADD(BindingSubroutine, Binding, subroutine)                               \
     ADD(AttributeFieldId, Attribute, fieldId)                                 \
     ADD(AttributeNormalize, Attribute, normalize)                             \

@@ -8,6 +8,7 @@
 class VKTarget;
 class VKProgram;
 class VKStream;
+class VKTexture;
 
 class VKPipeline : public PipelineBase
 {
@@ -61,7 +62,7 @@ private:
     };
 
     const KDGpu::Sampler &getSampler(VKContext &context,
-        const SamplerBinding &samplerBinding);
+        const Sampler &sampler, const VKTexture *texture = nullptr);
     BindGroup &getBindGroup(uint32_t set);
     bool createOrUpdateBindGroup(uint32_t set, uint32_t binding,
         const KDGpu::ResourceBindingLayout &layout);
@@ -90,7 +91,7 @@ private:
     KDGpu::PipelineLayout mPipelineLayout;
     std::vector<BindGroup> mBindGroups;
     std::vector<KDGpu::BindGroupLayout> mBindGroupLayouts;
-    std::map<KDGpu::SamplerOptions, KDGpu::Sampler> mSamplers;
+    std::map<std::pair<ItemId, bool>, KDGpu::Sampler> mSamplers;
     std::vector<std::unique_ptr<DynamicUniformBuffer>> mDynamicUniformBuffers;
     std::vector<std::byte> mPushConstantData;
     KDGpu::PushConstantRange mPushConstantRange{};

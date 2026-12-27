@@ -188,6 +188,7 @@ SessionModel::SessionModel(QObject *parent) : SessionModelCore(parent)
     mTypeIcons[Item::Type::Buffer] = QIcon::fromTheme("x-office-spreadsheet");
     mTypeIcons[Item::Type::Block] = QIcon::fromTheme("format-justify-left");
     mTypeIcons[Item::Type::Field] = QIcon::fromTheme("mail-attachment");
+    mTypeIcons[Item::Type::Sampler] = QIcon::fromTheme("zoom-fit-best");
     mTypeIcons[Item::Type::Texture] = QIcon::fromTheme("folder-pictures");
     mTypeIcons[Item::Type::Program] = QIcon::fromTheme("applications-system");
     mTypeIcons[Item::Type::Shader] =
@@ -939,6 +940,8 @@ bool SessionModel::shouldSerializeColumn(const Item &item,
         const auto &binding = static_cast<const Binding &>(item);
         const auto uniform =
             (binding.bindingType == Binding::BindingType::Uniform);
+        const auto texture =
+            (binding.bindingType == Binding::BindingType::Texture);
         const auto sampler =
             (binding.bindingType == Binding::BindingType::Sampler);
         const auto image = (binding.bindingType == Binding::BindingType::Image);
@@ -956,18 +959,11 @@ bool SessionModel::shouldSerializeColumn(const Item &item,
             || binding.bindingType == Binding::BindingType::BindingSet);
         result &= (column != BindingEditor || uniform);
         result &= (column != BindingValues || uniform);
-        result &= (column != BindingTextureId || image || sampler);
+        result &= (column != BindingTextureId || image || texture);
+        result &= (column != BindingSamplerId || texture || sampler);
         result &= (column != BindingLevel || image);
         result &= (column != BindingLayer || image);
         result &= (column != BindingImageFormat || image || textureBuffer);
-        result &= (column != BindingMinFilter || sampler);
-        result &= (column != BindingMagFilter || sampler);
-        result &= (column != BindingAnisotropic || sampler);
-        result &= (column != BindingWrapModeX || sampler);
-        result &= (column != BindingWrapModeY || sampler);
-        result &= (column != BindingWrapModeZ || sampler);
-        result &= (column != BindingBorderColor || sampler);
-        result &= (column != BindingComparisonFunc || sampler);
         result &= (column != BindingBufferId || buffer || textureBuffer);
         result &= (column != BindingBlockId || block);
         result &= (column != BindingSubroutine || subroutine);

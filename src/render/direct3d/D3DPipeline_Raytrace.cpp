@@ -493,11 +493,9 @@ bool D3DPipeline::updateShaderTable(ScriptEngine &scriptEngine)
 bool D3DPipeline::createRootSignatureRayTracing(D3DContext &context)
 {
     auto descriptorTableDescs = std::vector<DescriptorTableDesc>();
-    auto staticSamplers = std::vector<CD3DX12_STATIC_SAMPLER_DESC>();
     auto ranges = std::vector<CD3DX12_DESCRIPTOR_RANGE>();
     auto resources =
         std::set<std::tuple<D3D12_DESCRIPTOR_RANGE_TYPE, UINT, UINT>>();
-    auto samplers = std::set<std::pair<UINT, UINT>>();
     auto descriptorHeapOffset = UINT{ };
     for (const auto &shader : mProgram.shaders()) {
         if (!shader.reflection())
@@ -508,11 +506,8 @@ bool D3DPipeline::createRootSignatureRayTracing(D3DContext &context)
                 && mLocalConstantRegisters.contains(
                     { bindDesc.Space, bindDesc.BindPoint }))
                 continue;
-            if (bindDesc.Type == D3D_SIT_SAMPLER) {
-                if (samplers.emplace(bindDesc.Space, bindDesc.BindPoint).second)
-                    addStaticSampler(bindDesc, &staticSamplers);
+            if (bindDesc.Type == D3D_SIT_SAMPLER)
                 continue;
-            }
 
             if (!bindDesc.BindCount)
                 return false;
@@ -551,7 +546,7 @@ bool D3DPipeline::createRootSignatureRayTracing(D3DContext &context)
         });
     }
     return createRootSignatureFromTables(context,
-        std::move(descriptorTableDescs), std::move(staticSamplers));
+        std::move(descriptorTableDescs));
 }
 
 bool D3DPipeline::bindRayTracing(D3DContext &context,
@@ -570,19 +565,7 @@ bool D3DPipeline::bindRayTracing(D3DContext &context,
     commandList->SetPipelineState1(mRayTracingStateObject.Get());
     commandList->SetComputeRootSignature(mRootSignature.Get());
 
-    if (mDescriptorHeap) {
-        auto descriptorHeap = mDescriptorHeap.Get();
-        commandList->SetDescriptorHeaps(1, &descriptorHeap);
-
-        auto descriptor = CD3DX12_GPU_DESCRIPTOR_HANDLE{
-            mDescriptorHeap->GetGPUDescriptorHandleForHeapStart()
-        };
-        for (auto i = 0u; i < mDescriptorTableEntries.size(); ++i) {
-            commandList->SetComputeRootDescriptorTable(i, descriptor);
-            descriptor.Offset(mDescriptorTableEntries[i],
-                context.descriptorSize);
-        }
-    }
+    bindDescriptorTables(context, false);
     return true;
 }
 

@@ -167,6 +167,7 @@ set(SOURCES
   src/session/properties/CallProperties.ui
   src/session/properties/FieldProperties.ui
   src/session/properties/GeometryProperties.ui
+  src/session/properties/SamplerProperties.ui
   src/session/properties/SetProperties.ui
   src/session/properties/GroupProperties.ui
   src/session/properties/InstanceProperties.ui

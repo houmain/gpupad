@@ -31,19 +31,17 @@ struct UniformBinding
     ScriptValueList values;
 };
 
+struct TextureBinding
+{
+    ItemId bindingItemId;
+    TextureBase *texture;
+    const Sampler *sampler;
+};
+
 struct SamplerBinding
 {
     ItemId bindingItemId;
-    QString name;
-    TextureBase *texture;
-    Binding::Filter minFilter;
-    Binding::Filter magFilter;
-    bool anisotropic;
-    Binding::WrapMode wrapModeX;
-    Binding::WrapMode wrapModeY;
-    Binding::WrapMode wrapModeZ;
-    QColor borderColor;
-    Binding::ComparisonFunc comparisonFunc;
+    const Sampler *sampler;
 };
 
 struct ImageBinding
@@ -86,6 +84,7 @@ using UniformBindings = QMap<QString, UniformBinding>;
 struct Bindings
 {
     UniformBindings uniforms;
+    std::map<QString, TextureBinding> textures;
     std::map<QString, SamplerBinding> samplers;
     std::map<QString, ImageBinding> images;
     std::map<QString, BufferBinding> buffers;

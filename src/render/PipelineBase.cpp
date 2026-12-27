@@ -162,6 +162,15 @@ void PipelineBase::useBinding(ItemId id)
         InspectedCall::current->usedBindings.insert(id);
 }
 
+void PipelineBase::useSampler(ItemId bindingId, const Sampler &sampler)
+{
+    useBinding(bindingId);
+    if (sampler.id)
+        mUsedItems += sampler.id;
+    if (InspectedCall::current)
+        InspectedCall::current->sampledBindings.insert(bindingId);
+}
+
 void PipelineBase::setBindings(Bindings &&bindings)
 {
     mBindings = std::move(bindings);

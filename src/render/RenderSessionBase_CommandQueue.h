@@ -91,7 +91,7 @@ void RenderSessionBase::applyAudioTextures(CommandQueue &commandQueue,
             queueTexture.boundAsSampler();
         return &queueTexture;
     };
-    for (auto &[name, binding] : bindings.samplers)
+    for (auto &[name, binding] : bindings.textures)
         binding.texture = setAudioTexture(binding.texture, -1);
     for (auto &[name, binding] : bindings.images)
         binding.texture = setAudioTexture(binding.texture, binding.level);
@@ -254,17 +254,23 @@ void RenderSessionBase::buildCommandQueue(CommandQueue &commandQueue) noexcept
             break;
         }
 
+        case Binding::BindingType::Texture:
         case Binding::BindingType::Sampler: {
-            auto texture = addTextureOnce(b.textureId);
-            if (texture)
-                texture->boundAsSampler();
-            bind(
-                [binding = SamplerBinding{ b.id, b.name, std::move(texture),
-                     b.minFilter, b.magFilter, b.anisotropic, b.wrapModeX,
-                     b.wrapModeY, b.wrapModeZ, b.borderColor,
-                     b.comparisonFunc }](Bindings &scope) {
-                    scope.samplers[binding.name] = binding;
-                });
+            static const auto defaultSampler = Sampler{ };
+            const auto sampler = (b.samplerId
+                    ? sessionModel.findItem<Sampler>(b.samplerId)
+                    : &defaultSampler);
+            if (b.bindingType == Binding::BindingType::Sampler) {
+                bind([name = b.name, binding = SamplerBinding{ b.id, sampler }](
+                         Bindings &scope) { scope.samplers[name] = binding; });
+            } else {
+                auto texture = addTextureOnce(b.textureId);
+                if (texture)
+                    texture->boundAsSampler();
+                bind([name = b.name,
+                         binding = TextureBinding{ b.id, texture, sampler }](
+                         Bindings &scope) { scope.textures[name] = binding; });
+            }
             break;
         }
         case Binding::BindingType::Image: {

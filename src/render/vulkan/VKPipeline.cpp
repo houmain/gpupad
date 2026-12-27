@@ -37,38 +37,35 @@ namespace {
         }
     }
 
-    KDGpu::SamplerOptions getSamplerOptions(const SamplerBinding &binding,
-        float maxAnisotropy)
+    KDGpu::SamplerOptions getSamplerOptions(const Sampler &binding,
+        float maxAnisotropy, float maxBias, bool integer)
     {
-        const auto getFilter = [](Binding::Filter filter) {
-            switch (filter) {
-            case Binding::Filter::Linear:
-            case Binding::Filter::LinearMipMapNearest:
-            case Binding::Filter::LinearMipMapLinear:
-                return KDGpu::FilterMode::Linear;
-            default: return KDGpu::FilterMode::Nearest;
-            }
+        const auto getFilter = [](Sampler::Filter filter) {
+            return (filter == Sampler::Filter::Linear
+                    ? KDGpu::FilterMode::Linear : KDGpu::FilterMode::Nearest);
         };
 
-        const auto getMipmapFilter = [](Binding::Filter filter) {
-            switch (filter) {
-            case Binding::Filter::NearestMipMapLinear:
-            case Binding::Filter::LinearMipMapLinear:
-                return KDGpu::MipmapFilterMode::Linear;
-            default: return KDGpu::MipmapFilterMode::Nearest;
-            }
-        };
+        using Border = KDGpu::SamplerBorderColor;
+        const auto &color = binding.borderColor;
+        const auto border = [&] {
+            if (color.alpha() == 0)
+                return integer ? Border::IntTransparentBlack
+                               : Border::FloatTransparentBlack;
+            if (color == QColor(Qt::white))
+                return integer ? Border::IntOpaqueWhite
+                               : Border::FloatOpaqueWhite;
+            return integer ? Border::IntOpaqueBlack : Border::FloatOpaqueBlack;
+        }();
 
-        const auto getAddressMode = [](Binding::WrapMode mode) {
+        const auto getAddressMode = [](Sampler::WrapMode mode) {
             switch (mode) {
-            case Binding::WrapMode::Repeat: return KDGpu::AddressMode::Repeat;
-            case Binding::WrapMode::MirroredRepeat:
+            case Sampler::WrapMode::Repeat: return KDGpu::AddressMode::Repeat;
+            case Sampler::WrapMode::MirroredRepeat:
                 return KDGpu::AddressMode::MirroredRepeat;
-            case Binding::WrapMode::ClampToEdge:
+            case Sampler::WrapMode::ClampToEdge:
                 return KDGpu::AddressMode::ClampToEdge;
-            case Binding::WrapMode::ClampToBorder:
+            case Sampler::WrapMode::ClampToBorder:
                 return KDGpu::AddressMode::ClampToBorder;
-                //case Binding::WrapMode::MirrorClampToEdge: return KDGpu::AddressMode::MirrorClampToEdge;
             }
             Q_UNREACHABLE();
             return KDGpu::AddressMode{ };
@@ -77,18 +74,22 @@ namespace {
         return KDGpu::SamplerOptions{
             .magFilter = getFilter(binding.magFilter),
             .minFilter = getFilter(binding.minFilter),
-            .mipmapFilter = getMipmapFilter(binding.minFilter),
+            .mipmapFilter = (binding.mipFilter == Sampler::MipFilter::Linear
+                    ? KDGpu::MipmapFilterMode::Linear
+                    : KDGpu::MipmapFilterMode::Nearest),
             .u = getAddressMode(binding.wrapModeX),
             .v = getAddressMode(binding.wrapModeY),
             .w = getAddressMode(binding.wrapModeZ),
-            // .lodMinClamp = 0.0f,
-            // .lodMaxClamp = MipmapLodClamping::NoClamping,
-            .anisotropyEnabled = binding.anisotropic,
-            .maxAnisotropy = maxAnisotropy,
+            .borderColor = border,
+            .mipLodBias = std::clamp(static_cast<float>(binding.lodBias),
+                -maxBias, maxBias),
+            .lodMinClamp = binding.minLodClamp(),
+            .lodMaxClamp = binding.maxLodClamp(),
+            .anisotropyEnabled = binding.anisotropy != 1,
+            .maxAnisotropy = binding.maxAnisotropy(maxAnisotropy),
             .compareEnabled = (binding.comparisonFunc
-                != Binding::ComparisonFunc::NoComparisonFunc),
+                != Sampler::ComparisonFunc::NoComparisonFunc),
             .compare = toKDGpu(binding.comparisonFunc),
-            //.normalizedCoordinates = true
         };
     }
 
@@ -179,30 +180,27 @@ KDGpu::RayTracingPassCommandRecorder VKPipeline::beginRayTracingPass(
     return rayTracingPass;
 }
 
-namespace KDGpu {
-    bool operator<(const SamplerOptions &a, const SamplerOptions &b)
-    {
-        const auto tie = [](const SamplerOptions &a) {
-            return std::tie(a.magFilter, a.minFilter, a.mipmapFilter, a.u, a.v,
-                a.w, a.lodMinClamp, a.lodMaxClamp, a.anisotropyEnabled,
-                a.maxAnisotropy, a.compareEnabled, a.compare,
-                a.normalizedCoordinates);
-        };
-        return tie(a) < tie(b);
-    }
-} // namespace KDGpu
-
 const KDGpu::Sampler &VKPipeline::getSampler(VKContext &context,
-    const SamplerBinding &samplerBinding)
+    const Sampler &state, const VKTexture *texture)
 {
-    const auto maxSamplerAnisotropy =
-        context.device.adapter()->properties().limits.maxSamplerAnisotropy;
-    const auto samplerOptions =
-        getSamplerOptions(samplerBinding, maxSamplerAnisotropy);
-
-    auto &sampler = mSamplers[samplerOptions];
-    if (!sampler.isValid())
-        sampler = context.device.createSampler(samplerOptions);
+    const auto integer = texture
+        && getTextureSampleType(texture->format()) >= TextureSampleType::Int8;
+    auto &sampler = mSamplers[{ state.id, integer }];
+    if (!sampler.isValid()) {
+        using Wrap = Sampler::WrapMode;
+        if ((state.wrapModeX == Wrap::ClampToBorder
+                || state.wrapModeY == Wrap::ClampToBorder
+                || state.wrapModeZ == Wrap::ClampToBorder)
+            && state.borderColor != QColor(Qt::transparent)
+            && state.borderColor != QColor(Qt::black)
+            && state.borderColor != QColor(Qt::white))
+            mMessages.insert(mItemId, MessageType::FeatureNotSupported,
+                "Custom Vulkan sampler border color");
+        const auto &limits = context.device.adapter()->properties().limits;
+        const auto options = getSamplerOptions(state, limits.maxSamplerAnisotropy,
+            limits.maxSamplerLodBias, integer);
+        sampler = context.device.createSampler(options);
+    }
     return sampler;
 }
 
@@ -784,7 +782,8 @@ bool VKPipeline::updateBindings(VKContext &context, ScriptEngine &scriptEngine)
                     const auto failed = (message != MessageType::None);
                     if (variableLengthArrayDone && failed) {
                         *variableLengthArrayDone = true;
-                        if (message == MessageType::SamplerNotSet
+                        if (message == MessageType::TextureNotSet
+                            || message == MessageType::SamplerNotSet
                             || message == MessageType::BufferNotSet)
                             return;
                     }
@@ -934,58 +933,57 @@ MessageType VKPipeline::updateBindings(VKContext &context,
             });
     } break;
 
-    case SPV_REFLECT_DESCRIPTOR_TYPE_SAMPLER:
+    case SPV_REFLECT_DESCRIPTOR_TYPE_SAMPLER: {
+        const auto binding = find(mBindings.samplers, desc.name);
+        if (!binding || !binding->sampler)
+            return MessageType::SamplerNotSet;
+        useSampler(binding->bindingItemId, *binding->sampler);
+        setBindGroupResource(desc.set, isVariableLengthArray,
+            {
+                .binding = desc.binding,
+                .resource = KDGpu::SamplerBinding{
+                    .sampler = getSampler(context, *binding->sampler),
+                },
+                .arrayElement = arrayElement,
+            });
+        break;
+    }
+
     case SPV_REFLECT_DESCRIPTOR_TYPE_SAMPLED_IMAGE:
     case SPV_REFLECT_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER: {
-        const auto samplerBinding = find(mBindings.samplers, desc.name);
-        if (!samplerBinding)
-            return MessageType::SamplerNotSet;
+        const auto binding = find(mBindings.textures, desc.name);
+        if (!binding || !binding->texture)
+            return MessageType::TextureNotSet;
+        const auto texture = static_cast<VKTexture *>(binding->texture);
+        if (mTarget && mTarget->hasAttachment(texture))
+            return MessageType::CantSampleAttachment;
+        if (!texture->prepareSampledImage(context))
+            return MessageType::TextureNotSet;
+        mUsedItems += texture->itemId();
 
-        useBinding(samplerBinding->bindingItemId);
-
-        const auto &sampler = getSampler(context, *samplerBinding);
-
-        if (desc.descriptor_type == SPV_REFLECT_DESCRIPTOR_TYPE_SAMPLER) {
+        if (desc.descriptor_type == SPV_REFLECT_DESCRIPTOR_TYPE_SAMPLED_IMAGE) {
+            useBinding(binding->bindingItemId);
             setBindGroupResource(desc.set, isVariableLengthArray,
                 {
                     .binding = desc.binding,
-                    .resource = KDGpu::SamplerBinding{ .sampler = sampler },
+                    .resource = KDGpu::TextureViewBinding{
+                        .textureView = texture->getView(),
+                    },
                     .arrayElement = arrayElement,
                 });
         } else {
-            const auto texture =
-                static_cast<VKTexture *>(samplerBinding->texture);
-            if (mTarget && mTarget->hasAttachment(texture))
-                return MessageType::CantSampleAttachment;
-
-            if (!texture || !texture->prepareSampledImage(context))
-                return MessageType::SamplerNotSet;
-
-            mUsedItems += texture->itemId();
-
-            if (desc.descriptor_type
-                == SPV_REFLECT_DESCRIPTOR_TYPE_SAMPLED_IMAGE) {
-                setBindGroupResource(desc.set, isVariableLengthArray,
-                    {
-                        .binding = desc.binding,
-                        .resource =
-                            KDGpu::TextureViewBinding{
-                                .textureView = texture->getView(),
-                            },
-                        .arrayElement = arrayElement,
-                    });
-            } else {
-                setBindGroupResource(desc.set, isVariableLengthArray,
-                    {
-                        .binding = desc.binding,
-                        .resource =
-                            KDGpu::TextureViewSamplerBinding{
-                                .textureView = texture->getView(),
-                                .sampler = sampler,
-                            },
-                        .arrayElement = arrayElement,
-                    });
-            }
+            if (!binding->sampler)
+                return MessageType::TextureSamplerNotSet;
+            useSampler(binding->bindingItemId, *binding->sampler);
+            setBindGroupResource(desc.set, isVariableLengthArray,
+                {
+                    .binding = desc.binding,
+                    .resource = KDGpu::TextureViewSamplerBinding{
+                        .textureView = texture->getView(),
+                        .sampler = getSampler(context, *binding->sampler, texture),
+                    },
+                    .arrayElement = arrayElement,
+                });
         }
         break;
     }

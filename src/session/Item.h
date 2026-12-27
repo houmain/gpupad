@@ -7,6 +7,7 @@
 #include <QVariantMap>
 #include <QList>
 #include <QVariant>
+#include <algorithm>
 #include <array>
 
 using ItemId = int;
@@ -138,12 +139,50 @@ struct BindingSet : Item
 {
 };
 
+struct Sampler : Item
+{
+    using Filter = ItemEnums::TextureFilter;
+    using MipFilter = ItemEnums2::MipFilter;
+    using WrapMode = ItemEnums::TextureWrapMode;
+    using ComparisonFunc = ItemEnums::ComparisonFunc;
+
+    Filter minFilter{ Filter::Nearest };
+    Filter magFilter{ Filter::Nearest };
+    MipFilter mipFilter{ MipFilter::Disabled };
+    int anisotropy{ 1 };
+    WrapMode wrapModeX{ WrapMode::Repeat };
+    WrapMode wrapModeY{ WrapMode::Repeat };
+    WrapMode wrapModeZ{ WrapMode::Repeat };
+    QColor borderColor{ Qt::black };
+    ComparisonFunc comparisonFunc{ ComparisonFunc::NoComparisonFunc };
+    double lodBias{ };
+    double minLod{ };
+    double maxLod{ 1000.0 };
+
+    float maxAnisotropy(float limit) const
+    {
+        if (!anisotropy)
+            return limit;
+        return std::clamp(static_cast<float>(anisotropy), 1.0f, limit);
+    }
+
+    float minLodClamp() const
+    {
+        return mipFilter == MipFilter::Disabled ? 0.0f
+                                                : static_cast<float>(minLod);
+    }
+
+    float maxLodClamp() const
+    {
+        if (mipFilter == MipFilter::Disabled)
+            return 0.0f;
+        return static_cast<float>(std::max(minLod, maxLod));
+    }
+};
+
 struct Binding : Item
 {
     using BindingType = ItemEnums::BindingType;
-    using Filter = ItemEnums::TextureFilter;
-    using WrapMode = ItemEnums::TextureWrapMode;
-    using ComparisonFunc = ItemEnums::ComparisonFunc;
     using Editor = ItemEnums::BindingEditor;
     using ImageFormat = ItemEnums::ImageBindingFormat;
 
@@ -151,20 +190,13 @@ struct Binding : Item
     Editor editor{ Editor::Expression };
     QStringList values{ "0" };
     ItemId textureId{ };
+    ItemId samplerId{ };
     ItemId bufferId{ };
     ItemId blockId{ };
     ItemId accelerationStructureId{ };
     ItemId bindingSetId{ };
     int level{ };
     int layer{ -1 };
-    Filter minFilter{ Filter::Nearest };
-    Filter magFilter{ Filter::Nearest };
-    bool anisotropic{ };
-    WrapMode wrapModeX{ WrapMode::Repeat };
-    WrapMode wrapModeY{ WrapMode::Repeat };
-    WrapMode wrapModeZ{ WrapMode::Repeat };
-    QColor borderColor{ Qt::black };
-    ComparisonFunc comparisonFunc{ ComparisonFunc::NoComparisonFunc };
     QString subroutine;
     ImageFormat imageFormat{ ImageFormat::Internal };
 };
@@ -473,6 +505,12 @@ inline Item::Type getItemType<Record>()
 {
     return Item::Type::Record;
 }
+template <>
+inline Item::Type getItemType<Sampler>()
+{
+    return Item::Type::Sampler;
+}
+
 template <>
 inline Item::Type getItemType<BindingSet>()
 {

@@ -59,7 +59,7 @@ Shader, script, buffer, texture, and media contents live in separate files named
 
 Only these parent-child combinations are valid:
 
-- `Session` and `Group` can contain `Group`, `Buffer`, `Texture`, `Program`, `ShaderTable`, `BindingSet`, `Binding`, `Stream`, `Target`, `CallGroup`, `Call`, `Script`, `AccelerationStructure`, and `GeometrySet`.
+- `Session` and `Group` can contain `Group`, `Buffer`, `Texture`, `Sampler`, `Program`, `ShaderTable`, `BindingSet`, `Binding`, `Stream`, `Target`, `CallGroup`, `Call`, `Script`, `AccelerationStructure`, and `GeometrySet`.
 - `Buffer` contains `Block`; `Block` contains `Field`.
 - `Program` contains `Shader`.
 - `CallGroup` contains only `Call` items.
@@ -71,7 +71,7 @@ Only these parent-child combinations are valid:
 
 ## Evaluation
 
-Evaluation traverses the item tree from top to bottom and executes Calls in that order. A CallGroup definition is skipped during traversal. Its Calls run at each ExecuteCallGroup that references it. Items that produce resources or data therefore precede the Calls that consume them. Calls may share Programs, Targets, Streams, Buffers, and Textures by referencing the same Item IDs; later Calls observe earlier writes in tree order. GPUpad inserts the required GPU resource transitions and memory barriers between Calls.
+Evaluation traverses the item tree from top to bottom and executes Calls in that order. A CallGroup definition is skipped during traversal. Its Calls run at each ExecuteCallGroup that references it. Items that produce resources or data therefore precede the Calls that consume them. Calls may share Programs, Targets, Streams, Buffers, Textures, and Samplers by referencing the same Item IDs; later Calls observe earlier writes in tree order. GPUpad inserts the required GPU resource transitions and memory barriers between Calls.
 
 Ordinary Scripts and Uniform Binding Expressions present when evaluation begins are evaluated once in tree order before the Call command sequence. They share JavaScript state, so a Binding Expression may only reference globals defined by ordinary Scripts and Bindings that precede it. Uniform Bindings inserted into a dynamic Group by a Script are evaluated later, while the command sequence is built. Uniform Bindings inside active ShaderTable Records are evaluated after the ordinary items and may use globals established by them, but record-local names are not written back as globals. A scalar property uses the first numeric result. Uniform Expressions may return scalars or nested arrays; arrays are recursively flattened before being passed to the shader.
 
@@ -89,10 +89,10 @@ The Session is the root scope. It selects the rendering backend and shader toolc
 - `apiVersion: ApiVersion = "1.2"` - Requested Vulkan API version; ignored by other renderers.
 - `shaderLanguage: ShaderLanguage = GLSL` - Language used by every Shader in the Session.
 - `shaderCompiler: ShaderCompiler = Driver` - Compiler used for every Shader. It must be compatible with `renderer` and `shaderLanguage` as shown below.
-- `shaderCompilerSettings: Object = {}` - Compiler-specific settings. An omitted key has no explicit value even though the property editor initially presents Boolean settings as enabled.
+- `shaderCompilerSettings: Object = {}` - Compiler-specific settings. An omitted key has no explicit value. The property editor shows the defaults below.
   - `autoMapBindings: Boolean = true` - Lets `glslang` assign missing resource bindings.
   - `autoMapLocations: Boolean = true` - Lets `glslang` assign missing input/output locations.
-  - `autoSampledTextures: Boolean = true` - Lets `glslang` combine compatible texture and sampler declarations.
+  - `autoSampledTextures: Boolean = false` - Lets `glslang` combine compatible texture and sampler declarations. Leave off for separate resources in Vulkan and Direct3D.
   - `vulkanRulesRelaxed: Boolean = true` - Uses relaxed Vulkan rules in `glslang` for Vulkan and Direct3D targets.
   - `spirvVersion: String` - SPIR-V version requested from `glslang`; `""` selects its default.
   - `shaderModel: String` - Shader model for `D3DCompiler` or `DXC`; `""` selects 5.1 or 6.5 respectively.
@@ -231,6 +231,24 @@ A Texture is an image resource used as sampled data, storage, a render attachmen
 - `"S8"` - Stencil texture formats.
 - `"RGB_DXT1|RGBA_DXT1|RGBA_DXT3|RGBA_DXT5|R_ATI1N_UNorm|R_ATI1N_SNorm|RG_ATI2N_UNorm|RG_ATI2N_SNorm|RGB_BP_UNSIGNED_FLOAT|RGB_BP_SIGNED_FLOAT|RGB_BP_UNorm|R11_EAC_UNorm|R11_EAC_SNorm|RG11_EAC_UNorm|RG11_EAC_SNorm|RGB8_ETC2|SRGB8_ETC2|RGB8_PunchThrough_Alpha1_ETC2|SRGB8_PunchThrough_Alpha1_ETC2|RGBA8_ETC2_EAC|SRGB8_Alpha8_ETC2_EAC|RGB8_ETC1|RGBA_ASTC_4x4|RGBA_ASTC_5x4|RGBA_ASTC_5x5|RGBA_ASTC_6x5|RGBA_ASTC_6x6|RGBA_ASTC_8x5|RGBA_ASTC_8x6|RGBA_ASTC_8x8|RGBA_ASTC_10x5|RGBA_ASTC_10x6|RGBA_ASTC_10x8|RGBA_ASTC_10x10|RGBA_ASTC_12x10|RGBA_ASTC_12x12|SRGB8_Alpha8_ASTC_4x4|SRGB8_Alpha8_ASTC_5x4|SRGB8_Alpha8_ASTC_5x5|SRGB8_Alpha8_ASTC_6x5|SRGB8_Alpha8_ASTC_6x6|SRGB8_Alpha8_ASTC_8x5|SRGB8_Alpha8_ASTC_8x6|SRGB8_Alpha8_ASTC_8x8|SRGB8_Alpha8_ASTC_10x5|SRGB8_Alpha8_ASTC_10x6|SRGB8_Alpha8_ASTC_10x8|SRGB8_Alpha8_ASTC_10x10|SRGB8_Alpha8_ASTC_12x10|SRGB8_Alpha8_ASTC_12x12|SRGB_DXT1|SRGB_Alpha_DXT1|SRGB_Alpha_DXT3|SRGB_Alpha_DXT5|SRGB_BP_UNorm"` - Formats with block compression.
 
+### Sampler
+
+A Sampler is reusable filtering and addressing state. Create it before the Bindings that reference it. Two Bindings may sample the same Texture with different Samplers in one Call. A Sampler never owns a Texture.
+
+- `minFilter: TextureFilter = Nearest` - Filtering within a level during minification.
+- `magFilter: TextureFilter = Nearest` - Filtering during magnification.
+- `mipFilter: MipFilter = Disabled` - `Disabled` limits filtered sampling to level zero. `Nearest` selects one mip level. `Linear` interpolates adjacent levels.
+- `anisotropy: Number = 1` - Maximum anisotropy from 1 to 16, limited by the device. Use 1 to disable anisotropic filtering or 0 for the device maximum.
+- `wrapModeX`, `wrapModeY`, `wrapModeZ` - Each is a `TextureWrapMode` and defaults to `Repeat`.
+- `borderColor: Color = "#ff000000"` - Color outside the texture for `ClampToBorder`. Vulkan supports transparent black, opaque black and opaque white.
+- `comparisonFunc: ComparisonFunc = NoComparisonFunc` - Enables depth comparison with the selected comparison function.
+- `lodBias: Number = 0` - Bias added to the computed level of detail, subject to device limits.
+- `minLod: Number = 0` and `maxLod: Number = 1000` - Clamp the level of detail when mip filtering is enabled.
+
+**TextureFilter** accepts `Nearest` or `Linear`.
+
+**TextureWrapMode** accepts `Repeat`, `MirroredRepeat`, `ClampToEdge` or `ClampToBorder`.
+
 ### Program
 
 A Program groups the Shader stages that GPUpad links into one graphics, compute, mesh, or ray-tracing pipeline. It has no additional properties.
@@ -282,7 +300,7 @@ A BindingSet contains only `Binding` items. Its definition does not change bindi
 
 The reference applies the members in order in the current scope. Each member keeps its own shader name. The reference name is only a tree label. A set can reference other earlier sets. Forward, cyclic and out-of-scope references are invalid. ShaderTable Records accept only Uniform bindings.
 
-For example, define a material set with a sampler and a tint. Reference it inside a Group before a draw. A subsequent tint Binding overrides just the tint. The Group's end restores the previous bindings. A set reference alone does not open a scope.
+For example, define a material set with a texture and a tint. Reference it inside a Group before a draw. A subsequent tint Binding overrides just the tint. The Group's end restores the previous bindings. A set reference alone does not open a scope.
 
 Uniform expressions in referenced sets run once per member per evaluation, after ordinary Scripts and Uniform Bindings. Invoking a CallGroup multiple times in one evaluation reuses its members' evaluated uniform values. They can read shared globals without publishing their own names. Unreferenced definitions are skipped.
 
@@ -295,26 +313,20 @@ A Binding assigns a value or resource to a shader name. Before each Call, GPUpad
 - `bindingSetId: BindingSet-ID` - The set to apply for a BindingSet reference.
 - `editor: BindingEditor = Expression` - Describes the expected scalar, vector, matrix, or color shape of a Uniform. Each element in `values` is evaluated and any returned arrays are flattened; the resulting component sequence is matched to the reflected uniform type.
 - `values: [Expression] = ["0"]` - Used by Uniform. The evaluated value is also stored as a JavaScript global named by `name`, so later scripts and expressions can use it. Bindings inside a Call, Record or BindingSet do not create or replace this global.
-- `textureId: Texture-ID` - Required by Sampler and Image; references the Texture to bind.
+- `textureId: Texture-ID` - Required by Texture and Image. References the Texture to bind.
+- `samplerId: Sampler-ID = 0` - References a Sampler item for Sampler and combined Texture bindings. Omit it or use zero for the default Sampler with the settings listed above.
 - `bufferId: Buffer-ID` - Required by Buffer and TextureBuffer; references the Buffer to bind.
 - `blockId: Block-ID` - Required by BufferBlock; binds only that Block's byte range.
 - `accelerationStructureId: AccelerationStructure-ID` - Required by AccelerationStructure.
 - `level: Number` - Mip level used by Image.
 - `layer: Number = -1` - Array/cube layer or 3D slice used by Image; `-1` binds all layers or slices.
-- `minFilter: TextureFilter = Nearest` - Sampler filter used when the sampled footprint is larger than one texel; mipmap variants also select/interpolate mip levels.
-- `magFilter: TextureFilter = Nearest` - Sampler filter used when magnifying. Mipmap parts of a selected enum value have no effect on magnification.
-- `anisotropic: Boolean` - Enables anisotropic Sampler filtering when supported.
-- `wrapModeX: TextureWrapMode = Repeat` - Sampler addressing outside the X coordinate range.
-- `wrapModeY: TextureWrapMode = Repeat` - Sampler addressing outside the Y coordinate range for 2D/3D targets.
-- `wrapModeZ: TextureWrapMode = Repeat` - Sampler addressing outside the Z coordinate range for 3D targets.
-- `borderColor: Color = "#ff000000"` - Sampler border returned by `ClampToBorder`.
-- `comparisonFunc: ComparisonFunc = NoComparisonFunc` - For a depth Sampler, enables comparison sampling and selects the comparison; `NoComparisonFunc` returns depth values normally.
 - `subroutine: String` - Literal shader subroutine implementation name used by Subroutine.
 - `imageFormat: ImageBindingFormat = Internal` - Storage-image element format. Image may use `Internal` to take the Texture's format. TextureBuffer must select an explicit format whose byte size equals the first Block's stride.
 
 **BindingType:**
 - `"Uniform"` - Uses `editor` and `values`.
-- `"Sampler"` - Uses `textureId`, `minFilter`, `magFilter`, `anisotropic`, `wrapModeX`, `wrapModeY`, `wrapModeZ`, `borderColor`, `comparisonFunc`.
+- `"Texture"` - Uses `textureId`. For combined shader declarations it also supplies sampling state from `samplerId`.
+- `"Sampler"` - Uses only `samplerId`. The Binding name must match the standalone shader sampler.
 - `"Buffer"` - Binds the whole Buffer `bufferId`.
 - `"BufferBlock"` - Binds the byte range described by the Block `blockId`.
 - `"Image"` - Binds one texture mip level `level` and either one layer or all layers when `layer` is `-1`. Uses `imageFormat`.
@@ -325,9 +337,16 @@ A Binding assigns a value or resource to a shader name. Before each Call, GPUpad
 
 **BindingEditor:** `"Expression|Expression2|Expression3|Expression4|Expression2x2|Expression2x3|Expression2x4|Expression3x2|Expression3x3|Expression3x4|Expression4x2|Expression4x3|Expression4x4|Color"` - `ExpressionN` presents an N-component vector, `ExpressionRxC` an R-row/C-column matrix, and `Color` four color components. It controls editing shape; the reflected Uniform type determines the actual upload.
 
-**TextureFilter:** `"Nearest|Linear|NearestMipMapNearest|NearestMipMapLinear|LinearMipMapNearest|LinearMipMapLinear"`
+The shader interface determines which parts of each Binding are used.
 
-**TextureWrapMode:** `"Repeat|MirroredRepeat|ClampToEdge|ClampToBorder"`
+| Shader declaration | Binding type | Consumed properties |
+| --- | --- | --- |
+| GLSL `sampler2D`, `sampler2DShadow` | Texture | `textureId`, `samplerId` |
+| GLSL `texture2D`, HLSL `Texture2D` | Texture | `textureId` |
+| GLSL `sampler`, `samplerShadow`, HLSL `SamplerState`, `SamplerComparisonState` | Sampler | `samplerId` |
+| GLSL `image2D`, HLSL `RWTexture2D` | Image | `textureId` and image view properties |
+
+OpenGL requires combined shader declarations. A material BindingSet with a Texture named `uAlbedo` can serve both GLSL `sampler2D uAlbedo` and HLSL `Texture2D uAlbedo`. If the HLSL shader also declares `SamplerState materialSampler`, provide a separate Sampler Binding named `materialSampler` in the pass. It can reference the same Sampler item as the material.
 
 **ComparisonFunc:** `"NoComparisonFunc|LessEqual|GreaterEqual|Less|Greater|Equal|NotEqual|Always|Never"`
 

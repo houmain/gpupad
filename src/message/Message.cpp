@@ -85,6 +85,9 @@ static QString messageText(const Message &message)
     case DownloadingImageFailed: return tr("Downloading image failed");
     case UniformNotSet:          return tr("Uniform '%1' not set").arg(message.text);
     case BufferNotSet:           return tr("Buffer '%1' not set").arg(message.text);
+    case TextureSamplerNotSet:
+        return tr("Sampler for texture '%1' not set").arg(message.text);
+    case TextureNotSet:          return tr("Texture '%1' not set").arg(message.text);
     case SamplerNotSet:          return tr("Sampler '%1' not set").arg(message.text);
     case CantSampleAttachment:
         return tr("Cannot sample attachment '%1'").arg(message.text);

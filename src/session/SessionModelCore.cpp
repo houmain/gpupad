@@ -92,6 +92,7 @@ namespace {
         case Item::Type::Block:       return new Block();
         case Item::Type::Field:       return new Field();
         case Item::Type::Texture:     return new Texture();
+        case Item::Type::Sampler:     return new Sampler();
         case Item::Type::Program:     return new Program();
         case Item::Type::Shader:      return new Shader();
         case Item::Type::ShaderTable: return new ShaderTable();
@@ -132,6 +133,8 @@ namespace {
                 return new Field(static_cast<const Field &>(item));
             case Item::Type::Texture:
                 return new Texture(static_cast<const Texture &>(item));
+            case Item::Type::Sampler:
+                return new Sampler(static_cast<const Sampler &>(item));
             case Item::Type::Program:
                 return new Program(static_cast<const Program &>(item));
             case Item::Type::Shader:
@@ -235,6 +238,7 @@ bool SessionModelCore::canContainType(const QModelIndex &index,
         case Item::Type::Group:
         case Item::Type::Buffer:
         case Item::Type::Texture:
+        case Item::Type::Sampler:
         case Item::Type::Program:
         case Item::Type::ShaderTable:
         case Item::Type::BindingSet:
@@ -485,6 +489,7 @@ QModelIndex SessionModelCore::insertItem(Item::Type type, QModelIndex parent,
                 switch (parentType) {
                 case Item::Type::Buffer:
                 case Item::Type::Texture:
+                case Item::Type::Sampler:
                 case Item::Type::Script:  return true;
                 default:                  break;
                 }

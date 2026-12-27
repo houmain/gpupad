@@ -23,6 +23,7 @@ struct InspectedBinding
     Binding::BindingType type{};
     QString name;
     ItemId resourceId{};
+    ItemId samplerId{};
     QString subroutine;
     QList<double> values;
     QList<ItemId> referenceIds;
@@ -84,6 +85,7 @@ struct InspectedCall
     QJsonObject programInterface;
     std::optional<double> duration;
     QSet<ItemId> usedBindings;
+    QSet<ItemId> sampledBindings;
     QSet<MessageId> messageIds;
 
     ItemId programId() const { return resources.values.programId; }

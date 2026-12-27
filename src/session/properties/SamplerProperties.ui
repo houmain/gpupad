@@ -1,0 +1,216 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>SamplerProperties</class>
+ <widget class="QWidget" name="SamplerProperties">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>362</width>
+    <height>602</height>
+   </rect>
+  </property>
+  <layout class="QVBoxLayout" name="verticalLayout">
+   <item>
+    <layout class="QFormLayout" name="formLayout">
+     <property name="labelAlignment">
+      <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
+     </property>
+     <property name="horizontalSpacing">
+      <number>8</number>
+     </property>
+     <property name="verticalSpacing">
+      <number>2</number>
+     </property>
+     <property name="leftMargin">
+      <number>0</number>
+     </property>
+     <property name="topMargin">
+      <number>0</number>
+     </property>
+     <property name="rightMargin">
+      <number>0</number>
+     </property>
+     <property name="bottomMargin">
+      <number>0</number>
+     </property>
+     <item row="0" column="0">
+      <widget class="QLabel" name="labelName">
+       <property name="text">
+        <string>Name</string>
+       </property>
+      </widget>
+     </item>
+     <item row="0" column="1">
+      <widget class="QLineEdit" name="name"/>
+     </item>
+     <item row="1" column="0">
+      <widget class="QLabel" name="labelMinFilter">
+       <property name="text">
+        <string>Min Filter</string>
+       </property>
+      </widget>
+     </item>
+     <item row="1" column="1">
+      <widget class="DataComboBox" name="minFilter"/>
+     </item>
+     <item row="2" column="0">
+      <widget class="QLabel" name="labelMagFilter">
+       <property name="text">
+        <string>Mag Filter</string>
+       </property>
+      </widget>
+     </item>
+     <item row="2" column="1">
+      <widget class="DataComboBox" name="magFilter"/>
+     </item>
+     <item row="3" column="0">
+      <widget class="QLabel" name="labelMipFilter">
+       <property name="text">
+        <string>Mip Filter</string>
+       </property>
+      </widget>
+     </item>
+     <item row="3" column="1">
+      <widget class="DataComboBox" name="mipFilter"/>
+     </item>
+     <item row="4" column="0">
+      <widget class="QLabel" name="labelAnisotropy">
+       <property name="text">
+        <string>Anisotropy</string>
+       </property>
+      </widget>
+     </item>
+     <item row="4" column="1">
+      <widget class="QSpinBox" name="anisotropy">
+       <property name="minimum">
+        <number>0</number>
+       </property>
+       <property name="maximum">
+        <number>16</number>
+       </property>
+       <property name="specialValueText">
+        <string>Maximum</string>
+       </property>
+      </widget>
+     </item>
+     <item row="5" column="0">
+      <widget class="QLabel" name="labelWrapModeX">
+       <property name="text">
+        <string>Wrap X</string>
+       </property>
+      </widget>
+     </item>
+     <item row="5" column="1">
+      <widget class="DataComboBox" name="wrapModeX"/>
+     </item>
+     <item row="6" column="0">
+      <widget class="QLabel" name="labelWrapModeY">
+       <property name="text">
+        <string>Wrap Y</string>
+       </property>
+      </widget>
+     </item>
+     <item row="6" column="1">
+      <widget class="DataComboBox" name="wrapModeY"/>
+     </item>
+     <item row="7" column="0">
+      <widget class="QLabel" name="labelWrapModeZ">
+       <property name="text">
+        <string>Wrap Z</string>
+       </property>
+      </widget>
+     </item>
+     <item row="7" column="1">
+      <widget class="DataComboBox" name="wrapModeZ"/>
+     </item>
+     <item row="8" column="0">
+      <widget class="QLabel" name="labelBorderColor">
+       <property name="text">
+        <string>Border Color</string>
+       </property>
+      </widget>
+     </item>
+     <item row="8" column="1">
+      <widget class="ColorPicker" name="borderColor"/>
+     </item>
+     <item row="9" column="0">
+      <widget class="QLabel" name="labelComparisonFunc">
+       <property name="text">
+        <string>Comparison</string>
+       </property>
+      </widget>
+     </item>
+     <item row="9" column="1">
+      <widget class="DataComboBox" name="comparisonFunc"/>
+     </item>
+     <item row="10" column="0">
+      <widget class="QLabel" name="labelLodBias">
+       <property name="text">
+        <string>LOD Bias</string>
+       </property>
+      </widget>
+     </item>
+     <item row="10" column="1">
+      <widget class="QDoubleSpinBox" name="lodBias">
+       <property name="minimum">
+        <double>-16</double>
+       </property>
+       <property name="maximum">
+        <double>15.99</double>
+       </property>
+      </widget>
+     </item>
+     <item row="11" column="0">
+      <widget class="QLabel" name="labelMinLod">
+       <property name="text">
+        <string>Min LOD</string>
+       </property>
+      </widget>
+     </item>
+     <item row="11" column="1">
+      <widget class="QDoubleSpinBox" name="minLod">
+       <property name="minimum">
+        <double>0</double>
+       </property>
+       <property name="maximum">
+        <double>1000</double>
+       </property>
+      </widget>
+     </item>
+     <item row="12" column="0">
+      <widget class="QLabel" name="labelMaxLod">
+       <property name="text">
+        <string>Max LOD</string>
+       </property>
+      </widget>
+     </item>
+     <item row="12" column="1">
+      <widget class="QDoubleSpinBox" name="maxLod">
+       <property name="minimum">
+        <double>0</double>
+       </property>
+       <property name="maximum">
+        <double>1000</double>
+       </property>
+      </widget>
+     </item>
+    </layout>
+   </item>
+  </layout>
+ </widget>
+ <customwidgets>
+  <customwidget>
+   <class>DataComboBox</class>
+   <extends>QComboBox</extends>
+   <header>widgets//DataComboBox.h</header>
+  </customwidget>
+  <customwidget>
+   <class>ColorPicker</class>
+   <extends>QCheckBox</extends>
+   <header>widgets//ColorPicker.h</header>
+  </customwidget>
+ </customwidgets>
+ <resources/>
+ <connections/>
+</ui>

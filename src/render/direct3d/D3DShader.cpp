@@ -41,6 +41,12 @@ bool D3DShader::compile(PrintfBase &printf)
         if (!compile(session, hlsl))
             return false;
         const auto spirvReflection = Reflection(spirv);
+        // SPIRV-Cross emits matching t and s registers for a combined image.
+        for (const auto &binding : spirvReflection.descriptorBindings())
+            if (binding.descriptor_type
+                == SPV_REFLECT_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
+                mCombinedTextures[{ binding.set, binding.binding }] =
+                    QString::fromUtf8(binding.name);
         mReflection = (mD3DReflection
                 ? generateSpirvReflection(mType, spirvReflection,
                       mD3DReflection.Get())

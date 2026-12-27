@@ -7,7 +7,6 @@
 #include "D3DTexture.h"
 #include "D3DAccelerationStructure.h"
 #include <QScopeGuard>
-#include <QRegularExpression>
 
 namespace {
     D3D_SHADER_INPUT_TYPE getD3DShaderInputType(
@@ -85,49 +84,39 @@ namespace {
         return member.numeric.scalar.width / 8 * componentCount;
     }
 
-    D3D12_FILTER getFilter(Binding::Filter min, Binding::Filter mag,
-        bool anisotropic, bool comparison)
+    D3D12_SAMPLER_DESC getSamplerDesc(const Sampler &sampler)
     {
-        using Filter = Binding::Filter;
-        const auto filter = [&] {
-            switch (min) {
-            case Filter::Nearest:
-            case Filter::NearestMipMapNearest:
-                return (mag == Filter::Linear
-                        ? D3D12_FILTER_MIN_POINT_MAG_LINEAR_MIP_POINT
-                        : anisotropic
-                        ? D3D12_FILTER_MIN_MAG_ANISOTROPIC_MIP_POINT
-                        : D3D12_FILTER_MIN_MAG_MIP_POINT);
-            case Filter::NearestMipMapLinear:
-                return (mag == Filter::Linear
-                        ? D3D12_FILTER_MIN_POINT_MAG_MIP_LINEAR
-                        : D3D12_FILTER_MIN_MAG_POINT_MIP_LINEAR);
-            case Filter::LinearMipMapNearest:
-                return (mag == Filter::Linear
-                        ? D3D12_FILTER_MIN_MAG_LINEAR_MIP_POINT
-                        : D3D12_FILTER_MIN_LINEAR_MAG_MIP_POINT);
-            case Filter::Linear:
-            case Filter::LinearMipMapLinear:
-                return (mag == Filter::Nearest
-                        ? D3D12_FILTER_MIN_LINEAR_MAG_POINT_MIP_LINEAR
-                        : anisotropic ? D3D12_FILTER_ANISOTROPIC
-                                      : D3D12_FILTER_MIN_MAG_MIP_LINEAR);
-            }
-            return D3D12_FILTER_MIN_MAG_MIP_POINT;
-        }();
-        return (comparison ? static_cast<D3D12_FILTER>(static_cast<UINT>(filter)
-                                 | (D3D12_FILTER_REDUCTION_TYPE_COMPARISON
-                                     << D3D12_FILTER_REDUCTION_TYPE_SHIFT))
-                           : filter);
+        const auto reduction = sampler.comparisonFunc
+            ? D3D12_FILTER_REDUCTION_TYPE_COMPARISON
+            : D3D12_FILTER_REDUCTION_TYPE_STANDARD;
+        const auto filter = [](Sampler::Filter mode) {
+            return mode == Sampler::Filter::Linear
+                ? D3D12_FILTER_TYPE_LINEAR : D3D12_FILTER_TYPE_POINT;
+        };
+        const auto mip = sampler.mipFilter == Sampler::MipFilter::Linear
+            ? D3D12_FILTER_TYPE_LINEAR : D3D12_FILTER_TYPE_POINT;
+        const auto &color = sampler.borderColor;
+        return D3D12_SAMPLER_DESC{
+            .Filter = sampler.anisotropy != 1
+                ? D3D12_ENCODE_ANISOTROPIC_FILTER(reduction)
+                : D3D12_ENCODE_BASIC_FILTER(filter(sampler.minFilter),
+                    filter(sampler.magFilter), mip, reduction),
+            .AddressU = toD3D(sampler.wrapModeX),
+            .AddressV = toD3D(sampler.wrapModeY),
+            .AddressW = toD3D(sampler.wrapModeZ),
+            .MipLODBias = static_cast<float>(sampler.lodBias),
+            .MaxAnisotropy = static_cast<UINT>(sampler.maxAnisotropy(16)),
+            .ComparisonFunc = toD3D(sampler.comparisonFunc),
+            .BorderColor = { color.redF(), color.greenF(), color.blueF(),
+                color.alphaF() },
+            .MinLOD = sampler.minLodClamp(),
+            .MaxLOD = sampler.maxLodClamp(),
+        };
     }
 
-    D3D12_STATIC_BORDER_COLOR getStaticBorderColor(const QColor &color)
+    QString elementName(const QString &name, UINT count, UINT index)
     {
-        if (color.alpha() == 0)
-            return D3D12_STATIC_BORDER_COLOR_TRANSPARENT_BLACK;
-        if (color == QColor(Qt::black))
-            return D3D12_STATIC_BORDER_COLOR_OPAQUE_BLACK;
-        return D3D12_STATIC_BORDER_COLOR_OPAQUE_WHITE;
+        return count == 1 ? name : QStringLiteral("%1[%2]").arg(name).arg(index);
     }
 
     D3D12_SHADER_VISIBILITY stageToVisibility(Shader::ShaderType stage)
@@ -444,46 +433,9 @@ void D3DPipeline::bindVertexBuffers(D3DContext &context)
         mVertexStream->bind(context, mVertexAttributes);
 }
 
-void D3DPipeline::addStaticSampler(const D3D12_SHADER_INPUT_BIND_DESC &bindDesc,
-    std::vector<CD3DX12_STATIC_SAMPLER_DESC> *staticSamplers)
-{
-    auto &sampler = staticSamplers->emplace_back(bindDesc.BindPoint);
-    sampler.ShaderRegister = bindDesc.BindPoint;
-    sampler.RegisterSpace = bindDesc.Space;
-
-    // TODO: find better solution - demangle _uTexture_sampler
-    auto name = QString(bindDesc.Name);
-    name = name.remove(QRegularExpression("^_"));
-    name = name.remove(QRegularExpression("_sampler$"));
-
-    if (auto binding = find(mBindings.samplers, name)) {
-        useBinding(binding->bindingItemId);
-
-        sampler.Filter = getFilter(binding->minFilter, binding->magFilter,
-            binding->anisotropic,
-            binding->comparisonFunc
-                != Binding::ComparisonFunc::NoComparisonFunc),
-        sampler.AddressU = toD3D(binding->wrapModeX);
-        sampler.AddressV = toD3D(binding->wrapModeY);
-        sampler.AddressW = toD3D(binding->wrapModeZ);
-        sampler.MipLODBias = 0;
-        sampler.MaxAnisotropy = (binding->anisotropic ? 8 : 0);
-        sampler.ComparisonFunc = toD3D(binding->comparisonFunc);
-        sampler.BorderColor = getStaticBorderColor(binding->borderColor);
-        using Filter = Binding::Filter;
-        sampler.MaxLOD = (binding->minFilter == Filter::Nearest
-                    || binding->minFilter == Filter::Linear
-                ? 0.0f
-                : D3D12_FLOAT32_MAX);
-    } else {
-        mMessages.insert(mItemId, MessageType::SamplerNotSet, bindDesc.Name);
-    }
-}
-
 bool D3DPipeline::createRootSignature(D3DContext &context)
 {
     auto descriptorTableDescs = std::vector<DescriptorTableDesc>();
-    auto staticSamplers = std::vector<CD3DX12_STATIC_SAMPLER_DESC>();
     auto descriptorHeapOffset = UINT{ };
     auto usesRayQuery = false;
     for (const auto &shader : mProgram.shaders()) {
@@ -496,10 +448,8 @@ bool D3DPipeline::createRootSignature(D3DContext &context)
             usesRayQuery |= binding.descriptor_type
                 == SPV_REFLECT_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
             const auto bindDesc = getD3DBindingDesc(binding);
-            if (bindDesc.Type == D3D_SIT_SAMPLER) {
-                addStaticSampler(bindDesc, &staticSamplers);
+            if (bindDesc.Type == D3D_SIT_SAMPLER)
                 continue;
-            }
 
             if (!bindDesc.BindCount)
                 return false;
@@ -546,13 +496,47 @@ bool D3DPipeline::createRootSignature(D3DContext &context)
         return false;
     }
     return createRootSignatureFromTables(context,
-        std::move(descriptorTableDescs), std::move(staticSamplers));
+        std::move(descriptorTableDescs));
 }
 
 bool D3DPipeline::createRootSignatureFromTables(D3DContext &context,
-    std::vector<DescriptorTableDesc> descriptorTableDescs,
-    std::vector<CD3DX12_STATIC_SAMPLER_DESC> staticSamplers)
+    std::vector<DescriptorTableDesc> descriptorTableDescs)
 {
+    // Samplers occupy a separate heap and therefore need separate tables.
+    auto seen = std::set<std::tuple<D3D12_SHADER_VISIBILITY, UINT, UINT>>();
+    for (const auto &shader : mProgram.shaders()) {
+        if (!shader.reflection())
+            continue;
+        const auto visibility = stageToVisibility(shader.type());
+        auto table = DescriptorTableDesc{ visibility, {} };
+        auto count = UINT{};
+        for (const auto &binding : shader.reflection().descriptorBindings()) {
+            if (binding.descriptor_type != SPV_REFLECT_DESCRIPTOR_TYPE_SAMPLER
+                || !seen.emplace(visibility, binding.set, binding.binding).second)
+                continue;
+            if (!binding.count || binding.count >
+                    D3D12_MAX_SHADER_VISIBLE_SAMPLER_HEAP_SIZE - mSamplerSlots.size()) {
+                mMessages.insert(mItemId, MessageType::FeatureNotSupported,
+                    "Sampler heap capacity");
+                return false;
+            }
+            table.ranges.emplace_back().Init(D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER,
+                binding.count, binding.binding, binding.set);
+            const auto texture =
+                shader.combinedTextureName(binding.set, binding.binding);
+            const auto name = (texture.isEmpty()
+                    ? QString::fromUtf8(binding.name) : texture);
+            for (auto i = 0u; i < binding.count; ++i)
+                mSamplerSlots.push_back({ elementName(name, binding.count, i),
+                    !texture.isEmpty() });
+            count += binding.count;
+        }
+        if (count) {
+            descriptorTableDescs.push_back(std::move(table));
+            mSamplerTableEntries.push_back(count);
+        }
+    }
+
     auto rootParameters = std::vector<CD3DX12_ROOT_PARAMETER>();
     for (auto &desc : descriptorTableDescs)
         rootParameters.emplace_back().InitAsDescriptorTable(
@@ -561,7 +545,7 @@ bool D3DPipeline::createRootSignatureFromTables(D3DContext &context,
 
     const auto rootSignatureDesc = CD3DX12_ROOT_SIGNATURE_DESC(
         static_cast<UINT>(rootParameters.size()), rootParameters.data(),
-        static_cast<UINT>(staticSamplers.size()), staticSamplers.data(),
+        0, nullptr,
         D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT);
     auto rootSignatureBlob = ComPtr<ID3DBlob>();
     AssertIfFailed(D3D12SerializeRootSignature(&rootSignatureDesc,
@@ -575,19 +559,56 @@ bool D3DPipeline::createRootSignatureFromTables(D3DContext &context,
 
 void D3DPipeline::createDescriptorHeap(D3DContext &context)
 {
-    const auto numDescriptors = std::accumulate(mDescriptorTableEntries.begin(),
-        mDescriptorTableEntries.end(), UINT{ });
-    if (!numDescriptors)
-        return;
-
-    const auto descriptorHeapDesc = D3D12_DESCRIPTOR_HEAP_DESC{
-        .Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
-        .NumDescriptors = numDescriptors,
-        .Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,
-        .NodeMask = 0,
+    const auto create = [&](D3D12_DESCRIPTOR_HEAP_TYPE type, UINT count,
+                            ComPtr<ID3D12DescriptorHeap> &heap) {
+        if (!count)
+            return;
+        const auto desc = D3D12_DESCRIPTOR_HEAP_DESC{
+            .Type = type,
+            .NumDescriptors = count,
+            .Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,
+        };
+        AssertIfFailed(context.device.CreateDescriptorHeap(&desc,
+            IID_PPV_ARGS(&heap)));
     };
-    AssertIfFailed(context.device.CreateDescriptorHeap(&descriptorHeapDesc,
-        IID_PPV_ARGS(&mDescriptorHeap)));
+    create(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
+        std::accumulate(mDescriptorTableEntries.begin(),
+            mDescriptorTableEntries.end(), UINT{}), mDescriptorHeap);
+    create(D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER,
+        static_cast<UINT>(mSamplerSlots.size()), mSamplerHeap);
+}
+
+void D3DPipeline::bindDescriptorTables(D3DContext &context, bool graphics)
+{
+    auto &list = *context.graphicsCommandList.Get();
+    ID3D12DescriptorHeap *heaps[2];
+    auto count = UINT{};
+    if (mDescriptorHeap)
+        heaps[count++] = mDescriptorHeap.Get();
+    if (mSamplerHeap)
+        heaps[count++] = mSamplerHeap.Get();
+    if (count)
+        list.SetDescriptorHeaps(count, heaps);
+
+    auto index = UINT{};
+    const auto bind = [&](ID3D12DescriptorHeap *heap,
+                          const std::vector<UINT> &tables, UINT stride) {
+        if (!heap)
+            return;
+        auto handle = CD3DX12_GPU_DESCRIPTOR_HANDLE(
+            heap->GetGPUDescriptorHandleForHeapStart());
+        for (auto size : tables) {
+            if (graphics)
+                list.SetGraphicsRootDescriptorTable(index++, handle);
+            else
+                list.SetComputeRootDescriptorTable(index++, handle);
+            handle.Offset(size, stride);
+        }
+    };
+    bind(mDescriptorHeap.Get(), mDescriptorTableEntries, context.descriptorSize);
+    bind(mSamplerHeap.Get(), mSamplerTableEntries,
+        context.device.GetDescriptorHandleIncrementSize(
+            D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER));
 }
 
 UINT D3DPipeline::getDescriptorHeapOffset(D3D12_SHADER_VISIBILITY visibility,
@@ -607,6 +628,32 @@ UINT D3DPipeline::getDescriptorHeapOffset(D3D12_SHADER_VISIBILITY visibility,
 bool D3DPipeline::setDescriptors(D3DContext &context,
     ScriptEngine &scriptEngine)
 {
+    if (mSamplerHeap) {
+        const auto stride = context.device.GetDescriptorHandleIncrementSize(
+            D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER);
+        auto handle = CD3DX12_CPU_DESCRIPTOR_HANDLE(
+            mSamplerHeap->GetCPUDescriptorHandleForHeapStart());
+        for (const auto &slot : mSamplerSlots) {
+            const auto bind = [&](const auto &bindings) {
+                const auto binding = find(bindings, slot.name);
+                if (!binding || !binding->sampler)
+                    return false;
+                useSampler(binding->bindingItemId, *binding->sampler);
+                const auto desc = getSamplerDesc(*binding->sampler);
+                context.device.CreateSampler(&desc, handle);
+                return true;
+            };
+            if (!(slot.combined ? bind(mBindings.textures)
+                                : bind(mBindings.samplers))) {
+                const auto type = (slot.combined
+                        ? MessageType::TextureSamplerNotSet
+                        : MessageType::SamplerNotSet);
+                mMessages.insert(mItemId, type, slot.name);
+                return false;
+            }
+            handle.Offset(1, stride);
+        }
+    }
     if (!mDescriptorHeap)
         return true;
 
@@ -756,21 +803,19 @@ bool D3DPipeline::setDescriptors(D3DContext &context,
             }
 
             case D3D_SIT_TEXTURE: {
-                const auto samplerBinding = find(mBindings.samplers, name);
-                if (!samplerBinding || !samplerBinding->texture) {
-                    mMessages.insert(mItemId, MessageType::SamplerNotSet, name);
-                    canRender = false;
-                    continue;
-                }
-
-                useBinding(samplerBinding->bindingItemId);
-                mUsedItems += samplerBinding->texture->itemId();
-                auto texture =
-                    static_cast<D3DTexture *>(samplerBinding->texture);
-
-                // TODO:
                 for (auto i = 0u; i < bindDesc.BindCount; ++i) {
-                    texture->prepareShaderResourceView(context, descriptor);
+                    const auto key = elementName(name, bindDesc.BindCount, i);
+                    const auto textureBinding = find(mBindings.textures, key);
+                    if (!textureBinding || !textureBinding->texture) {
+                        mMessages.insert(mItemId, MessageType::TextureNotSet, key);
+                        canRender = false;
+                    } else {
+                        useBinding(textureBinding->bindingItemId);
+                        auto texture =
+                            static_cast<D3DTexture *>(textureBinding->texture);
+                        mUsedItems += texture->itemId();
+                        texture->prepareShaderResourceView(context, descriptor);
+                    }
                     descriptor.Offset(1, context.descriptorSize);
                 }
                 break;
@@ -859,20 +904,7 @@ bool D3DPipeline::bindGraphics(D3DContext &context, ScriptEngine &scriptEngine)
     context.graphicsCommandList->SetPipelineState(mPipelineState.Get());
     context.graphicsCommandList->SetGraphicsRootSignature(mRootSignature.Get());
 
-    if (mDescriptorHeap) {
-        auto descriptorHeaps = mDescriptorHeap.Get();
-        context.graphicsCommandList->SetDescriptorHeaps(1, &descriptorHeaps);
-
-        auto descriptor = CD3DX12_GPU_DESCRIPTOR_HANDLE{
-            mDescriptorHeap->GetGPUDescriptorHandleForHeapStart()
-        };
-        for (auto i = 0u; i < mDescriptorTableEntries.size(); ++i) {
-            context.graphicsCommandList->SetGraphicsRootDescriptorTable(i,
-                descriptor);
-            descriptor.Offset(mDescriptorTableEntries[i],
-                context.descriptorSize);
-        }
-    }
+    bindDescriptorTables(context, true);
     return true;
 }
 
@@ -884,20 +916,7 @@ bool D3DPipeline::bindCompute(D3DContext &context, ScriptEngine &scriptEngine)
     context.graphicsCommandList->SetPipelineState(mPipelineState.Get());
     context.graphicsCommandList->SetComputeRootSignature(mRootSignature.Get());
 
-    if (mDescriptorHeap) {
-        auto descriptorHeaps = mDescriptorHeap.Get();
-        context.graphicsCommandList->SetDescriptorHeaps(1, &descriptorHeaps);
-
-        auto descriptor = CD3DX12_GPU_DESCRIPTOR_HANDLE{
-            mDescriptorHeap->GetGPUDescriptorHandleForHeapStart()
-        };
-        for (auto i = 0u; i < mDescriptorTableEntries.size(); ++i) {
-            context.graphicsCommandList->SetComputeRootDescriptorTable(i,
-                descriptor);
-            descriptor.Offset(mDescriptorTableEntries[i],
-                context.descriptorSize);
-        }
-    }
+    bindDescriptorTables(context, false);
     return true;
 }
 
