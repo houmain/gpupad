@@ -8,6 +8,7 @@
 #include "media/MediaManager.h"
 #include <QTextStream>
 #include <QThread>
+#include <QThreadPool>
 
 #if defined(MULTIMEDIA_ENABLED)
 #  include <QVideoFrame>
@@ -230,6 +231,7 @@ FileCache::~FileCache()
 void FileCache::unloadAll()
 {
     QMutexLocker lock(&mMutex);
+    ++mInvalidation;
     mSources.clear();
     mTextures.clear();
     mBinaries.clear();
@@ -249,6 +251,7 @@ void FileCache::invalidateMedia(const MediaSource &source)
 {
     Q_ASSERT(onMainThread());
     QMutexLocker lock(&mMutex);
+    ++mInvalidation;
     mTextures.erase(source);
 }
 
@@ -584,9 +587,44 @@ bool FileCache::getBinary(const QString &fileName, QByteArray *binary) const
     return true;
 }
 
+void FileCache::prefetch(const QSet<QString> &textures,
+    const QSet<QString> &binaries)
+{
+    // Bound the number of simultaneous decodes and their temporary storage.
+    auto pool = QThreadPool();
+    pool.setMaxThreadCount(std::min(pool.maxThreadCount(), 8));
+    QMutexLocker lock(&mMutex);
+    const auto schedule = [&]<typename T>(const QSet<QString> &files,
+                              auto &cache, bool (*load)(const QString &, T *)) {
+        for (const auto &fileName : files) {
+            if (FileDialog::isEmptyOrUntitled(fileName)
+                || cache.contains(fileName) || mEditorFilesChanged.contains(fileName))
+                continue;
+
+            addFileSystemWatch(fileName);
+            pool.start([this, &cache, fileName, load, revision = mInvalidation] {
+                auto data = T();
+                if (!load(fileName, &data))
+                    return; // Normal access reports errors in the item's context.
+
+                QMutexLocker lock(&mMutex);
+                // Edits, reloads and invalidations during I/O take precedence.
+                if (revision == mInvalidation && !cache.contains(fileName)
+                    && !mEditorFilesChanged.contains(fileName))
+                    cache[fileName] = std::move(data);
+            });
+        }
+    };
+    schedule(textures, mTextures, loadTexture);
+    schedule(binaries, mBinaries, loadBinary);
+    lock.unlock();
+    pool.waitForDone();
+}
+
 void FileCache::handleFileSystemFileChanged(const QString &fileName)
 {
     Q_ASSERT(onMainThread());
+    QMutexLocker lock(&mMutex);
     addFileSystemWatch(fileName, true);
 }
 
@@ -667,6 +705,7 @@ bool FileCache::reloadFileInBackground(const QString &fileName)
 
 void FileCache::purgeFile(const QString &fileName)
 {
+    ++mInvalidation;
     mSources.remove(fileName);
     mBinaries.remove(fileName);
     std::erase_if(mTextures,

@@ -24,6 +24,7 @@ public:
     bool getTexture(const QString &fileName, TextureData *texture) const;
     bool getTexture(const MediaSource &source, TextureData *texture) const;
     bool getBinary(const QString &fileName, QByteArray *binary) const;
+    void prefetch(const QSet<QString> &textures, const QSet<QString> &binaries);
 
     void updateSource(const QString &fileName, QString source);
     void updateTexture(const QString &fileName, TextureData texture);
@@ -77,6 +78,7 @@ private:
     void purgeFile(const QString &fileName);
 
     mutable QMutex mMutex;
+    quint64 mInvalidation = 0;
     mutable QMap<QString, QString> mSources;
     mutable std::map<MediaSource, TextureData> mTextures;
     mutable QMap<QString, QByteArray> mBinaries;

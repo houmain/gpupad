@@ -8,7 +8,8 @@ endif()
 
 execute_process(
     COMMAND "${GPUPAD}" --headless --strict --verbose
-        --set testRenderer "${RENDERER}" ${options} setup.js "${script}"
+        --set testRenderer "${RENDERER}" ${options}
+        "${CMAKE_CURRENT_LIST_DIR}/setup.js" "${CMAKE_CURRENT_LIST_DIR}/${script}"
     RESULT_VARIABLE result
     OUTPUT_VARIABLE output
     ERROR_VARIABLE output)

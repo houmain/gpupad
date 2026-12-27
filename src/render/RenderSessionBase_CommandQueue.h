@@ -2,6 +2,7 @@
 
 #include "RenderSessionBase.h"
 #include "Inspector.h"
+#include "FileCache.h"
 #include "message/MessageCapture.h"
 #include "Singletons.h"
 #include "SynchronizeLogic.h"
@@ -385,6 +386,17 @@ void RenderSessionBase::buildCommandQueue(CommandQueue &commandQueue) noexcept
     const auto builder = CommandBuilder{ *this, addBinding, makeLeafCall };
     commandQueue.commands = builder.buildScope(sessionModel.sessionItem());
     commandQueue.prepareTextureSwaps();
+
+    if (mEvaluationType == EvaluationType::Reset) {
+        auto textures = QSet<QString>();
+        auto binaries = QSet<QString>();
+        for (const auto &[id, texture] : commandQueue.textures)
+            if (texture.sourceType() == Texture::SourceType::NoSource)
+                textures.insert(texture.fileName());
+        for (const auto &[id, buffer] : commandQueue.buffers)
+            binaries.insert(buffer.fileName());
+        Singletons::fileCache().prefetch(textures, binaries);
+    }
 }
 
 template <typename RenderSession, typename CommandQueue>

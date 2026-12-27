@@ -1,5 +1,7 @@
 function(add_gpupad_test renderer test success)
     set(name "${renderer}.${test}")
+    set(work_dir "${CMAKE_CURRENT_BINARY_DIR}/${name}")
+    file(MAKE_DIRECTORY "${work_dir}")
     add_test(NAME ${name}
         COMMAND ${CMAKE_COMMAND}
             "-DGPUPAD=$<TARGET_FILE:gpupad>"
@@ -7,7 +9,7 @@ function(add_gpupad_test renderer test success)
             "-DTEST_NAME=${test}"
             "-DSUCCESS=${success} passed"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/run.cmake"
-        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+        WORKING_DIRECTORY "${work_dir}")
     set_tests_properties(${name} PROPERTIES LABELS ${renderer} TIMEOUT 60)
 endfunction()
 
@@ -25,6 +27,7 @@ function(add_renderer_tests renderer)
     # The compute tests use GLSL, compiled by the OpenGL driver or glslang.
     if(renderer STREQUAL "OpenGL" OR GPUPAD_ENABLE_GLSLANG)
         add_gpupad_test(${renderer} inspector Inspector)
+        add_gpupad_test(${renderer} prefetch Prefetch)
         add_gpupad_test(${renderer} resolution Resolution)
         add_gpupad_test(${renderer} resolution-broken Resolution)
         add_gpupad_test(${renderer} binding-sets "Binding sets")

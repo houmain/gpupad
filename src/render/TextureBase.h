@@ -21,6 +21,7 @@ public:
 
     ItemId itemId() const { return mItemId; }
     const QString &fileName() const { return mFileName; }
+    Texture::SourceType sourceType() const { return mSourceType; }
     TextureKind kind() const { return mKind; }
     Texture::Target target() const { return mTarget; }
     int width() const { return mWidth; }
