@@ -4,7 +4,7 @@
 #include "SynchronizeLogic.h"
 #include "editors/EditorManager.h"
 #include "editors/qml/QmlView.h"
-#include <QJsonArray>
+#include "scripting/ScriptEngine.h"
 
 EditorScriptObject::EditorScriptObject(AppScriptObject *appScriptObject,
     const QString &fileName)
@@ -67,10 +67,13 @@ void EditorScriptObject::setTitle(QString title)
     });
 }
 
-QJsonValue EditorScriptObject::viewportSize() const
+QJSValue EditorScriptObject::viewportSize() const
 {
+    if (!mAppScriptObject)
+        return {};
     mViewportSizeWasRead = true;
-    return QJsonArray({ mViewportSize.width(), mViewportSize.height() });
+    return mAppScriptObject->engine().makeVector(
+        std::array{ mViewportSize.width(), mViewportSize.height() });
 }
 
 bool EditorScriptObject::save()

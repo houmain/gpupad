@@ -28,7 +28,23 @@ this.hasItemHelper = () => typeof $ === "function"
 app.session.insert({ type: "Binding", name: "baseValue", values: ["step + ++reads"] })
 app.session.insert({ type: "Binding", name: "scaledValue", values: ['$("baseValue").value * 2'] })
 const vector = app.session.insert({ type: "Binding", name: "vector", values: ["1", "[2, [3, 4]]"] })
-check(Array.isArray(vector.$values) && vector.$values.join() === "1,2,3,4", "Flattened array")
+const v = vector.$values
+check(Array.isArray(v) && v.join() === "1,2,3,4", "Flattened array")
+check([v.x, v.y, v.z, v.w].join() === "1,2,3,4" &&
+      [v.r, v.g, v.b, v.a].join() === "1,2,3,4", "Uniform component aliases")
+check(Object.keys(v).join() === "0,1,2,3" && JSON.stringify(v) === "[1,2,3,4]",
+      "Component aliases leave array enumeration and serialization unchanged")
+check(!("x" in [1]) && !("r" in vector.values), "Plain arrays and authored expressions have no aliases")
+const date = app.date
+check([date.x, date.y, date.z, date.w].join() === date.join(), "Date vector aliases")
+for (const name of ["pos", "prevPos", "coord", "prevCoord", "fragCoord", "prevFragCoord",
+                    "delta", "editorSize"]) {
+  const pair = app.mouse[name]
+  check(Array.isArray(pair) && pair.length === 2 && pair.x === pair[0] && pair.y === pair[1] &&
+        pair.r === pair.x && pair.g === pair.y && pair.z === undefined, "Mouse aliases for " + name)
+}
+v[1] = 9
+check(v.y === 9 && v.g === 9 && vector.$values.y === 2, "Aliases follow the local array")
 check(vector.$value === 1 && vector.$value === vector.$values[0], "First vector component")
 const empty = app.session.insert({ type: "Binding", name: "empty", values: ["[]"] })
 check(empty.$values.length === 0 && empty.$value === undefined, "Empty Uniform")
@@ -40,9 +56,14 @@ if (baseValue !== 99 || typeof scaledValue !== "undefined" || typeof vector !== 
   throw new Error("Uniform changed the script globals")
 const components = $("baseValue").values
 if (!Array.isArray(components) || components.length !== 1 ||
-    components[0] !== step + 1 || reads !== 1)
+    components.x !== step + 1 || components.r !== components[0] ||
+    components.y !== undefined || components.g !== undefined || reads !== 1)
   throw new Error("Expected a single evaluated component")
-$("vector").values[0] = 100
+const local = $("vector").values
+let aliasReadOnly = false
+try { local.x = 100 } catch (e) { aliasReadOnly = e instanceof TypeError }
+if (!aliasReadOnly || local.x !== 1) throw new Error("Writable component alias")
+local[0] = 100
 if ($("vector").value !== 1 || $("empty").value !== undefined)
   throw new Error("Expected the first evaluated component")
 this.reads = 0
@@ -107,6 +128,8 @@ const call = app.session.insert({
     ] },
     { name: "Condition", values: ["step ? step + 3 : 0"] },
     { name: "FirstComponent", values: ['$("vector").value'] },
+    { name: "Aliases", values: ['$("vector").values.z', '$("vector").values.a'] },
+    { name: "Mouse", values: ["app.mouse.pos", "app.mouse.pos.x", "app.mouse.pos.y"] },
   ],
 })
 
@@ -123,6 +146,10 @@ inspector.updated.connect(() => {
     check(values("product")[0] === 55, "Final Script inputs")
     check(values("Vector").join() === "1,2,3,4", "Uniform array copy")
     check(values("FirstComponent").join() === "1", "First component in an expression")
+    check(values("Aliases").join() === "3,4", "Component aliases in expressions")
+    const mouse = values("Mouse")
+    check(mouse.length === 4 && mouse[0] === mouse[2] && mouse[1] === mouse[3],
+      "Mouse vector and component aliases in expressions")
     const id = app.session.getItem("baseValue").id
     check(values("Lookup").join() === [id, count + 1, 0, 4].join(), "Expression-local item lookup")
     const factor = factors[count - 1]

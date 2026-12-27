@@ -16,14 +16,13 @@
 
   globalThis.divLocalSize = function(size) {
     var local = getLocalSize()
-    // Texture getters also return Qt sequences, which are array-like.
     var values = arguments.length === 1 && size && typeof size === 'object' ? size : arguments
     if (![1, 2, 3].includes(values.length))
       throw new RangeError('divLocalSize expects one to three dimensions')
     var result = [1, 1, 1]
     for (var i = 0; i < values.length; ++i)
       result[i] = Math.ceil(word(values[i], 'Dimension') / local[i])
-    return result
+    return Object.setPrototypeOf(result, vectorPrototype)
   }
 
   function scalarWords(value, typeName) {
@@ -178,9 +177,16 @@
   console.warn = output(1)
   console.error = output(2)
 
+  const vectorPrototype = Object.create(Array.prototype)
+  for (let i = 0; i < 4; ++i) {
+    const component = { get() { return this[i] } }
+    Object.defineProperty(vectorPrototype, "xyzw"[i], component)
+    Object.defineProperty(vectorPrototype, "rgba"[i], component)
+  }
+
   // Session Scripts capture their origin. Expressions share one lookup and
   // use the item being evaluated, including the active dispatch bindings.
-  return function(lookup) {
+  function makeLookup(lookup) {
     const views = new WeakMap()
     function readOnly() {
       throw new TypeError("Cannot modify an item through $()")
@@ -207,4 +213,6 @@
       return view
     }
   }
+
+  return { makeLookup, vectorPrototype }
 })();

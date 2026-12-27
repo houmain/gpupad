@@ -1,5 +1,5 @@
 #include "MouseScriptObject.h"
-#include <QJsonArray>
+#include "scripting/ScriptEngine.h"
 #include <QJsonObject>
 
 namespace {
@@ -9,7 +9,9 @@ namespace {
     std::atomic<int> gLastMousePositionY{ 1 };
 } // namespace
 
-MouseScriptObject::MouseScriptObject(QObject *parent) : QObject(parent)
+MouseScriptObject::MouseScriptObject(ScriptEngine &engine, QObject *parent)
+    : QObject(parent)
+    , mEngine(engine)
 {
     auto inputState = InputState();
     inputState.restoreEditorSize({
@@ -39,58 +41,53 @@ void MouseScriptObject::update(const InputState &state)
     Q_EMIT changed();
 }
 
-QJsonValue MouseScriptObject::editorSize() const
+QJSValue MouseScriptObject::editorSize() const
 {
-    auto vector = QJsonArray();
-    vector.append(mEditorSize.width());
-    vector.append(mEditorSize.height());
-    return vector;
+    return mEngine.makeVector(std::array{ mEditorSize.width(), mEditorSize.height() });
 }
 
-QJsonValue MouseScriptObject::pos() const
+QJSValue MouseScriptObject::pos() const
 {
     mWasRead = true;
     return toPos(mPosition);
 }
 
-QJsonValue MouseScriptObject::coord() const
+QJSValue MouseScriptObject::coord() const
 {
     mWasRead = true;
     return toCoord(mPosition);
 }
 
-QJsonValue MouseScriptObject::fragCoord() const
+QJSValue MouseScriptObject::fragCoord() const
 {
     mWasRead = true;
     return toFragCoord(mPosition);
 }
 
-QJsonValue MouseScriptObject::prevPos() const
+QJSValue MouseScriptObject::prevPos() const
 {
     mWasRead = true;
     return toPos(mPrevPosition);
 }
 
-QJsonValue MouseScriptObject::prevCoord() const
+QJSValue MouseScriptObject::prevCoord() const
 {
     mWasRead = true;
     return toCoord(mPrevPosition);
 }
 
-QJsonValue MouseScriptObject::prevFragCoord() const
+QJSValue MouseScriptObject::prevFragCoord() const
 {
     mWasRead = true;
     return toFragCoord(mPrevPosition);
 }
 
-QJsonValue MouseScriptObject::delta() const
+QJSValue MouseScriptObject::delta() const
 {
     mWasRead = true;
     const auto delta = QPointF(mPosition - mPrevPosition);
-    auto vector = QJsonArray();
-    vector.append(delta.x() / mEditorSize.width());
-    vector.append(delta.y() / mEditorSize.height());
-    return vector;
+    return mEngine.makeVector(
+        std::array{ delta.x() / mEditorSize.width(), delta.y() / mEditorSize.height() });
 }
 
 QJsonValue MouseScriptObject::buttons() const
@@ -105,34 +102,25 @@ QJsonValue MouseScriptObject::buttons() const
     return buttons;
 }
 
-QJsonValue MouseScriptObject::toPos(QPoint pos) const
+QJSValue MouseScriptObject::toPos(QPoint pos) const
 {
-    auto vector = QJsonArray();
-    vector.append(pos.x());
-    vector.append(pos.y());
-    return vector;
+    return mEngine.makeVector(std::array{ pos.x(), pos.y() });
 }
 
-QJsonValue MouseScriptObject::toCoord(QPoint pos) const
+QJSValue MouseScriptObject::toCoord(QPoint pos) const
 {
-    auto vector = QJsonArray();
-    auto x = (pos.x() + 0.5) / mEditorSize.width() * 2 - 1;
+    const auto x = (pos.x() + 0.5) / mEditorSize.width() * 2 - 1;
     auto y = (pos.y() + 0.5) / mEditorSize.height() * 2 - 1;
     if (mFlipCoordY)
         y = -y;
-    vector.append(x);
-    vector.append(y);
-    return vector;
+    return mEngine.makeVector(std::array{ x, y });
 }
 
-QJsonValue MouseScriptObject::toFragCoord(QPoint pos) const
+QJSValue MouseScriptObject::toFragCoord(QPoint pos) const
 {
-    auto vector = QJsonArray();
-    auto x = pos.x() + 0.5;
+    const auto x = pos.x() + 0.5;
     auto y = pos.y() + 0.5;
     if (mFlipCoordY)
         y = mEditorSize.height() - y;
-    vector.append(x);
-    vector.append(y);
-    return vector;
+    return mEngine.makeVector(std::array{ x, y });
 }

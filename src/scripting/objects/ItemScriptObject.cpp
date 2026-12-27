@@ -129,11 +129,16 @@ int TextureScriptObject::levels() const
 
 QJSValue TextureScriptObject::size() const
 {
-    const auto [w, h, d] = dimensions();
-    return mAppScriptObject.engine().toJsValue(QVariantList{ w, h, d });
+    return mAppScriptObject.engine().makeVector(dimensions());
 }
 
-QVariantList TextureScriptObject::getLevelSize(int level) const
+QJSValue TextureScriptObject::getLevelSize(int level) const
+{
+    const auto size = levelDimensions(level);
+    return size ? mAppScriptObject.engine().makeVector(*size) : QJSValue();
+}
+
+std::optional<std::array<int, 3>> TextureScriptObject::levelDimensions(int level) const
 {
     auto count = 0;
     const auto [w, h, d] = dimensions(&count);
@@ -141,7 +146,7 @@ QVariantList TextureScriptObject::getLevelSize(int level) const
         mAppScriptObject.throwJsError("Invalid texture mip level");
         return {};
     }
-    return { std::max(1, w >> level), std::max(1, h >> level),
+    return std::array{ std::max(1, w >> level), std::max(1, h >> level),
         std::max(1, d >> level) };
 }
 
@@ -177,11 +182,7 @@ QJSValue BindingScriptObject::uniformValues() const
         return {};
     auto &engine = mAppScriptObject.engine();
     const auto cached = engine.findUniform(binding->id);
-    const auto values = cached ? *cached : engine.evaluateUniform(*binding);
-    auto array = engine.jsEngine().newArray(values.size());
-    for (auto i = 0; i < values.size(); ++i)
-        array.setProperty(i, values.at(i));
-    return array;
+    return engine.makeVector(cached ? *cached : engine.evaluateUniform(*binding));
 }
 
 QJSValue BindingScriptObject::imageSize(int axis) const
@@ -209,7 +210,7 @@ QJSValue BindingScriptObject::imageSize(int axis) const
         if (it != bindings->images.end() && it->second.bindingItemId == mItemId)
             resolved = &it->second;
     }
-    auto size = QVariantList();
+    auto size = std::array<int, 3>{};
     auto kind = TextureKind{};
     auto layers = 1;
     if (resolved) {
@@ -231,9 +232,10 @@ QJSValue BindingScriptObject::imageSize(int axis) const
             TextureScriptObject::staticMetaObject.cast(object.toQObject()));
         if (!source)
             return invalid();
-        size = source->getLevelSize(level);
-        if (size.isEmpty())
+        const auto dimensions = source->levelDimensions(level);
+        if (!dimensions)
             return {};
+        size = *dimensions;
         kind = getKind(*texture);
         const auto layer = engine.evaluateInt(binding->layer, mItemId);
         if (kind.array)
@@ -245,7 +247,7 @@ QJSValue BindingScriptObject::imageSize(int axis) const
     }
     if (kind.array)
         size[kind.dimensions] = layers;
-    return axis < 0 ? engine.toJsValue(size) : QJSValue(size.at(axis).toInt());
+    return axis < 0 ? engine.makeVector(size) : QJSValue(size[axis]);
 }
 
 bool ItemScriptObject::updateProperties()

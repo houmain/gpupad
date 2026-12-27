@@ -138,6 +138,7 @@ Q_SIGNALS:
 private:
     friend class ScriptEngine;
     friend class ArchiveScriptObject;
+    friend class EditorScriptObject;
     friend class ItemScriptObject;
     friend class TextureScriptObject;
     friend class BindingScriptObject;

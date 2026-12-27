@@ -3,6 +3,7 @@
 #include "message/MessageList.h"
 #include <QJSValue>
 #include <array>
+#include <optional>
 #include <QQmlPropertyMap>
 
 class AppScriptObject;
@@ -113,7 +114,8 @@ public:
     {
     }
 
-    Q_INVOKABLE QVariantList getLevelSize(int level) const;
+    Q_INVOKABLE QJSValue getLevelSize(int level) const;
+    std::optional<std::array<int, 3>> levelDimensions(int level) const;
 
 private:
     int width() const { return dimensions(nullptr, 0)[0]; }

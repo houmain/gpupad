@@ -124,8 +124,10 @@ void ScriptEngine::initialize(const ScriptEnginePtr &self, const QDir &basePath)
     [[maybe_unused]] const auto result =
         file.open(QFile::ReadOnly | QFile::Text);
     Q_ASSERT(result);
-    const auto makeLookup = mJsEngine->evaluate(QTextStream(&file).readAll());
-    mMakeItemLookup = makeLookup.call({ methods.property("item") });
+    const auto helpers = mJsEngine->evaluate(QTextStream(&file).readAll());
+    mVectorPrototype = helpers.property("vectorPrototype");
+    mMakeItemLookup =
+        helpers.property("makeLookup").call({ methods.property("item") });
     mExpressionArguments = { mMakeItemLookup.call({ 0 }) };
     Q_ASSERT(mExpressionArguments.first().isCallable());
 
@@ -341,7 +343,7 @@ QJSValue ScriptEngine::evaluateExpression(const QString &source)
     return function.isCallable() ? function.call(mExpressionArguments) : function;
 }
 
-QVariantList ScriptEngine::getLocalSize() const
+QJSValue ScriptEngine::getLocalSize() const
 {
     const auto [x, y, z] = mLocalSize;
     if (!x || !y || !z) {
@@ -349,7 +351,7 @@ QVariantList ScriptEngine::getLocalSize() const
             "getLocalSize requires a workGroups expression with a known local size"));
         return {};
     }
-    return { x, y, z };
+    return makeVector(mLocalSize);
 }
 
 QJSValue ScriptEngine::item(const QString &name, int scriptId)
@@ -403,7 +405,6 @@ std::optional<std::array<uint32_t, 3>> ScriptEngine::evaluateDispatch(
     }
 
     auto size = std::array<uint32_t, 3>{ 1, 1, 1 };
-    // A QVariantList returned by a size helper is a Qt sequence, not a JS Array.
     const auto length = result.isObject() ? result.property("length") : QJSValue(1);
     const auto count = length.toUInt();
     if (length.isNumber() && length.toNumber() == count && count && count <= 3) {

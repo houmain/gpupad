@@ -62,7 +62,7 @@ public:
     std::optional<std::array<uint32_t, 3>> evaluateDispatch(
         const QString &expression, ItemId itemId, const Bindings &bindings,
         std::array<uint32_t, 3> localSize);
-    Q_INVOKABLE QVariantList getLocalSize() const;
+    Q_INVOKABLE QJSValue getLocalSize() const;
     Q_INVOKABLE QJSValue item(const QString &name, int scriptId);
     const Bindings *dispatchBindings() const { return mDispatchBindings; }
 
@@ -81,6 +81,17 @@ public:
     QJSValue toJsValue(const T &value)
     {
         return jsEngine().toScriptValue(value);
+    }
+
+    template <typename T>
+    QJSValue makeVector(const T &values) const
+    {
+        auto array = mJsEngine->newArray(static_cast<uint>(values.size()));
+        array.setPrototype(mVectorPrototype);
+        auto index = 0u;
+        for (const auto value : values)
+            array.setProperty(index++, value);
+        return array;
     }
 
 private:
@@ -103,6 +114,7 @@ private:
     MessageList mMessages;
     QJSEngine *mJsEngine{};
     QJSValue mMakeItemLookup;
+    QJSValue mVectorPrototype;
     QJSValueList mExpressionArguments;
     QList<QHash<ItemId, ScriptValueList>> mUniformScopes;
     QSet<ItemId> mEvaluatingUniforms;

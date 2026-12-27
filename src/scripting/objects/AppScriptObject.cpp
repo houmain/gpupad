@@ -99,7 +99,7 @@ AppScriptObject::AppScriptObject(const ScriptEnginePtr &enginePtr,
     , mEnginePtr(enginePtr)
     , mJsEngine(&enginePtr->jsEngine())
     , mBasePath(basePath)
-    , mMouseScriptObject(new MouseScriptObject(this))
+    , mMouseScriptObject(new MouseScriptObject(*enginePtr, this))
     , mKeyboardScriptObject(new KeyboardScriptObject(this))
     , mWebScriptObject(new WebScriptObject(mJsEngine, this))
 {
@@ -118,7 +118,7 @@ AppScriptObject::AppScriptObject(const ScriptEnginePtr &enginePtr,
     mMouseProperty = mJsEngine->newQObject(mMouseScriptObject);
     mKeyboardProperty = mJsEngine->newQObject(mKeyboardScriptObject);
     mWebProperty = mJsEngine->newQObject(mWebScriptObject);
-    mDateProperty = mJsEngine->newArray(4);
+    mDateProperty = enginePtr->makeVector(std::array<int, 4>{});
 
     mMainThreadObject = new QObject();
     if (!onMainThread())

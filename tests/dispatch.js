@@ -17,12 +17,25 @@ const output = app.session.insert({
 if (typeof $ !== "undefined" || typeof item !== "undefined")
   throw new Error("Unexpected item API")
 
+function checkSize(size, expected) {
+  if (!Array.isArray(size) || size.join() !== expected ||
+      size.x !== size[0] || size.y !== size[1] || size.z !== size[2] ||
+      size.r !== size.x || size.g !== size.y || size.b !== size.z || size.w !== undefined)
+    throw new Error("Expected size vector " + expected)
+}
+checkSize(output.$size, "19,11,1")
+checkSize(output.getLevelSize(1), "9,5,1")
+const viewport = output.openEditor().viewportSize
+if (viewport.length !== 2 || viewport.x !== viewport[0] || viewport.y !== viewport[1])
+  throw new Error("Unexpected viewport size")
+
 // A selected layer changes the image extent, not the underlying texture.
 const layer = app.session.insert({
   type: "Binding", name: "slice", bindingType: "Image", textureId: output.id,
   level: "1", layer: "2",
 })
-if (layer.$value !== undefined || layer.$values !== undefined || layer.$size.join() !== "9,5,1" ||
+checkSize(layer.$size, "9,5,1")
+if (layer.$value !== undefined || layer.$values !== undefined ||
     layer.$width !== 9 || layer.$height !== 5 || layer.$depth !== 1)
   throw new Error("Unexpected image layer extent")
 layer.remove()
@@ -109,6 +122,7 @@ if (invalid) {
   dispatch('$("dest").size', [9, 5, 3])
   dispatch('divLocalSize($("Output").getLevelSize(1))', [3, 2, 1])
   dispatch('$("Output").getLevelSize(2)', [4, 2, 1])
+  dispatch('[$("Output").size.x, $("Output").getLevelSize(1).y, $("dest").size.z]', [19, 5, 3])
   dispatch('[$("dest").width, $("dest").height, $("dest").depth]', [9, 5, 3])
   dispatch('$("Output").layers', [3, 1, 1])
   dispatch('$("Output") === $("Output") && $("Output").name === "Output" ? 1 : 0', [1, 1, 1])
@@ -117,7 +131,7 @@ if (invalid) {
   dispatch("divLocalSize(9)", [3, 1, 1])
   dispatch("divLocalSize([8, 7])", [2, 3, 1])
   dispatch("divLocalSize(8, 7, 5)", [2, 3, 3])
-  dispatch("[getLocalSize()[1], 2]", [3, 2, 1])
+  dispatch("[getLocalSize().y, divLocalSize(9).x, divLocalSize(8, 7, 5).z]", [3, 3, 3])
   dispatch("++evaluations", [1, 1, 1])
   dispatch("0", [0, 1, 1])
 }

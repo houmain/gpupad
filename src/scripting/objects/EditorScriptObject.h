@@ -2,7 +2,7 @@
 
 #include <QObject>
 #include <QSize>
-#include <QJsonValue>
+#include <QJSValue>
 
 class AppScriptObject;
 
@@ -12,7 +12,7 @@ class EditorScriptObject final : public QObject
     Q_PROPERTY(QString fileName READ fileName NOTIFY fileNameChanged);
     Q_PROPERTY(QString type READ type NOTIFY typeChanged);
     Q_PROPERTY(QString title READ title WRITE setTitle NOTIFY titleChanged);
-    Q_PROPERTY(QJsonValue viewportSize READ viewportSize NOTIFY viewportResized)
+    Q_PROPERTY(QJSValue viewportSize READ viewportSize NOTIFY viewportResized)
 
 public:
     EditorScriptObject(AppScriptObject *appScriptObject,
@@ -26,7 +26,7 @@ public:
     const QString &type() const { return mEditorType; }
     const QString &title() const { return mTitle; }
     void setTitle(QString title);
-    QJsonValue viewportSize() const;
+    QJSValue viewportSize() const;
     bool viewportSizeWasRead() const { return mViewportSizeWasRead; }
     Q_INVOKABLE bool save();
     Q_INVOKABLE bool exportTo(QString fileName);
