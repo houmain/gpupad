@@ -226,6 +226,10 @@ void TextureBase::reload(bool forWriting)
         // check if cache still matches the file before conversion
         if (!mFileData.isSharedWith(fileData)) {
             mFileData = fileData;
+            // The editor can publish our own CPU copy after a GPU write.
+            // Reorienting it would upload stale pixels over the current result.
+            if (mDeviceCopyModified && mData.isSharedWith(fileData))
+                return;
 
             const auto data = fileData.convert(mFormat, mWidth, mHeight, mDepth,
                 mLayers, mRowOrder).withLevels(resolveLevels(fileData));

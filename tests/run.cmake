@@ -7,6 +7,9 @@ elseif(TEST_NAME STREQUAL "dispatch-invalid")
     set(script dispatch.js)
     set(options --set invalidDispatch 1)
     set(expected_exit 1)
+elseif(TEST_NAME STREQUAL "texture-history")
+    # Exercise readback through a hidden editor between successive evaluations.
+    set(outputs --output History history.ktx)
 elseif(TEST_NAME STREQUAL "texture-views-invalid")
     set(script texture-views.js)
     set(options --set invalidViews 1)
@@ -20,7 +23,7 @@ endif()
 execute_process(
     COMMAND "${GPUPAD}" --headless --strict --verbose
         --set testRenderer "${RENDERER}" ${options}
-        "${CMAKE_CURRENT_LIST_DIR}/setup.js" "${CMAKE_CURRENT_LIST_DIR}/${script}"
+        "${CMAKE_CURRENT_LIST_DIR}/setup.js" "${CMAKE_CURRENT_LIST_DIR}/${script}" ${outputs}
     RESULT_VARIABLE result
     OUTPUT_VARIABLE output
     ERROR_VARIABLE output)

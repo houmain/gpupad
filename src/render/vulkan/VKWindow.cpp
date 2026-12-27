@@ -451,11 +451,17 @@ void VKWindow::redraw()
     mRedrawing = true;
     auto redrawGuard = qScopeGuard([&] { mRedrawing = false; });
 
-    if (!initializeGpu() || !isExposed())
+    if (!initializeGpu() || (!isExposed() && !mContext))
         return;
 
     auto deviceLock = beginCommandQueue();
-    if (!ensureSwapchain(deviceLock))
+    // A shared texture copy may already have recorded a layout transition.
+    // Submit it even when a hidden window or unavailable swapchain skips drawing.
+    const auto submitPending = qScopeGuard([&] {
+        if (mContext)
+            submitCommandQueueWaitIdle();
+    });
+    if (!isExposed() || !ensureSwapchain(deviceLock))
         return;
 
     auto &state = *mState;
