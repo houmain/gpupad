@@ -67,9 +67,15 @@ void D3DBuffer::clear(D3DContext &context)
 
 void D3DBuffer::copy(D3DContext &context, D3DBuffer &source)
 {
+    if (this == &source)
+        return;
+
+    source.prepareCopySource(context);
+    updateReadWriteBuffer(context);
     resourceBarrier(context, D3D12_RESOURCE_STATE_COPY_DEST);
-    source.resourceBarrier(context, D3D12_RESOURCE_STATE_COPY_SOURCE);
-    context.graphicsCommandList->CopyResource(resource(), source.resource());
+    const auto size = static_cast<UINT64>(std::min(source.mSize, mSize));
+    context.graphicsCommandList->CopyBufferRegion(resource(), 0,
+        source.resource(), 0, size);
     markDeviceWrite();
 }
 

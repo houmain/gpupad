@@ -72,7 +72,7 @@ void VKBuffer::copy(VKContext &context, VKBuffer &source)
     context.commandRecorder->copyBuffer({
         .src = source.buffer(),
         .dst = buffer(),
-        .byteSize = static_cast<uint64_t>(mSize),
+        .byteSize = static_cast<uint64_t>(std::min(source.mSize, mSize)),
     });
     markDeviceWrite();
 }
