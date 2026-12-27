@@ -234,7 +234,6 @@ GLuint GLTexture::getReadWriteTextureId(GLContext &gl)
     createTexture(gl);
     upload(gl);
     mDeviceCopyModified = true;
-    mMipmapsInvalidated = true;
     mData.setRowOrder(TextureData::RowOrder::BottomToTop);
     return mTextureObject;
 }
@@ -333,21 +332,28 @@ bool GLTexture::clear(GLContext &gl, std::array<double, 4> color, double depth,
 
 bool GLTexture::copy(GLContext &gl, GLTexture &source)
 {
-    const auto level = 0;
     const auto sourceTextureId = source.getReadOnlyTextureId(gl);
     const auto destTextureId = getReadWriteTextureId(gl);
-    const auto width =
-        std::min(source.mData.getLevelWidth(level), mData.getLevelWidth(level));
-    const auto height = std::min(source.mData.getLevelHeight(level),
-        mData.getLevelHeight(level));
-    gl.glCopyImageSubData(sourceTextureId, source.target(), level, 0, 0, 0,
-        destTextureId, target(), level, 0, 0, 0, width, height, 1);
+    if (mTarget != source.mTarget || mLayers != source.mLayers
+        || mSamples != source.mSamples || mDepth != source.mDepth)
+        return false;
+    for (auto level = 0; level < std::min(levels(), source.levels()); ++level) {
+        const auto width = std::min(source.mData.getLevelWidth(level),
+            mData.getLevelWidth(level));
+        const auto height = std::min(source.mData.getLevelHeight(level),
+            mData.getLevelHeight(level));
+        const auto slices = mData.getLevelDepth(level) * mLayers * mData.faces();
+        gl.glCopyImageSubData(sourceTextureId, source.target(), level, 0, 0, 0,
+            destTextureId, target(), level, 0, 0, 0, width, height, slices);
+    }
     mData.setRowOrder(source.mData.rowOrder());
     return (glGetError() == GL_NO_ERROR);
 }
 
-bool GLTexture::swap(GLTexture &other)
+bool GLTexture::swap(GLContext &gl, GLTexture &other)
 {
+    getReadOnlyTextureId(gl);
+    other.getReadOnlyTextureId(gl);
     if (!TextureBase::swap(other))
         return false;
 
@@ -358,19 +364,23 @@ bool GLTexture::swap(GLTexture &other)
     return true;
 }
 
-bool GLTexture::updateMipmaps(GLContext &gl)
+bool GLTexture::generateMipmaps(GLContext &gl)
 {
-    if (mMipmapsInvalidated) {
-        if (levels() > 1) {
-            const auto rowOrder = mData.rowOrder();
-            gl.glBindTexture(target(), getReadWriteTextureId(gl));
-            mData.setRowOrder(rowOrder);
-            gl.glGenerateMipmap(target());
-            Q_ASSERT(glGetError() == GL_NO_ERROR);
-        }
-        mMipmapsInvalidated = false;
-    }
+    getReadOnlyTextureId(gl);
+    if (levels() <= 1)
+        return true;
+    if (!generateLevels(gl))
+        return false;
+    mDeviceCopyModified = true;
     return true;
+}
+
+bool GLTexture::generateLevels(GLContext &gl)
+{
+    if (!mTextureObject || !canGenerateMipmaps())
+        return false;
+    gl.glGenerateTextureMipmap(mTextureObject);
+    return gl.glGetError() == GL_NO_ERROR;
 }
 
 void GLTexture::reload(GLContext &gl, bool forWriting)
@@ -428,6 +438,8 @@ void GLTexture::upload(GLContext &gl)
         return;
     }
     mSystemCopyModified = mDeviceCopyModified = false;
+    if (std::exchange(mGenerateOnUpload, false) && !generateLevels(gl))
+        mMessages.insert(mItemId, MessageType::GeneratingMipmapsFailed);
 }
 
 void GLTexture::beginDownload(GLContext &gl)
@@ -452,12 +464,6 @@ void GLTexture::beginDownload(GLContext &gl)
 bool GLTexture::finishDownload()
 {
     return std::exchange(mDownloaded, false);
-}
-
-void GLTexture::boundAsImage(int level)
-{
-    if (level > 0)
-        mMipmapsInvalidated = false;
 }
 
 GLuint64 GLTexture::obtainBindlessHandle(GLContext &gl)

@@ -96,6 +96,8 @@ static QString messageText(const Message &message)
         return tr("Subroutine '%1' not set").arg(message.text);
     case AttributeNotSet:           return tr("Attribute '%1' not set").arg(message.text);
     case CallFailed:                return tr("Call failed: %1").arg(message.text);
+    case InvalidMipLevels: return tr("Invalid mip level count (expected 0 to %1)").arg(message.text);
+    case GeneratingMipmapsFailed: return tr("Generating mipmaps failed or is unsupported for this format");
     case ClearingTextureFailed:     return tr("Clearing texture failed");
     case CopyingTextureFailed:      return tr("Copying texture failed");
     case SwappingTexturesFailed:    return tr("Swapping textures failed");

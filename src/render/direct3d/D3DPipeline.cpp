@@ -843,7 +843,6 @@ bool D3DPipeline::setDescriptors(D3DContext &context,
                     addWritableBuffer(texture->textureBuffer());
                     texture->prepareUnorderedAccessView(context, descriptor,
                         imageBinding->level);
-                    texture->boundAsImage(imageBinding->level);
                     descriptor.Offset(1, context.descriptorSize);
                 }
                 break;

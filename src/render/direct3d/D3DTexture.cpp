@@ -264,7 +264,6 @@ void D3DTexture::prepareShaderResourceView(D3DContext &context,
     reload(false);
     create(context);
     upload(context);
-    updateMipmaps(context);
     resourceBarrier(context, D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE);
 
     const auto srvDesc = shaderResourceViewDesc();
@@ -291,7 +290,6 @@ void D3DTexture::prepareUnorderedAccessView(D3DContext &context,
         descriptor);
 
     mDeviceCopyModified = true;
-    mMipmapsInvalidated = true;
     mData.setRowOrder(TextureData::RowOrder::TopToBottom);
 }
 
@@ -302,7 +300,6 @@ void D3DTexture::prepareRenderTargetView(D3DContext &context)
     resourceBarrier(context, D3D12_RESOURCE_STATE_RENDER_TARGET);
     mSystemCopyModified = false;
     mDeviceCopyModified = true;
-    mMipmapsInvalidated = true;
     mData.setRowOrder(TextureData::RowOrder::TopToBottom);
 }
 
@@ -313,7 +310,6 @@ void D3DTexture::prepareDepthStencilView(D3DContext &context)
     resourceBarrier(context, D3D12_RESOURCE_STATE_DEPTH_WRITE);
     mSystemCopyModified = false;
     mDeviceCopyModified = true;
-    mMipmapsInvalidated = true;
     mData.setRowOrder(TextureData::RowOrder::TopToBottom);
 }
 
@@ -352,7 +348,6 @@ bool D3DTexture::clear(D3DContext &context, std::array<double, 4> color,
     }
 
     mDeviceCopyModified = true;
-    mMipmapsInvalidated = true;
     mData.setRowOrder(TextureData::RowOrder::TopToBottom);
 
     mClearValue.Format = toDXGIFormat(mFormat);
@@ -414,6 +409,7 @@ bool D3DTexture::copy(D3DContext &context, D3DTexture &source)
 {
     reload(true);
     create(context);
+    upload(context);
     source.reload(false);
     source.create(context);
     source.upload(context);
@@ -422,25 +418,33 @@ bool D3DTexture::copy(D3DContext &context, D3DTexture &source)
 
     resourceBarrier(context, D3D12_RESOURCE_STATE_COPY_DEST);
     source.resourceBarrier(context, D3D12_RESOURCE_STATE_COPY_SOURCE);
-    if (mData.isCompressed() != source.mData.isCompressed()) {
-        const auto dest = CD3DX12_TEXTURE_COPY_LOCATION(resource(), 0);
-        const auto sourceLocation =
-            CD3DX12_TEXTURE_COPY_LOCATION(source.resource(), 0);
-        context.graphicsCommandList->CopyTextureRegion(&dest, 0, 0, 0,
-            &sourceLocation, nullptr);
-    } else {
-        context.graphicsCommandList->CopyResource(resource(),
-            source.resource());
-    }
+    if (mTarget != source.mTarget || mSamples != source.mSamples
+        || mLayers != source.mLayers || mDepth != source.mDepth)
+        return false;
+    const auto slices = mLayers * mData.faces();
+    for (auto slice = 0; slice < slices; ++slice)
+        for (auto level = 0; level < std::min(levels(), source.levels()); ++level) {
+            const auto dest = CD3DX12_TEXTURE_COPY_LOCATION(resource(),
+                static_cast<UINT>(slice * levels() + level));
+            const auto src = CD3DX12_TEXTURE_COPY_LOCATION(source.resource(),
+                static_cast<UINT>(slice * source.levels() + level));
+            context.graphicsCommandList->CopyTextureRegion(&dest, 0, 0, 0,
+                &src, nullptr);
+        }
     mSystemCopyModified = false;
     mDeviceCopyModified = true;
-    mMipmapsInvalidated = true;
     mData.setRowOrder(source.mData.rowOrder());
     return true;
 }
 
-bool D3DTexture::swap(D3DTexture &other)
+bool D3DTexture::swap(D3DContext &context, D3DTexture &other)
 {
+    reload(false);
+    create(context);
+    upload(context);
+    other.reload(false);
+    other.create(context);
+    other.upload(context);
     if (!TextureBase::swap(other))
         return false;
 
@@ -590,8 +594,9 @@ void D3DTexture::upload(D3DContext &context)
         stagingBuffer.Get(), 0, 0, static_cast<UINT>(subresourceData.size()),
         subresourceData.data());
 
-    mMipmapsInvalidated = mData.mipmapsNeedGeneration();
     mSystemCopyModified = mDeviceCopyModified = false;
+    if (std::exchange(mGenerateOnUpload, false) && !generateLevels(context))
+        mMessages.insert(mItemId, MessageType::GeneratingMipmapsFailed);
 }
 
 void D3DTexture::beginDownload(D3DContext &context)

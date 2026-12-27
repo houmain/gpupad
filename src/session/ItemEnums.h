@@ -469,6 +469,7 @@ namespace ItemEnums2 {
         ComputeIndirect,
         TraceRays,
         ClearTexture,
+        GenerateMipmaps,
         CopyTexture,
         SwapTextures,
         ClearBuffer,

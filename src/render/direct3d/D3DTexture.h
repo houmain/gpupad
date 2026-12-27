@@ -21,11 +21,7 @@ public:
     ~D3DTexture();
 
     void boundAsSampler() { }
-    void boundAsImage(int level)
-    {
-        if (level > 0)
-            mMipmapsInvalidated = false;
-    }
+    void boundAsImage() { }
 
     ID3D12Resource *resource() { return mResource.Get(); }
     void prepareShaderResourceView(D3DContext &context,
@@ -39,8 +35,8 @@ public:
     bool clear(D3DContext &context, std::array<double, 4> color, double depth,
         int stencil);
     bool copy(D3DContext &context, D3DTexture &source);
-    bool swap(D3DTexture &other);
-    bool updateMipmaps(D3DContext &context);
+    bool swap(D3DContext &context, D3DTexture &other);
+    bool generateMipmaps(D3DContext &context);
     bool deviceCopyModified() const { return mDeviceCopyModified; }
     void prepareExternalRead(D3DContext &context);
     void beginDownload(D3DContext &context);
@@ -48,6 +44,7 @@ public:
     ShareHandle getShareHandle() const;
 
 private:
+    bool generateLevels(D3DContext &context);
     struct DownloadSubresource
     {
         D3D12_PLACED_SUBRESOURCE_FOOTPRINT layout;

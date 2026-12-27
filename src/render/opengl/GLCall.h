@@ -44,7 +44,7 @@ private:
     void executeCopyTexture(GLContext &gl, MessageList &messages);
     void executeClearBuffer(GLContext &gl, MessageList &messages);
     void executeCopyBuffer(GLContext &gl, MessageList &messages);
-    void executeSwapTextures(MessageList &messages);
+    void executeSwapTextures(GLContext &gl, MessageList &messages);
     void executeSwapBuffers(MessageList &messages);
     bool updateBindings(GLContext &gl, ScriptEngine &scriptEngine);
     MessageType applyBinding(const SpvReflectDescriptorBinding &desc,

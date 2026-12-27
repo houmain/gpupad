@@ -17,12 +17,7 @@ public:
 
     void release(KDGpu::Device &device);
     void boundAsSampler() { addUsage(KDGpu::TextureUsageFlagBits::SampledBit); }
-    void boundAsImage(int level)
-    {
-        addUsage(KDGpu::TextureUsageFlagBits::StorageBit);
-        if (level > 0)
-            mMipmapsInvalidated = false;
-    }
+    void boundAsImage() { addUsage(KDGpu::TextureUsageFlagBits::StorageBit); }
     void addUsage(KDGpu::TextureUsageFlags usage);
     void prepareForSwap(VKTexture &texture);
     bool supportsAttachment(KDGpu::Device &device, bool blending) const;
@@ -43,8 +38,8 @@ public:
     bool clear(VKContext &context, std::array<double, 4> color, double depth,
         int stencil);
     bool copy(VKContext &context, VKTexture &source);
-    bool swap(VKTexture &other);
-    bool updateMipmaps(VKContext &context);
+    bool swap(VKContext &context, VKTexture &other);
+    bool generateMipmaps(VKContext &context);
     bool deviceCopyModified() const { return mDeviceCopyModified; }
     void beginDownload(VKContext &context);
     bool finishDownload();
@@ -52,6 +47,7 @@ public:
     ShareHandleData getExternalMemoryShareHandle(VKContext &context);
 
 private:
+    bool generateLevels(VKContext &context);
     struct ViewOptions
     {
         int level;

@@ -264,11 +264,20 @@ void GLCall::execute(GLContext &gl, MessageList &messages,
     case Call::CallType::TraceRaysIndirect:
         messages.insert(mCall.id, MessageType::RayTracingNotAvailable);
         break;
+    case Call::CallType::GenerateMipmaps:
+        if (!mTexture) {
+            messages.insert(mCall.id, MessageType::TextureNotAssigned);
+        } else {
+            if (!mTexture->generateMipmaps(gl))
+                messages.insert(mCall.id, MessageType::GeneratingMipmapsFailed);
+            mUsedItems += mTexture->usedItems();
+        }
+        break;
     case Call::CallType::ClearTexture: executeClearTexture(gl, messages); break;
     case Call::CallType::CopyTexture:  executeCopyTexture(gl, messages); break;
     case Call::CallType::ClearBuffer:  executeClearBuffer(gl, messages); break;
     case Call::CallType::CopyBuffer:   executeCopyBuffer(gl, messages); break;
-    case Call::CallType::SwapTextures: executeSwapTextures(messages); break;
+    case Call::CallType::SwapTextures: executeSwapTextures(gl, messages); break;
     case Call::CallType::SwapBuffers:  executeSwapBuffers(messages); break;
     }
 
@@ -496,13 +505,13 @@ void GLCall::executeCopyBuffer(GLContext &gl, MessageList &messages)
     mUsedItems += mFromBuffer->usedItems();
 }
 
-void GLCall::executeSwapTextures(MessageList &messages)
+void GLCall::executeSwapTextures(GLContext &gl, MessageList &messages)
 {
     if (!mTexture || !mFromTexture) {
         messages.insert(mCall.id, MessageType::TextureNotAssigned);
         return;
     }
-    if (!mTexture->swap(*mFromTexture))
+    if (!mTexture->swap(gl, *mFromTexture))
         messages.insert(mCall.id, MessageType::SwappingTexturesFailed);
 
     mUsedItems += mTexture->itemId();
@@ -667,7 +676,6 @@ MessageType GLCall::applyBinding(const SpvReflectDescriptorBinding &desc,
 
         const auto unit = desc.binding + arrayElement;
         gl.glActiveTexture(GL_TEXTURE0 + unit);
-        texture.updateMipmaps(gl);
         gl.glBindTexture(texture.target(), texture.getReadOnlyTextureId(gl));
         gl.glBindSampler(unit, getSampler(gl, *binding->sampler));
         const auto location =
@@ -849,7 +857,6 @@ bool GLCall::applyImageBinding(const SpvReflectDescriptorBinding &desc,
     auto &texture = static_cast<GLTexture &>(*binding.texture);
     const auto target = texture.target();
     const auto textureId = texture.getReadWriteTextureId(gl);
-    texture.boundAsImage(binding.level);
     const auto format = (binding.format
             ? static_cast<GLenum>(binding.format)
             : static_cast<GLenum>(texture.format()));

@@ -22,20 +22,21 @@ public:
     bool operator==(const GLTexture &rhs) const;
 
     void boundAsSampler() { }
-    void boundAsImage(int level);
+    void boundAsImage() { }
 
     GLuint64 obtainBindlessHandle(GLContext &gl);
     bool clear(GLContext &gl, std::array<double, 4> color, double depth,
         int stencil);
     bool copy(GLContext &gl, GLTexture &source);
-    bool swap(GLTexture &other);
-    bool updateMipmaps(GLContext &context);
+    bool swap(GLContext &gl, GLTexture &other);
+    bool generateMipmaps(GLContext &context);
     GLuint getReadOnlyTextureId(GLContext &gl);
     GLuint getReadWriteTextureId(GLContext &gl);
     void beginDownload(GLContext &context);
     bool finishDownload();
 
 private:
+    bool generateLevels(GLContext &gl);
     void reload(GLContext &gl, bool forWriting);
     void createTexture(GLContext &gl);
     void upload(GLContext &gl);

@@ -932,6 +932,7 @@ bool SessionModel::shouldSerializeColumn(const Item &item,
         result &=
             (column != TextureHeight || (kind.dimensions > 1 && !kind.cubeMap));
         result &= (column != TextureDepth || kind.dimensions > 2);
+        result &= (column != TextureLevels || !texture.levels.isEmpty());
         result &= (column != TextureLayers || kind.array);
         break;
     }
@@ -1048,6 +1049,7 @@ bool SessionModel::shouldSerializeColumn(const Item &item,
         result &= (column != CallExecuteOn || !kind.sound);
         result &= (column != CallTextureId
             || callType == Call::CallType::ClearTexture
+            || callType == Call::CallType::GenerateMipmaps
             || callType == Call::CallType::CopyTexture
             || callType == Call::CallType::SwapTextures);
         result &= (column != CallFromTextureId

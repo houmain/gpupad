@@ -150,6 +150,7 @@ public:
     int getBufferSize(const Buffer &buffer);
     void evaluateBlockProperties(const Block &block, int *offset, int *rowCount,
         bool cached = true);
+    int evaluateLevels(const Texture &texture);
     void evaluateTextureProperties(const Texture &texture, int *width,
         int *height, int *depth, int *layers, bool cached = true);
     void evaluateTargetProperties(const Target &target, int *width, int *height,

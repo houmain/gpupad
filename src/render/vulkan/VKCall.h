@@ -46,7 +46,7 @@ private:
     void executeCopyTexture(VKContext &context, MessageList &messages);
     void executeClearBuffer(VKContext &context, MessageList &messages);
     void executeCopyBuffer(VKContext &context, MessageList &messages);
-    void executeSwapTextures(MessageList &messages);
+    void executeSwapTextures(VKContext &context, MessageList &messages);
     void executeSwapBuffers(MessageList &messages);
 
     const Call mCall;

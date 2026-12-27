@@ -369,6 +369,7 @@ void TextureProperties::addMappings(QDataWidgetMapper &mapper)
     mapper.addMapping(mUi->width, SessionModel::TextureWidth);
     mapper.addMapping(mUi->height, SessionModel::TextureHeight);
     mapper.addMapping(mUi->depth, SessionModel::TextureDepth);
+    mapper.addMapping(mUi->levels, SessionModel::TextureLevels);
     mapper.addMapping(mUi->layers, SessionModel::TextureLayers);
     mapper.addMapping(mUi->samples, SessionModel::TextureSamples);
     mapper.addMapping(mUi->flipVertically, SessionModel::TextureFlipVertically);

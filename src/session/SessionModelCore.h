@@ -41,6 +41,7 @@ public:
         TextureHeight,
         TextureDepth,
         TextureLayers,
+        TextureLevels,
         TextureSamples,
         TextureFlipVertically,
         ScriptExecuteOn,

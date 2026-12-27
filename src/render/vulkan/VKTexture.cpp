@@ -144,7 +144,6 @@ bool VKTexture::prepareStorageImage(VKContext &context)
     reload(false);
     createAndUpload(context);
     mDeviceCopyModified = true;
-    mMipmapsInvalidated = true;
     mData.setRowOrder(TextureData::RowOrder::TopToBottom);
 
     memoryBarrier(*context.commandRecorder, KDGpu::TextureLayout::General,
@@ -160,7 +159,6 @@ bool VKTexture::prepareAttachment(VKContext &context)
     reload(true);
     createAndUpload(context);
     mDeviceCopyModified = true;
-    mMipmapsInvalidated = true;
     mData.setRowOrder(TextureData::RowOrder::TopToBottom);
 
     const auto layout = (mKind.depth || mKind.stencil
@@ -204,7 +202,6 @@ bool VKTexture::clear(VKContext &context, std::array<double, 4> color,
     reload(true);
     createAndUpload(context);
     mDeviceCopyModified = true;
-    mMipmapsInvalidated = true;
     mData.setRowOrder(TextureData::RowOrder::TopToBottom);
 
     if (!mTexture.isValid())
@@ -221,7 +218,7 @@ bool VKTexture::clear(VKContext &context, std::array<double, 4> color,
             .depthClearValue = static_cast<float>(depth),
             .stencilClearValue = static_cast<uint32_t>(stencil),
             .ranges = { KDGpu::TextureSubresourceRange{
-                .aspectMask = aspectMask() } },
+                .aspectMask = aspectMask(), .levelCount = 1 } },
         });
     } else {
         // cannot clear compressed formats
@@ -238,7 +235,7 @@ bool VKTexture::clear(VKContext &context, std::array<double, 4> color,
                 static_cast<float>(color[1]), static_cast<float>(color[2]),
                 static_cast<float>(color[3]) },
             .ranges = { KDGpu::TextureSubresourceRange{
-                .aspectMask = aspectMask() } },
+                .aspectMask = aspectMask(), .levelCount = 1 } },
         });
     }
     return true;
@@ -299,12 +296,15 @@ bool VKTexture::copy(VKContext &context, VKTexture &source)
     });
 
     mData.setRowOrder(source.mData.rowOrder());
-    mMipmapsInvalidated = source.mMipmapsInvalidated;
     return true;
 }
 
-bool VKTexture::swap(VKTexture &other)
+bool VKTexture::swap(VKContext &context, VKTexture &other)
 {
+    reload(false);
+    createAndUpload(context);
+    other.reload(false);
+    other.createAndUpload(context);
     if (!TextureBase::swap(other))
         return false;
 
@@ -320,9 +320,23 @@ bool VKTexture::swap(VKTexture &other)
     return true;
 }
 
-bool VKTexture::updateMipmaps(VKContext &context)
+bool VKTexture::generateMipmaps(VKContext &context)
 {
-    if (std::exchange(mMipmapsInvalidated, false) && levels() > 1) {
+    reload(false);
+    createAndUpload(context);
+    if (levels() <= 1)
+        return true;
+    if (!generateLevels(context))
+        return false;
+    mDeviceCopyModified = true;
+    return true;
+}
+
+bool VKTexture::generateLevels(VKContext &context)
+{
+    if (levels() > 1) {
+        if (!canGenerateMipmaps() || !mTexture.isValid())
+            return false;
         const auto options = KDGpu::GenerateMipMapsOptions{
             .texture = mTexture,
             .layout = mCurrentLayout,
@@ -448,6 +462,8 @@ void VKTexture::createAndUpload(VKContext &context)
     updateShareHandle();
 
     mSystemCopyModified = mDeviceCopyModified = false;
+    if (std::exchange(mGenerateOnUpload, false) && !generateLevels(context))
+        mMessages.insert(mItemId, MessageType::GeneratingMipmapsFailed);
 }
 
 void VKTexture::updateShareHandle()
@@ -463,6 +479,8 @@ void VKTexture::beginDownload(VKContext &context)
     if (!mTexture.isValid() || mData.isNull())
         return;
 
+    // Detach before computing offsets. KTX2 stores levels in reverse order.
+    mData.getWriteonlyData();
     Q_ASSERT(!mDownloadBuffer.isValid());
     mDownloadBuffer = context.device.createBuffer(KDGpu::BufferOptions{
         .size = static_cast<size_t>(mData.getDataSize()),
@@ -542,29 +560,24 @@ void VKTexture::beginDownload(VKContext &context)
         .buffer = mDownloadBuffer,
     });
 
-    const auto start = mData.getData(0, 0, 0);
-    const auto faceSlices = mData.depth() * mData.faces();
     auto regions = std::vector<KDGpu::BufferTextureCopyRegion>();
-    for (auto layer = 0; layer < mData.layers(); ++layer)
-        for (auto faceSlice = 0; faceSlice < faceSlices; ++faceSlice)
-            regions.push_back(KDGpu::BufferTextureCopyRegion{
-                .bufferOffset = static_cast<KDGpu::DeviceSize>(
-                    std::distance(start, mData.getData(0, layer, faceSlice))),
-                .textureSubResource{
-                    .aspectMask = aspectMask(),
-                    .baseArrayLayer = static_cast<uint32_t>(layer),
-                },
-                .textureOffset{
-                    .x = 0,
-                    .y = 0,
-                    .z = static_cast<int32_t>(faceSlice),
-                },
-                .textureExtent{
-                    .width = static_cast<uint32_t>(mData.width()),
-                    .height = static_cast<uint32_t>(mData.height()),
-                    .depth = 1,
-                },
-            });
+    for (auto level = 0; level < levels(); ++level)
+        for (auto layer = 0; layer < mData.layers(); ++layer)
+            for (auto face = 0; face < mData.faces(); ++face)
+                regions.push_back(KDGpu::BufferTextureCopyRegion{
+                    .bufferOffset = mData.getOffset(level, layer, face),
+                    .textureSubResource{
+                        .aspectMask = aspectMask(),
+                        .mipLevel = static_cast<uint32_t>(level),
+                        .baseArrayLayer = static_cast<uint32_t>(
+                            layer * mData.faces() + face),
+                    },
+                    .textureExtent{
+                        .width = static_cast<uint32_t>(mData.getLevelWidth(level)),
+                        .height = static_cast<uint32_t>(mData.getLevelHeight(level)),
+                        .depth = static_cast<uint32_t>(mData.getLevelDepth(level)),
+                    },
+                });
     context.commandRecorder->copyTextureToBuffer({
         .srcTexture = copySource,
         .srcTextureLayout = KDGpu::TextureLayout::TransferSrcOptimal,
@@ -590,7 +603,7 @@ bool VKTexture::finishDownload()
 
     const auto mappedData = mDownloadBuffer.map();
     const auto rowOrder = mData.rowOrder();
-    std::memcpy(mData.getWriteonlyData(0, 0, 0), mappedData,
+    std::memcpy(mData.getWriteonlyData() - mData.getOffset(0, 0, 0), mappedData,
         mData.getDataSize());
     mData.setRowOrder(rowOrder);
     mDownloadBuffer.unmap();

@@ -101,6 +101,7 @@ struct Texture : FileItem
     QString height{ "256" };
     QString depth{ "1" };
     QString layers{ "1" };
+    QString levels;
     int samples{ 1 };
     bool flipVertically{ };
 };

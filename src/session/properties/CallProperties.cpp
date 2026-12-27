@@ -217,6 +217,7 @@ void CallProperties::updateWidgets()
 
     setFormVisibility(mUi->formLayout, mUi->labelTexture, mUi->texture,
         type == Call::CallType::ClearTexture
+            || type == Call::CallType::GenerateMipmaps
             || type == Call::CallType::CopyTexture
             || type == Call::CallType::SwapTextures);
 

@@ -86,7 +86,7 @@ void RenderSessionBase::applyAudioTextures(CommandQueue &commandQueue,
                 .first->second;
         queueTexture.setDataOverride(*frame);
         if (level >= 0)
-            queueTexture.boundAsImage(level);
+            queueTexture.boundAsImage();
         else
             queueTexture.boundAsSampler();
         return &queueTexture;
@@ -276,7 +276,7 @@ void RenderSessionBase::buildCommandQueue(CommandQueue &commandQueue) noexcept
         case Binding::BindingType::Image: {
             auto texture = addTextureOnce(b.textureId);
             if (texture)
-                texture->boundAsImage(b.level);
+                texture->boundAsImage();
             bind([binding = ImageBinding{ b.id, b.name,
                             std::move(texture), b.level, b.layer,
                             b.imageFormat }](Bindings &scope) {
@@ -363,6 +363,7 @@ void RenderSessionBase::buildCommandQueue(CommandQueue &commandQueue) noexcept
                 queueCall->setIndirectBuffer(addBufferOnce(block->parent->id), *block);
 
         switch (call.callType) {
+        case Call::CallType::GenerateMipmaps:
         case Call::CallType::ClearTexture:
         case Call::CallType::CopyTexture:
         case Call::CallType::SwapTextures: {
@@ -455,11 +456,6 @@ void RenderSessionBase::beginDownloadModifiedResources(
     for (auto &[itemId, program] : commandQueue.programs)
         if (program.printf().isUsed())
             program.printf().beginDownload(commandQueue.context);
-
-    for (auto &[itemId, texture] : commandQueue.textures)
-        if (!texture.fileName().isEmpty()
-            || mMediaFrameWriter->textureRequested(itemId))
-            texture.updateMipmaps(commandQueue.context);
 
     if (const auto textureItemId = mMediaFrameWriter->textureItemId())
         if (auto texture = find(commandQueue.textures, textureItemId))

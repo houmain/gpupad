@@ -511,16 +511,6 @@ namespace {
         }
     }
 
-    ktx_uint32_t getLevelCount(const ktxTextureCreateInfo &info)
-    {
-        auto dimension =
-            std::max(std::max(info.baseWidth, info.baseHeight), info.baseDepth);
-        auto levels = ktx_uint32_t{ };
-        for (; dimension; dimension >>= 1)
-            ++levels;
-        return levels;
-    }
-
     bool isDepthStencilFormat(Texture::Format format)
     {
         switch (format) {
@@ -535,7 +525,7 @@ namespace {
         }
     }
 
-    bool canGenerateMipmaps(Texture::Target target, Texture::Format format)
+    bool supportsMipGeneration(Texture::Target target, Texture::Format format)
     {
         switch (target) {
         case TT::Target1D:
@@ -1060,6 +1050,46 @@ bool operator!=(const TextureData &a, const TextureData &b)
     return !(a == b);
 }
 
+bool TextureData::canGenerateMipmaps(Texture::Target target, Texture::Format format)
+{
+    return supportsMipGeneration(target, format);
+}
+
+std::array<int, 3> TextureData::extent(Texture::Target target,
+    int width, int height, int depth)
+{
+    const auto kind = getKind(target, Texture::Format::NoFormat);
+    width = std::max(width, 1);
+    height = kind.dimensions < 2 ? 1 : std::max(height, 1);
+    depth = kind.dimensions < 3 ? 1 : std::max(depth, 1);
+    return { width, kind.cubeMap ? width : height, depth };
+}
+
+int TextureData::maximumLevels(Texture::Target target, int samples,
+    int width, int height, int depth)
+{
+    if (samples > 1 || target == TT::TargetRectangle
+        || target == TT::Target2DMultisample || target == TT::Target2DMultisampleArray)
+        return 1;
+    return fullLevelCount(width, height, depth);
+}
+
+int TextureData::automaticLevels(Texture::Target target, Texture::Format format,
+    int maximum) const
+{
+    if (isPlainImage() && canGenerateMipmaps(target, format))
+        return maximum;
+    return std::clamp(levels(), 1, maximum);
+}
+
+int TextureData::fullLevelCount(int width, int height, int depth)
+{
+    auto count = 0;
+    for (auto n = std::max({ width, height, depth }); n > 0; n >>= 1)
+        ++count;
+    return count;
+}
+
 bool TextureData::create(Texture::Target target, Texture::Format format,
     int width, int height, int depth, int layers, int levels)
 {
@@ -1113,9 +1143,10 @@ bool TextureData::create(Texture::Target target, Texture::Format format,
     default: return false;
     }
 
-    createInfo.numLevels = (levels > 0           ? levels
-            : canGenerateMipmaps(target, format) ? getLevelCount(createInfo)
-                                                 : 1);
+    if (levels < 1 || levels > fullLevelCount(width, height, depth))
+        return false;
+    createInfo.numLevels = static_cast<ktx_uint32_t>(levels);
+    mPlainImage = false;
 
     auto texture = std::add_pointer_t<ktxTexture1>{ };
     if (ktxTexture1_Create(&createInfo, KTX_TEXTURE_CREATE_ALLOC_STORAGE,
@@ -1141,24 +1172,20 @@ TextureData TextureData::convert(Texture::Format destFormat) const
             layers(), levels()))
         return { };
 
-    // only write first level, it will trigger the mipmap generation
-    const auto level = 0;
-    const auto levelWidth = getLevelWidth(level);
-    const auto levelHeight = getLevelHeight(level);
-    const auto sourceStride = getLevelStride(level);
-    const auto destStride = copy.getLevelStride(level);
-    for (auto layer = 0; layer < layers(); ++layer) {
-        for (auto faceSlice = 0; faceSlice < depth() * faces(); ++faceSlice) {
-            const auto *source = getData(level, layer, faceSlice);
-            auto *dest = copy.getWriteonlyData(level, layer, faceSlice);
-            if (!source || !dest)
-                return { };
-
-            for (auto row = 0; row < levelHeight; ++row)
-                if (!convertRow(source + sourceStride * row, sourceFormat,
-                        dest + row * destStride, destFormat, levelWidth))
+    for (auto level = 0; level < levels(); ++level) {
+        const auto sourceStride = getLevelStride(level);
+        const auto destStride = copy.getLevelStride(level);
+        for (auto layer = 0; layer < layers(); ++layer)
+            for (auto face = 0; face < getLevelDepth(level) * faces(); ++face) {
+                const auto *source = getData(level, layer, face);
+                auto *dest = copy.getWriteonlyData(level, layer, face);
+                if (!source || !dest)
                     return { };
-        }
+                for (auto row = 0; row < getLevelHeight(level); ++row)
+                    if (!convertRow(source + sourceStride * row, sourceFormat,
+                            dest + row * destStride, destFormat, getLevelWidth(level)))
+                        return { };
+            }
     }
     copy.setRowOrder(rowOrder());
     return copy;
@@ -1174,18 +1201,18 @@ TextureData TextureData::resize(int width, int height, int depth,
 
     auto copy = TextureData();
     if (!copy.create(getTarget(), format(), width, height, depth, layers,
-            (levels() == 1 ? 1 : 0)))
+            std::min(levels(), fullLevelCount(width, height, depth))))
         return { };
 
-    const auto level = 0;
-    for (auto layer = 0; layer < layers; ++layer)
-        for (auto faceSlice = 0; faceSlice < depth * faces(); ++faceSlice)
-            if (!resizePlane(getData(level, layer, faceSlice), this->format(),
-                    copy.getWriteonlyData(level, layer, faceSlice),
-                    getLevelWidth(level), getLevelHeight(level),
-                    getLevelStride(level), copy.getLevelWidth(level),
-                    copy.getLevelHeight(level), copy.getLevelStride(level)))
-                return { };
+    for (auto level = 0; level < copy.levels(); ++level)
+        for (auto layer = 0; layer < layers; ++layer)
+            for (auto face = 0; face < getLevelDepth(level) * faces(); ++face)
+                if (!resizePlane(getData(level, layer, face), format(),
+                        copy.getWriteonlyData(level, layer, face),
+                        getLevelWidth(level), getLevelHeight(level),
+                        getLevelStride(level), copy.getLevelWidth(level),
+                        copy.getLevelHeight(level), copy.getLevelStride(level)))
+                    return { };
 
     copy.setRowOrder(rowOrder());
     return copy;
@@ -1204,18 +1231,19 @@ TextureData TextureData::reoriented(RowOrder rowOrder) const
     for (auto level = 0; level < levels(); ++level) {
         const auto stride = getLevelStride(level);
         const auto levelHeight = getLevelHeight(level);
-        const auto *source = getData(level, 0, 0);
-        auto *dest = copy.getWriteonlyData(level, 0, 0);
-        if (!source || !dest)
-            return { };
-
-        for (auto y = 0; y < levelHeight; ++y)
-            std::memcpy(dest + y * stride,
-                source + (levelHeight - y - 1) * stride,
-                static_cast<size_t>(stride));
+        for (auto layer = 0; layer < layers(); ++layer)
+            for (auto face = 0; face < getLevelDepth(level) * faces(); ++face) {
+                const auto *source = getData(level, layer, face);
+                auto *dest = copy.getWriteonlyData(level, layer, face);
+                if (!source || !dest || isCompressed())
+                    return { };
+                for (auto y = 0; y < levelHeight; ++y)
+                    std::memcpy(dest + y * stride,
+                        source + (levelHeight - y - 1) * stride,
+                        static_cast<size_t>(stride));
+            }
     }
     copy.setRowOrder(rowOrder);
-    copy.mKtxTexture->generateMipmaps = mKtxTexture->generateMipmaps;
     return copy;
 }
 
@@ -1265,6 +1293,7 @@ bool TextureData::loadKtx(const QString &fileName)
         return false;
 
     mKtxTexture = std::move(texture);
+    mKtxTexture->generateMipmaps = KTX_FALSE;
     mRowOrder = (mKtxTexture->orientation.y == KTX_ORIENT_Y_UP
             ? RowOrder::BottomToTop
             : RowOrder::TopToBottom);
@@ -1287,7 +1316,7 @@ bool TextureData::loadOpenImageIO(const QString &fileName)
         return false;
     }
     using F = Texture::Format;
-    const ImageSpec &spec = input->spec();
+    const auto spec = input->spec();
 
     const auto channel = [&](auto c1, auto c2, auto c3, auto c4) {
         switch (spec.nchannels) {
@@ -1327,15 +1356,24 @@ bool TextureData::loadOpenImageIO(const QString &fileName)
         return F::NoFormat;
     }();
     const auto target = (spec.depth > 1 ? TT::Target3D : TT::Target2D);
-    if (!create(target, format, spec.width, spec.height, spec.depth, 1))
+    auto count = 1;
+    const auto maximum = fullLevelCount(spec.width, spec.height, spec.depth);
+    while (count < maximum && input->seek_subimage(0, count)) {
+        const auto &mip = input->spec();
+        if (mip.width != std::max(spec.width >> count, 1)
+            || mip.height != std::max(spec.height >> count, 1)
+            || mip.depth != std::max(spec.depth >> count, 1)
+            || mip.nchannels != spec.nchannels)
+            return false;
+        ++count;
+    }
+    if (!create(target, format, spec.width, spec.height, spec.depth, 1, count))
         return false;
-
-    const auto stride = getLevelStride(0);
-
-    // TODO: load all layers/levels
-    if (!input->read_image(0, 0, 0, -1, spec.format, getWriteonlyData(0, 0, 0),
-            OIIO::AutoStride, stride))
-        return false;
+    for (auto level = 0; level < count; ++level)
+        if (!input->read_image(0, level, 0, -1, spec.format,
+                getWriteonlyData(level, 0, 0), OIIO::AutoStride,
+                getLevelStride(level)))
+            return false;
 
     return true;
 #endif // OPENIMAGEIO_ENABLED
@@ -1427,8 +1465,13 @@ bool TextureData::loadPfm(const QString &fileName)
 
 bool TextureData::load(const QString &fileName)
 {
-    return loadKtx(fileName) || loadDDS(fileName) || loadPfm(fileName)
-        || loadOpenImageIO(fileName) || loadQImage(fileName);
+    mPlainImage = false;
+    if (loadKtx(fileName) || loadDDS(fileName))
+        return true;
+    if (!loadPfm(fileName) && !loadOpenImageIO(fileName) && !loadQImage(fileName))
+        return false;
+    mPlainImage = levels() == 1;
+    return true;
 }
 
 bool TextureData::saveKtx(const QString &fileName)
@@ -1812,10 +1855,7 @@ uchar *TextureData::getWriteonlyData(int level, int layer, int face)
         return nullptr;
     mRowOrder = rowOrder;
 
-    // generate mipmaps on next upload when level 0 is written
-    mKtxTexture->generateMipmaps =
-        (level == 0 && levels() > 1 ? KTX_TRUE : KTX_FALSE);
-
+    mPlainImage = false;
     return const_cast<uchar *>(
         static_cast<const TextureData *>(this)->getData(level, layer, face));
 }
@@ -1837,7 +1877,8 @@ const uchar *TextureData::getData(int level, int layer, int faceSlice) const
 
 size_t TextureData::getOffset(int level, int layer, int faceSlice) const
 {
-    return std::distance(getData(), getData(level, layer, faceSlice));
+    return std::distance(static_cast<const uchar *>(ktxTexture_GetData(
+        mKtxTexture.get())), getData(level, layer, faceSlice));
 }
 
 int TextureData::getImageSize(int level) const
@@ -1861,21 +1902,34 @@ int TextureData::getLevelSize(int level) const
         static_cast<ktx_uint32_t>(level)));
 }
 
-bool TextureData::mipmapsNeedGeneration() const
+TextureData TextureData::withLevels(int count) const
 {
-    return mKtxTexture && mKtxTexture->generateMipmaps;
+    if (count == levels())
+        return *this;
+    auto copy = TextureData{};
+    if (isNull() || !copy.create(getTarget(), format(), width(), height(),
+            depth(), layers(), count))
+        return {};
+    copy.clear();
+    for (auto i = 0; i < std::min(count, levels()); ++i) {
+        if (copy.getImageSize(i) != getImageSize(i))
+            return {};
+        for (auto layer = 0; layer < layers(); ++layer)
+            for (auto face = 0; face < getLevelDepth(i) * faces(); ++face)
+                std::memcpy(copy.getWriteonlyData(i, layer, face),
+                    getData(i, layer, face), static_cast<size_t>(getImageSize(i)));
+    }
+    copy.setRowOrder(rowOrder());
+    return copy;
 }
 
 void TextureData::clear()
 {
-    if (isNull())
-        return;
-
-    const auto level = 0;
-    for (auto layer = 0; layer < layers(); ++layer)
-        for (auto face = 0; face < faces(); ++face)
-            std::memset(getWriteonlyData(level, layer, face), 0x00,
-                static_cast<size_t>(getImageSize(level)));
+    if (!isNull()) {
+        getWriteonlyData(0, 0, 0);
+        std::memset(ktxTexture_GetData(mKtxTexture.get()), 0,
+            static_cast<size_t>(getDataSize()));
+    }
 }
 
 #if defined(OPENGL_ENABLED)
@@ -1910,19 +1964,6 @@ bool TextureData::uploadVK(ktxVulkanDeviceInfo *vdi,
         return false;
 
     const auto texture = mKtxTexture.get();
-    const auto numLevels = texture->numLevels;
-    const auto dataSize = texture->dataSize;
-    const auto restoreTexture = qScopeGuard([&] {
-        texture->numLevels = numLevels;
-        texture->dataSize = dataSize;
-    });
-
-    // KTX's Vulkan mipmap path expects only the base level to be present.
-    if (texture->generateMipmaps && texture->numLevels > 1) {
-        texture->numLevels = 1;
-        texture->dataSize = static_cast<ktx_size_t>(getLevelSize(0));
-    }
-
     const auto result = ktxTexture_VkUploadEx(texture, vdi, vkTexture,
         VK_IMAGE_TILING_OPTIMAL, usageFlags, finalLayout);
 

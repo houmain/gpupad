@@ -536,6 +536,13 @@ void RenderSessionBase::evaluateBlockProperties(const Block &block, int *offset,
     }
 }
 
+int RenderSessionBase::evaluateLevels(const Texture &texture)
+{
+    if (texture.levels.trimmed().isEmpty())
+        return -1;
+    return mScriptSession->engine().evaluateInt(texture.levels, texture.id);
+}
+
 void RenderSessionBase::evaluateTextureProperties(const Texture &texture,
     int *width, int *height, int *depth, int *layers, bool cached)
 {

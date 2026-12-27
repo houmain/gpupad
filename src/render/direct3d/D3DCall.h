@@ -49,7 +49,7 @@ private:
     void executeCopyTexture(D3DContext &context, MessageList &messages);
     void executeClearBuffer(D3DContext &context, MessageList &messages);
     void executeCopyBuffer(D3DContext &context, MessageList &messages);
-    void executeSwapTextures(MessageList &messages);
+    void executeSwapTextures(D3DContext &context, MessageList &messages);
     void executeSwapBuffers(MessageList &messages);
     void bindIndexBuffer(D3DContext &context, ScriptEngine &scriptEngine);
     UINT64 copyToTempBuffer(D3DContext &context, D3DBuffer &buffer, UINT offset,

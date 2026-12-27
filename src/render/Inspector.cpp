@@ -228,7 +228,8 @@ QJsonObject InspectedCall::properties() const
     }
     if (!kind.usesBindings()) {
         using C = Call::CallType;
-        if (type == C::ClearTexture || type == C::CopyTexture
+        if (type == C::GenerateMipmaps || type == C::ClearTexture
+            || type == C::CopyTexture
             || type == C::SwapTextures) {
             result["textureId"] = property(callId, textureId);
             if (type == C::ClearTexture) {
@@ -236,7 +237,7 @@ QJsonObject InspectedCall::properties() const
                     property(callId, clearColor.name(QColor::HexArgb));
                 result["clearDepth"] = property(callId, clearDepth);
                 result["clearStencil"] = property(callId, clearStencil);
-            } else {
+            } else if (type != C::GenerateMipmaps) {
                 result["fromTextureId"] = property(callId, fromTextureId);
             }
         } else {

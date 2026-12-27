@@ -768,6 +768,7 @@ IEditor *PropertiesEditor::openItemEditor(const QModelIndex &index)
         case Call::CallType::TraceRaysIndirect:
             return openItemEditor(
                 mModel.getIndex(mModel.findItem(call->shaderTableId)));
+        case Call::CallType::GenerateMipmaps:
         case Call::CallType::ClearTexture:
         case Call::CallType::CopyTexture:
         case Call::CallType::SwapTextures:

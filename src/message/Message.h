@@ -33,6 +33,8 @@ enum class MessageType {
     ShaderWarning,
     ShaderError,
     CallFailed,
+    InvalidMipLevels,
+    GeneratingMipmapsFailed,
     ClearingTextureFailed,
     CopyingTextureFailed,
     ScriptError,

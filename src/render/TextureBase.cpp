@@ -72,19 +72,26 @@ TextureBase::TextureBase(const Texture &texture,
     renderSession.evaluateTextureProperties(texture, &mWidth, &mHeight, &mDepth,
         &mLayers);
 
-    if (mWidth <= 0)
-        mWidth = 1;
-    if (mHeight <= 0 || mKind.dimensions < 2)
-        mHeight = 1;
-    if (mDepth <= 0 || mKind.dimensions < 3)
-        mDepth = 1;
-    if (mKind.cubeMap)
-        mHeight = mWidth;
+    const auto size = TextureData::extent(mTarget, mWidth, mHeight, mDepth);
+    mWidth = size[0];
+    mHeight = size[1];
+    mDepth = size[2];
     if (mLayers <= 0 || !mKind.array)
         mLayers = 1;
     if (mSamples <= 0)
         mSamples = 1;
 
+    mRequestedLevels = renderSession.evaluateLevels(texture);
+    const auto maximum = TextureData::maximumLevels(mTarget, mSamples,
+        mWidth, mHeight, mDepth);
+    if (mRequestedLevels > maximum
+        || (mRequestedLevels < 0 && !texture.levels.trimmed().isEmpty())) {
+        mMessages.insert(texture.id, MessageType::InvalidMipLevels,
+            QString::number(maximum));
+        mRequestedLevels = 1;
+    } else if (mRequestedLevels == 0) {
+        mRequestedLevels = maximum;
+    }
     mUsedItems += texture.id;
 }
 
@@ -131,7 +138,8 @@ bool TextureBase::operator==(const TextureBase &rhs) const
 {
     const auto properties = [](const TextureBase &a) {
         return std::tie(a.mFileName, a.mSourceType, a.mRowOrder, a.mTarget,
-            a.mFormat, a.mWidth, a.mHeight, a.mDepth, a.mLayers, a.mSamples);
+            a.mFormat, a.mWidth, a.mHeight, a.mDepth, a.mLayers, a.mSamples,
+            a.mRequestedLevels);
     };
     return properties(*this) == properties(rhs);
 }
@@ -141,10 +149,9 @@ bool TextureBase::swap(TextureBase &other)
     if (mTarget != other.mTarget || mFormat != other.mFormat
         || mWidth != other.mWidth || mHeight != other.mHeight
         || mDepth != other.mDepth || mLayers != other.mLayers
-        || mSamples != other.mSamples)
+        || mSamples != other.mSamples || levels() != other.levels())
         return false;
 
-    std::swap(mMipmapsInvalidated, other.mMipmapsInvalidated);
     const auto rowOrder = mData.rowOrder();
     mData.setRowOrder(other.mData.rowOrder());
     other.mData.setRowOrder(rowOrder);
@@ -154,11 +161,28 @@ bool TextureBase::swap(TextureBase &other)
     return true;
 }
 
+bool TextureBase::canGenerateMipmaps() const
+{
+    return mSamples == 1 && TextureData::canGenerateMipmaps(mTarget, mFormat);
+}
+
+int TextureBase::resolveLevels(const TextureData &source) const
+{
+    if (mRequestedLevels > 0)
+        return mRequestedLevels;
+    if (mSourceType != Texture::SourceType::NoSource)
+        return 1;
+    return source.automaticLevels(mTarget, mFormat,
+        TextureData::maximumLevels(mTarget, mSamples, mWidth, mHeight, mDepth));
+}
+
 void TextureBase::setDataOverride(TextureData fileData)
 {
     mDataOverride = true;
+    mGenerateOnUpload = false;
     const auto data =
-        fileData.convert(mFormat, mWidth, mHeight, mDepth, mLayers, mRowOrder);
+        fileData.convert(mFormat, mWidth, mHeight, mDepth, mLayers, mRowOrder)
+            .withLevels(resolveLevels(fileData));
     if (!data.isNull() && !mData.isSharedWith(data)) {
         mData = data;
         mSystemCopyModified = true;
@@ -180,11 +204,13 @@ void TextureBase::reload(bool forWriting)
             mFileData = fileData;
 
             const auto data = fileData.convert(mFormat, mWidth, mHeight, mDepth,
-                mLayers, mRowOrder);
+                mLayers, mRowOrder).withLevels(resolveLevels(fileData));
             if (!data.isNull()) {
                 if (!mData.isSharedWith(data)) {
                     mSystemCopyModified = true;
                     mData = data;
+                    mGenerateOnUpload = mSourceType == Texture::SourceType::NoSource
+                        && fileData.isPlainImage() && levels() > 1 && canGenerateMipmaps();
                 }
             } else if (!forWriting) {
                 mMessages.insert(mItemId, MessageType::ConvertingFileFailed,
@@ -197,7 +223,7 @@ void TextureBase::reload(bool forWriting)
 
     if (mData.isNull()) {
         if (!mData.create(mTarget, mFormat, mWidth, mHeight, mDepth, mLayers,
-                mSamples > 1 ? 1 : 0)) {
+                resolveLevels({}))) {
             mData.create(mTarget, Texture::Format::RGBA8_UNorm, 1, 1, 1, 1, 1);
             mMessages.insert(mItemId, MessageType::CreatingTextureFailed);
         }

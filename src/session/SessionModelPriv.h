@@ -32,6 +32,7 @@
     ADD(TextureWidth, Texture, width)                                         \
     ADD(TextureHeight, Texture, height)                                       \
     ADD(TextureDepth, Texture, depth)                                         \
+    ADD(TextureLevels, Texture, levels)                                       \
     ADD(TextureLayers, Texture, layers)                                       \
     ADD(TextureSamples, Texture, samples)                                     \
     ADD(TextureFlipVertically, Texture, flipVertically)                       \

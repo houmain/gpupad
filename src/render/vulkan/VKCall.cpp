@@ -202,6 +202,15 @@ void VKCall::execute(VKContext &context, Bindings &&bindings,
         messages.insert(mCall.id, MessageType::NotImplemented,
             "Indirect ray dispatch");
         break;
+    case Call::CallType::GenerateMipmaps:
+        if (!mTexture) {
+            messages.insert(mCall.id, MessageType::TextureNotAssigned);
+        } else {
+            if (!mTexture->generateMipmaps(context))
+                messages.insert(mCall.id, MessageType::GeneratingMipmapsFailed);
+            mUsedItems += mTexture->usedItems();
+        }
+        break;
     case Call::CallType::ClearTexture:
         executeClearTexture(context, messages);
         break;
@@ -214,7 +223,7 @@ void VKCall::execute(VKContext &context, Bindings &&bindings,
     case Call::CallType::CopyBuffer:
         executeCopyBuffer(context, messages);
         break;
-    case Call::CallType::SwapTextures: executeSwapTextures(messages); break;
+    case Call::CallType::SwapTextures: executeSwapTextures(context, messages); break;
     case Call::CallType::SwapBuffers:  executeSwapBuffers(messages); break;
     }
 }
@@ -513,13 +522,13 @@ void VKCall::executeCopyBuffer(VKContext &context, MessageList &messages)
     mUsedItems += mFromBuffer->usedItems();
 }
 
-void VKCall::executeSwapTextures(MessageList &messages)
+void VKCall::executeSwapTextures(VKContext &context, MessageList &messages)
 {
     if (!mTexture || !mFromTexture) {
         messages.insert(mCall.id, MessageType::TextureNotAssigned);
         return;
     }
-    if (!mTexture->swap(*mFromTexture))
+    if (!mTexture->swap(context, *mFromTexture))
         messages.insert(mCall.id, MessageType::SwappingTexturesFailed);
 
     mUsedItems += mTexture->itemId();

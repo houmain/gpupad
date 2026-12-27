@@ -40,6 +40,8 @@ public:
 protected:
     bool swap(TextureBase &other);
     void reload(bool forWriting);
+    int resolveLevels(const TextureData &source) const;
+    bool canGenerateMipmaps() const;
 
     ItemId mItemId{ };
     MessageList mMessages;
@@ -59,7 +61,8 @@ protected:
     TextureData mFileData;
     bool mSystemCopyModified{ };
     bool mDeviceCopyModified{ };
-    bool mMipmapsInvalidated{ };
+    int mRequestedLevels{ -1 };
+    bool mGenerateOnUpload{};
     bool mDataOverride{ };
     ShareHandleSource mShareHandle;
 };

@@ -84,13 +84,23 @@ void main(uint3 id : SV_DispatchThreadID) {
     }
 } // namespace
 
-bool D3DTexture::updateMipmaps(D3DContext &context)
+bool D3DTexture::generateMipmaps(D3DContext &context)
 {
-    if (!resource())
-        return false;
-
-    if (!mMipmapsInvalidated || levels() <= 1)
+    reload(false);
+    create(context);
+    upload(context);
+    if (levels() <= 1)
         return true;
+    if (!generateLevels(context))
+        return false;
+    mDeviceCopyModified = true;
+    return true;
+}
+
+bool D3DTexture::generateLevels(D3DContext &context)
+{
+    if (!resource() || !canGenerateMipmaps())
+        return false;
 
     if (!createMipmapPipeline(context))
         return false;
@@ -222,7 +232,6 @@ bool D3DTexture::updateMipmaps(D3DContext &context)
         context.graphicsCommandList->ResourceBarrier(
             static_cast<UINT>(barriers.size()), barriers.data());
     }
-    mMipmapsInvalidated = false;
     return true;
 }
 

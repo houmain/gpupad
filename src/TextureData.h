@@ -2,6 +2,7 @@
 
 #include "session/Item.h"
 #include <ktx.h>
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <memory>
@@ -25,7 +26,7 @@ public:
 
     bool isSharedWith(const TextureData &other) const;
     bool create(Texture::Target target, Texture::Format format, int width,
-        int height, int depth, int layers, int levels = 0);
+        int height, int depth, int layers, int levels = 1);
     TextureData resize(int width, int height, int depth, int layers) const;
     TextureData reoriented(RowOrder rowOrder) const;
     TextureData convert(Texture::Format format) const;
@@ -68,7 +69,16 @@ public:
     int getImageSize(int level) const;
     int getSlicesSize(int level) const;
     int getLevelSize(int level) const;
-    bool mipmapsNeedGeneration() const;
+    bool isPlainImage() const { return mPlainImage; }
+    TextureData withLevels(int count) const;
+    static std::array<int, 3> extent(Texture::Target target,
+        int width, int height, int depth);
+    static int maximumLevels(Texture::Target target, int samples,
+        int width, int height, int depth);
+    int automaticLevels(Texture::Target target, Texture::Format format,
+        int maximum) const;
+    static int fullLevelCount(int width, int height, int depth);
+    static bool canGenerateMipmaps(Texture::Target target, Texture::Format format);
 
 #if defined(OPENGL_ENABLED)
     bool uploadGL(GLuint *textureId) const;
@@ -95,6 +105,7 @@ private:
     bool saveOpenImageIO(const QString &fileName) const;
     bool savePfm(const QString &fileName) const;
 
+    bool mPlainImage{};
     std::shared_ptr<ktxTexture> mKtxTexture;
     RowOrder mRowOrder{ RowOrder::TopToBottom };
 };
