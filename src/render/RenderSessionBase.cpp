@@ -99,11 +99,11 @@ void RenderSessionBase::prepare(bool itemsChanged,
     if (sessionReset) {
         mUsedItems.clear();
         mSessionModelCopy = Singletons::sessionModel();
-        mBindingValueOverrides.clear();
     } else {
         for (auto it = mPendingBindingValues.cbegin();
             it != mPendingBindingValues.cend(); ++it) {
-            mBindingValueOverrides.insert(it.key(), it.value());
+            if (auto binding = mSessionModelCopy.findItem<Binding>(it.key()))
+                mSessionModelCopy.setField(binding, SessionModel::BindingValues, it.value());
             mEditedExpressions.append(it.value());
         }
     }
@@ -343,71 +343,37 @@ void RenderSessionBase::configure()
     mScriptSession->beginSessionUpdate();
     const auto endSessionUpdate = qScopeGuard(
         [this]() { mScriptSession->endSessionUpdate(); });
-    mBindingValues.clear();
-
-    // Keep evaluation interleaved with scripts so bindings see the right globals.
-    const auto prepareAll = mItemsChanged || mEvaluationType == EvaluationType::Reset;
-    auto expressions = std::move(mEditedExpressions);
-    auto itemsToEvaluate = QVector<const Item *>();
-    mSessionModelCopy.forEachItem([&](const Item &item) {
-        if (auto script = castItem<Script>(item)) {
-            if (shouldExecute(script->executeOn, mEvaluationType))
-                itemsToEvaluate.append(script);
-        } else if (auto binding = castItem<Binding>(item)) {
-            if (castItem<ScopeItem>(binding->parent)
-                && binding->bindingType == Binding::BindingType::Uniform) {
-                itemsToEvaluate.append(binding);
-                if (prepareAll)
-                    expressions.append(binding->values);
-            }
-        }
-    });
-
     auto &scriptEngine = mScriptSession->engine();
-    if (!expressions.isEmpty())
-        scriptEngine.prepareExpressions(expressions);
-    for (const auto *item : std::as_const(itemsToEvaluate)) {
-        if (auto script = castItem<Script>(item)) {
-            auto source = QString();
-            if (Singletons::fileCache().getSource(script->fileName, &source))
-                scriptEngine.evaluateSessionScript(
-                    source, script->fileName, script->id);
-        } else if (auto binding = castItem<Binding>(item)) {
-            // evaluate bindings with script objects, since they are setting globals
-            evaluateBindingValues(*binding, scriptEngine);
-        }
+    scriptEngine.beginEvaluation();
+    scriptEngine.setGlobal(QStringLiteral("iteration"), QJSValue(0));
+
+    // Scripts can edit or remove later items. Snapshot only their IDs.
+    auto scripts = QList<ItemId>();
+    mSessionModelCopy.forEachItem<Script>([&](const Script &script) {
+        if (shouldExecute(script.executeOn, mEvaluationType))
+            scripts.append(script.id);
+    });
+    for (auto id : std::as_const(scripts)) {
+        const auto script = mSessionModelCopy.findItem<Script>(id);
+        auto source = QString();
+        if (script && Singletons::fileCache().getSource(script->fileName, &source))
+            scriptEngine.evaluateScript(source, script->fileName, id);
     }
 
-    // Scripts can generate calls and references. Plan after they have run,
-    // while local uniform expressions still have access to the session.
     auto plan = planCalls(mSessionModelCopy, mEvaluationType,
         mAudioChunkCount > 0, mUsedItems, mMessages);
     mCallGroups = std::move(plan.groups);
     mBindingSets = std::move(plan.bindingSets);
-    if (prepareAll) {
-        expressions.clear();
-        for (const auto *binding : std::as_const(plan.uniforms))
-            expressions.append(binding->values);
-        scriptEngine.prepareExpressions(expressions);
-    }
-    for (const auto *binding : std::as_const(plan.uniforms))
-        evaluateBindingValues(*binding, scriptEngine, false);
-}
 
-void RenderSessionBase::evaluateBindingValues(const Binding &binding,
-    ScriptEngine &scriptEngine, bool setGlobal)
-{
-    auto it = mBindingValues.find(binding.id);
-    if (it == mBindingValues.end()) {
-        const auto overrideIt = mBindingValueOverrides.constFind(binding.id);
-        const auto &expressions = overrideIt == mBindingValueOverrides.cend()
-            ? binding.values : overrideIt.value();
-        auto values = scriptEngine.evaluateValues(expressions, binding.id);
-        it = mBindingValues.insert(binding.id, std::move(values));
-        mUsedItems += binding.id;
-    }
-    if (setGlobal)
-        scriptEngine.setGlobal(binding.name, it.value());
+    auto expressions = std::move(mEditedExpressions);
+    if (mItemsChanged || mEvaluationType == EvaluationType::Reset)
+        mSessionModelCopy.forEachItem<Binding>([&](const Binding &binding) {
+            if (binding.bindingType == Binding::BindingType::Uniform)
+                expressions.append(binding.values);
+        });
+    if (!expressions.isEmpty())
+        scriptEngine.prepareExpressions(expressions);
+    scriptEngine.pushUniformScope();
 }
 
 void RenderSessionBase::configured()

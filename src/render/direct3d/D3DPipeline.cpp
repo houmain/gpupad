@@ -574,8 +574,9 @@ void D3DPipeline::createDescriptorHeap(D3DContext &context)
     create(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
         std::accumulate(mDescriptorTableEntries.begin(),
             mDescriptorTableEntries.end(), UINT{}), mDescriptorHeap);
-    create(D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER,
-        static_cast<UINT>(mSamplerSlots.size()), mSamplerHeap);
+    if (!mSamplerHeap)
+        create(D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER,
+            static_cast<UINT>(mSamplerSlots.size()), mSamplerHeap);
 }
 
 void D3DPipeline::bindDescriptorTables(D3DContext &context, bool graphics)
@@ -657,6 +658,20 @@ bool D3DPipeline::setDescriptors(D3DContext &context,
     if (!mDescriptorHeap)
         return true;
 
+    // A recorded dispatch keeps its GPU descriptor handles until submission.
+    // Reuse a separate heap for each invocation of this Call within a frame.
+    if (mDescriptorFrame != context.frameIndex) {
+        mDescriptorFrame = context.frameIndex;
+        mDescriptorIndex = 0;
+    }
+    if (mDescriptorIndex == mIterationHeaps.size()) {
+        if (mDescriptorIndex) {
+            mDescriptorHeap.Reset();
+            createDescriptorHeap(context);
+        }
+        mIterationHeaps.push_back(mDescriptorHeap);
+    }
+    mDescriptorHeap = mIterationHeaps[mDescriptorIndex++];
     const auto heapStart = CD3DX12_CPU_DESCRIPTOR_HANDLE{
         mDescriptorHeap->GetCPUDescriptorHandleForHeapStart()
     };

@@ -53,9 +53,11 @@ const loop = app.session.insert({
     ] },
   ],
 })
-app.session.insert({
-  type: "Group", iterations: "0", items: [
-    { type: "Call", callType: "ExecuteCallGroup", callGroupId: group.id },
+for (const iterations of ["0", "1 - 1"]) app.session.insert({
+  type: "Group", iterations, items: [
+    { type: "Binding", name: "Unused", values: ["unreachable()"] },
+    { type: "Call", callType: "ExecuteCallGroup", callGroupId: group.id,
+      items: [{ name: "Local", values: ["unreachable()"] }] },
   ],
 })
 const innerLoop = loop.items[0]

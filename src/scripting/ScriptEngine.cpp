@@ -4,6 +4,8 @@
 #include "objects/ConsoleScriptObject.h"
 #include "objects/AppScriptObject.h"
 #include "session/SessionModel.h"
+#include "render/RenderSessionBase.h"
+#include <QScopedValueRollback>
 #include <QRegularExpression>
 #include <QTextStream>
 #include <QThread>
@@ -20,13 +22,13 @@ namespace {
     QString expressionFunction(const QString &source)
     {
         // An arrow keeps global this and looks up globals on every call.
-        return QStringLiteral("() => { return (%1) }").arg(source);
+        return QStringLiteral("$ => { return (%1) }").arg(source);
     }
 
     bool canBatchExpression(const QString &source)
     {
         // Keep the whole batch on line one for error reporting. Leave
-        // statements, blocks and comments to the individual compiler.
+        // blocks and comments to the individual compiler.
         return !source.contains('}') && !source.contains(';')
             && !source.contains("//") && !source.contains("/*")
             && !source.contains('\n') && !source.contains('\r')
@@ -114,12 +116,17 @@ void ScriptEngine::initialize(const ScriptEnginePtr &self, const QDir &basePath)
     mJsEngine->installExtensions(QJSEngine::ConsoleExtension);
     setGlobal("console", mConsoleScriptObject);
     setGlobal("globalThis", mJsEngine->globalObject());
+    QJSEngine::setObjectOwnership(this, QJSEngine::CppOwnership);
+    const auto methods = mJsEngine->newQObject(this);
 
     auto file = QFile(":/scripting/ScriptEngine.js");
     [[maybe_unused]] const auto result =
         file.open(QFile::ReadOnly | QFile::Text);
     Q_ASSERT(result);
-    mJsEngine->evaluate(QTextStream(&file).readAll());
+    const auto makeLookup = mJsEngine->evaluate(QTextStream(&file).readAll());
+    mMakeItemLookup = makeLookup.call({ methods.property("item") });
+    mExpressionArguments = { mMakeItemLookup.call({ 0 }) };
+    Q_ASSERT(mExpressionArguments.first().isCallable());
 
     mAppScriptObject = new AppScriptObject(self, basePath);
     setGlobal("app", mAppScriptObject);
@@ -169,17 +176,50 @@ void ScriptEngine::setGlobal(const QString &name, QObject *object)
     mJsEngine->globalObject().setProperty(name, mJsEngine->newQObject(object));
 }
 
-void ScriptEngine::setGlobal(const QString &name, const ScriptValueList &values)
+void ScriptEngine::pushUniformScope()
 {
-    if (values.size() == 1) {
-        setGlobal(name, values.at(0));
-    } else {
-        auto i = 0;
-        auto array = mJsEngine->newArray(values.size());
-        for (const auto &value : values)
-            array.setProperty(i++, value);
-        setGlobal(name, array);
+    mUniformScopes.emplaceBack();
+}
+
+void ScriptEngine::popUniformScope(const Bindings *exported)
+{
+    mUniformScopes.removeLast();
+    // Inline bindings stay visible until reapplied, including at the
+    // beginning of the next iteration. Call-local values stay private.
+    if (exported)
+        for (const auto &uniform : exported->uniforms)
+            mUniformScopes.last().insert(uniform.bindingItemId, uniform.values);
+}
+
+const ScriptValueList *ScriptEngine::findUniform(ItemId id) const
+{
+    for (auto it = mUniformScopes.crbegin(); it != mUniformScopes.crend(); ++it)
+        if (auto value = it->constFind(id); value != it->cend())
+            return &*value;
+    return nullptr;
+}
+
+ScriptValueList ScriptEngine::evaluateUniform(const Binding &binding)
+{
+    const auto id = binding.id;
+    if (mEvaluatingUniforms.contains(id)) {
+        mJsEngine->throwError(QStringLiteral("Circular uniform dependency: %1").arg(binding.name));
+        return {};
     }
+    // Scripts can change any input between reads. Start caching only once
+    // configuration is complete, with a fresh scope for each iteration.
+    if (!mUniformScopes.isEmpty()) {
+        const auto &scope = mUniformScopes.constLast();
+        const auto it = scope.constFind(id);
+        if (it != scope.cend())
+            return *it;
+    }
+    mEvaluatingUniforms.insert(id);
+    const auto values = evaluateValues(binding.values, id);
+    mEvaluatingUniforms.remove(id);
+    if (!mUniformScopes.isEmpty())
+        mUniformScopes.last().insert(id, values);
+    return values;
 }
 
 QJSValue ScriptEngine::getGlobal(const QString &name)
@@ -210,7 +250,7 @@ void ScriptEngine::validateScript(const QString &script,
 }
 
 QJSValue ScriptEngine::evaluateScript(const QString &script,
-    const QString &fileName, ItemId itemId, bool reportError)
+    const QString &fileName, ItemId itemId, ScriptType type)
 {
     Q_ASSERT(QThread::currentThread() == thread());
     Q_ASSERT(isNativeCanonicalFilePath(fileName));
@@ -218,26 +258,28 @@ QJSValue ScriptEngine::evaluateScript(const QString &script,
     const auto guardConsole =
         mConsoleScriptObject->setLocation(itemId, fileName);
     const auto guardItem = mAppScriptObject->setCurrentItemId(itemId);
-    const auto result = mJsEngine->evaluate(script, fileName);
-    if (reportError)
+    auto result = QJSValue();
+    if (itemId && type == ScriptType::Script) {
+        // Keep source line numbers and bind $ to the defining Script even
+        // when a function it exports is called later from another scope.
+        const auto source = QStringLiteral(
+            "(function ($) {\"use strict\";%1\n})").arg(script);
+        result = mJsEngine->evaluate(source, fileName);
+        if (result.isCallable())
+            result = result.callWithInstance(mJsEngine->globalObject(),
+                { mMakeItemLookup.call({ itemId }) });
+    } else {
+        result = mJsEngine->evaluate(script, fileName);
+    }
+    if (type == ScriptType::Script)
         outputError(result, itemId);
     return result;
-}
-
-QJSValue ScriptEngine::evaluateSessionScript(const QString &script,
-    const QString &fileName, ItemId itemId, bool reportError)
-{
-    // Keep the source's line numbers unchanged by placing the wrapper prefix
-    // on the first source line. Calling with globalThis preserves the useful
-    // explicit `this.name = value` form despite the strict function body.
-    const auto scopedScript = QStringLiteral(
-        "(function () {\"use strict\";%1\n}).call(globalThis)").arg(script);
-    return evaluateScript(scopedScript, fileName, itemId, reportError);
 }
 
 void ScriptEngine::beginEvaluation()
 {
     Q_ASSERT(QThread::currentThread() == thread());
+    mUniformScopes.clear();
     // Keep the entire working set. A fixed-size LRU can miss on every
     // expression when a session visits more entries than fit in the cache.
     ++mEvaluation;
@@ -286,28 +328,46 @@ void ScriptEngine::prepareExpressions(const QStringList &sources)
         compile();
 }
 
-QJSValue ScriptEngine::compileExpression(const QString &source)
-{
-    if (source.contains('}'))
-        return {};
-    // Terminate trailing line comments without shifting source lines.
-    const auto function = mJsEngine->evaluate(expressionFunction(source + '\n'));
-    return function.isCallable() ? function : QJSValue();
-}
-
 QJSValue ScriptEngine::evaluateExpression(const QString &source)
 {
-    if (!mEvaluation)
-        return mJsEngine->evaluate(source);
-
-    auto &entry = mSessionExpressions[source];
+    auto temporary = SessionExpression{};
+    auto &entry = mEvaluation ? mSessionExpressions[source] : temporary;
+    // Terminate trailing line comments without shifting source lines.
     if (!entry.lastUsed)
-        entry.function = compileExpression(source);
+        entry.function = mJsEngine->evaluate(expressionFunction(source + '\n'));
     entry.lastUsed = mEvaluation;
-
-    // Statement lists need script completion values and original diagnostics.
     const auto function = entry.function;
-    return function.isCallable() ? function.call() : mJsEngine->evaluate(source);
+    return function.isCallable() ? function.call(mExpressionArguments) : function;
+}
+
+QJSValue ScriptEngine::item(const QString &name, int scriptId)
+{
+    auto &app = *mAppScriptObject;
+    if (!app.isSessionAvailable()) {
+        app.throwJsError("Session not available");
+        return {};
+    }
+    const auto &model = app.threadSessionModel();
+    const auto origin = model.findItem(scriptId ? scriptId : app.mCurrentItemId);
+    // Search backwards from the current item, descending only into inline Groups.
+    const auto find = [&](auto &self, const Item &parent, qsizetype end) -> ItemId {
+        while (end > 0) {
+            const auto &child = *parent.items[--end];
+            if (const auto group = castItem<Group>(child); group && group->inlineScope)
+                if (const auto id = self(self, child, child.items.size()))
+                    return id;
+            if (child.name == name)
+                return child.id;
+        }
+        return {};
+    };
+    for (auto pos = origin; pos && pos->parent; pos = pos->parent) {
+        const auto &parent = *pos->parent;
+        if (const auto id = find(find, parent, parent.items.indexOf(pos)))
+            return app.makeItemObject(id);
+    }
+    app.throwJsError(QStringLiteral("No item named '%1' in scope").arg(name));
+    return {};
 }
 
 ScriptValueList ScriptEngine::evaluateValues(const QString &valueExpression,

@@ -137,6 +137,9 @@ private:
     std::vector<UINT> mSamplerTableEntries;
     ComPtr<ID3D12DescriptorHeap> mSamplerHeap;
     ComPtr<ID3D12DescriptorHeap> mDescriptorHeap;
+    std::vector<ComPtr<ID3D12DescriptorHeap>> mIterationHeaps;
+    uint64_t mDescriptorFrame{};
+    size_t mDescriptorIndex{};
     std::vector<DescriptorHeapEntry> mDescriptorHeapEntries;
     std::vector<UINT> mDescriptorTableEntries;
     std::vector<std::unique_ptr<DynamicConstantBuffer>> mDynamicConstantBuffers;

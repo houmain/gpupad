@@ -576,7 +576,8 @@ QJSValue AppScriptObject::loadJsLibrary(const QString &fileName)
         QStringLiteral("(function(module, exports, require) {%1\n})")
             .arg(source);
     auto wrapper =
-        engine().evaluateScript(wrapperSource, fileName, mCurrentItemId, false);
+        engine().evaluateScript(wrapperSource, fileName, mCurrentItemId,
+            ScriptEngine::ScriptType::Library);
     if (wrapper.isError()) {
         jsEngine().throwError(wrapper);
         return QJSValue::UndefinedValue;

@@ -34,7 +34,6 @@ void ScriptSession::resetEngine()
 void ScriptSession::beginSessionUpdate()
 {
     Q_ASSERT(!onMainThread());
-    mScriptEngine->beginEvaluation();
     mScriptEngine->appScriptObject()
         .beginBackgroundUpdate(&mRenderSession);
 }

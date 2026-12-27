@@ -1,8 +1,10 @@
 #include "Inspector.h"
 #include "RenderSessionBase.h"
 #include "Reflection.h"
+#include "scripting/ScriptEngine.h"
 #include <QJsonDocument>
 #include <QMetaEnum>
+#include <algorithm>
 
 thread_local InspectedCall *InspectedCall::current{};
 
@@ -30,12 +32,13 @@ namespace {
         return type;
     }
 
-    InspectedBinding captureBinding(const Binding &binding, const Bindings &merged)
+    InspectedBinding captureBinding(const Binding &binding, const ScriptEngine &engine)
     {
         auto result = InspectedBinding{ binding.id, binding.bindingType, binding.name };
         switch (binding.bindingType) {
         case Type::Uniform:
-            result.values = merged.evaluatedUniformValues.value(binding.id);
+            if (const auto values = engine.findUniform(binding.id))
+                result.values = *values;
             break;
         case Type::BindingSet:    result.resourceId = binding.bindingSetId; break;
         case Type::Sampler: result.samplerId = binding.samplerId; break;
@@ -56,11 +59,11 @@ namespace {
     }
 
     InspectorSnapshot::BindingSource captureSource(const Binding &source,
-        const Bindings &merged, const ResolvedBindingSet &set)
+        const ScriptEngine &engine, const ResolvedBindingSet &set)
     {
         auto result = InspectorSnapshot::BindingSource{};
         const auto add = [&](const Binding &binding) {
-            auto &entry = result.entries.emplaceBack(captureBinding(binding, merged));
+            auto &entry = result.entries.emplaceBack(captureBinding(binding, engine));
             if (&source == &binding)
                 return;
             auto setId = binding.parent->id;
@@ -79,8 +82,15 @@ namespace {
         if (source.bindingType != Type::BindingSet) {
             add(source);
         } else {
-            for (auto member : set.members)
-                add(*member);
+            // Reapplying a subset runs its selectors again, but only its
+            // last reference contributes to the binding history.
+            auto seen = QSet<ItemId>{};
+            for (auto it = set.members.crbegin(); it != set.members.crend(); ++it)
+                if (!seen.contains((*it)->id)) {
+                    seen.insert((*it)->id);
+                    add(**it);
+                }
+            std::reverse(result.entries.begin(), result.entries.end());
             for (const auto &[invalid, messageId] : set.invalid) {
                 add(*invalid);
                 result.errors.append(messageId);
@@ -286,9 +296,9 @@ void InspectedCall::addReflection(const Reflection &reflection, bool linked)
 void InspectorSnapshot::captureBindings(InspectedCall &call,
     const SessionModel &model, const QList<Bindings> &scopes,
     const Bindings &merged,
-    const QHash<ItemId, ResolvedBindingSet> &resolvedSets)
+    const QHash<ItemId, ResolvedBindingSet> &resolvedSets, const ScriptEngine &engine)
 {
-    // Values are evaluated once per snapshot. Key by the authored reference
+    // Values are shared within an iteration. Key by the authored reference
     // because two references to the same set have different provenance.
     for (const auto &scope : scopes)
         for (auto id : scope.sources) {
@@ -298,7 +308,7 @@ void InspectorSnapshot::captureBindings(InspectedCall &call,
                 if (!source)
                     continue;
                 it = bindingSources.insert(id,
-                    captureSource(*source, merged, resolvedSets.value(id)));
+                    captureSource(*source, engine, resolvedSets.value(id)));
             }
             call.bindingSources.append(it->entries);
             for (auto error : it->errors)

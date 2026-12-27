@@ -124,6 +124,7 @@ void VKRenderSession::render()
         mPrevCommandQueue.reset();
     }
 
+    ++context.frameIndex;
     context.commandRecorder = context.device.createCommandRecorder();
 
     executeCommands(mCommandQueue->commands);

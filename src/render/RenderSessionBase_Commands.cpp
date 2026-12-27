@@ -25,10 +25,11 @@ bool Bindings::useView(ItemId id, TextureBase &texture, TextureView &view,
     return true;
 }
 
-void Bindings::recordSource(ItemId id)
+void Bindings::recordSource(ItemId id, InspectorSnapshot &inspector)
 {
     // Inline loops can reapply a binding in the same scope.
-    sources.removeOne(id);
+    if (sources.removeOne(id))
+        inspector.bindingSources.remove(id);
     sources.append(id);
 }
 
@@ -40,6 +41,13 @@ struct RenderSessionBase::CommandBuilder::CallContext
     Call::ExecuteOn gate{ Call::ExecuteOn::EveryEvaluation };
 };
 
+UniformBinding RenderSessionBase::uniformBinding(ItemId id)
+{
+    const auto &binding = *mSessionModelCopy.findItem<Binding>(id);
+    mUsedItems += id;
+    return { id, mScriptSession->engine().evaluateUniform(binding) };
+}
+
 void RenderSessionBase::CommandBuilder::addBindingOrSet(Commands &commands,
     const Binding &binding) const
 {
@@ -48,33 +56,13 @@ void RenderSessionBase::CommandBuilder::addBindingOrSet(Commands &commands,
         return;
     }
     const auto set = session.mBindingSets.value(binding.id);
-    // Resource commands retain their backend-specific setup. Uniforms share
-    // one map across references, but each reference has its own provenance.
-    auto hasUniforms = false;
-    for (auto member : set.members) {
-        if (member->bindingType == Binding::BindingType::Uniform)
-            hasUniforms = true;
-        else
-            addBinding(commands, *member, 0);
-    }
-    commands.emplace_back([&session = session, id = binding.id,
-                              setId = hasUniforms ? binding.bindingSetId : 0](
-                              BindingState &state) {
-        auto &scope = state.scopes.top();
-        if (session.mInspector)
-            scope.recordSource(id);
-        if (!setId)
-            return;
+    for (const auto *member : set.members)
+        addBinding(commands, *member, 0);
 
-        auto &uniforms = state.preparedUniforms[setId];
-        if (uniforms.isEmpty()) {
-            const auto resolved = session.mBindingSets.value(id);
-            for (const auto *member : resolved.members)
-                if (member->bindingType == Binding::BindingType::Uniform)
-                    uniforms.insert(member->name, UniformBinding{ member->id,
-                        session.mBindingValues.value(member->id) });
-        }
-        scope.uniforms.insert(uniforms);
+    // The Inspector tracks the authored reference as the source of all members.
+    commands.emplace_back([&session = session, id = binding.id](BindingState &state) {
+        if (session.mInspector)
+            state.scopes.top().recordSource(id, *session.mInspector);
     });
 }
 
@@ -89,11 +77,10 @@ void RenderSessionBase::CommandBuilder::addCall(Commands &commands,
     if (group)
         next.defaults.apply(*group, group->id);
     next.overrides.apply(call, call.id);
-    // ExecuteOn is ordered from the most restrictive to the least. A leaf
-    // checks its own condition separately because ComputeSound is audio-driven.
-    if (kind.executeGroup)
+    // ComputeSound is driven by audio, but still respects its parent gates.
+    if (!kind.sound)
         next.gate = std::min(context.gate, call.executeOn);
-    auto invocation = Invocation{ call.id, next.defaults, context.path, next.gate };
+    auto invocation = Invocation{ call.id, next.defaults, context.path, next.gate, kind.sound };
     invocation.resources.apply(next.overrides);
 
     if (!call.checked) {
@@ -107,10 +94,17 @@ void RenderSessionBase::CommandBuilder::addCall(Commands &commands,
 
     const auto localBindings = !call.items.empty() && kind.usesBindings();
     if (localBindings) {
-        commands.emplace_back([](BindingState &state) { state.scopes.push({ }); });
+        auto local = Commands{ };
         for (const auto *child : call.items)
             if (auto binding = castItem<Binding>(child))
-                addBindingOrSet(commands, *binding);
+                addBindingOrSet(local, *binding);
+        commands.emplace_back([&session = session, invocation,
+                                  local = std::move(local)](BindingState &state) {
+            state.scopes.push({ });
+            if (session.scheduled(invocation))
+                for (const auto &command : local)
+                    command(state);
+        });
     }
 
     if (!kind.executeGroup) {
@@ -142,20 +136,31 @@ Commands RenderSessionBase::CommandBuilder::buildScope(const ScopeItem &scope) c
     auto commands = Commands{ };
     for (const auto *item : scope.items) {
         if (auto group = castItem<Group>(item)) {
-            auto &engine = session.mScriptSession->engine();
-            const auto count = std::min(1000,
-                engine.evaluateInt(group->iterations, group->id));
-            if (count <= 0)
+            if (group->iterations == QStringLiteral("0"))
                 continue;
             session.mUsedItems += group->id;
             auto body = buildScope(*group);
             if (body.empty())
                 continue;
-            commands.emplace_back([&session = session, id = group->id, count,
+            commands.emplace_back([&session = session, id = group->id,
+                                      iterations = group->iterations,
                                       scoped = !group->inlineScope,
                                       body = std::move(body)](BindingState &state) {
+                auto &engine = session.mScriptSession->engine();
+                const auto count = std::min(1000, engine.evaluateInt(iterations, id));
                 const auto track = session.mInspector && count > 1;
+                const auto outer = state.iteration;
+                const auto setIteration = [&](int index) {
+                    state.iteration = index;
+                    engine.setGlobal(QStringLiteral("iteration"), QJSValue(std::max(0, index)));
+                    if (session.mInspector)
+                        session.mInspector->bindingSources.clear();
+                };
                 for (auto i = 0; i < count; ++i) {
+                    if (count > 1) {
+                        engine.pushUniformScope();
+                        setIteration(i);
+                    }
                     if (track)
                         session.mInspector->iterations.append(QJsonObject{
                             { "groupId", id }, { "index", i } });
@@ -167,7 +172,11 @@ Commands RenderSessionBase::CommandBuilder::buildScope(const ScopeItem &scope) c
                         state.scopes.pop();
                     if (track)
                         session.mInspector->iterations.removeLast();
+                    if (count > 1)
+                        engine.popUniformScope(scoped ? nullptr : &state.scopes.top());
                 }
+                if (count > 1)
+                    setIteration(outer);
             });
         } else if (auto script = castItem<Script>(item)) {
             if (script->executeOn == Script::ExecuteOn::EveryEvaluation)
@@ -192,10 +201,16 @@ void RenderSessionBase::executeCommands(const Commands &commands) noexcept
     mMessages += mScriptSession->resetMessages();
 }
 
+bool RenderSessionBase::scheduled(const Invocation &invocation) const
+{
+    return shouldExecute(invocation.gate, mEvaluationType)
+        && (!invocation.sound || mAudioChunkCount > 0);
+}
+
 void RenderSessionBase::executeCallGroup(const Invocation &invocation,
     const Commands &members, bool valid, BindingState &state)
 {
-    const auto scheduled = shouldExecute(invocation.gate, mEvaluationType);
+    const auto scheduled = this->scheduled(invocation);
     auto inspected = inspectCall(invocation, scheduled);
     if (inspected)
         prepareBindings(state, inspected);
@@ -254,9 +269,8 @@ Bindings RenderSessionBase::prepareBindings(const BindingState &state,
             if (binding.accelerationStructure)
                 merged.accelerationStructures[name] = binding;
     }
-    merged.evaluatedUniformValues = mBindingValues;
     if (inspected)
         mInspector->captureBindings(*inspected, mSessionModelCopy, state.scopes, merged,
-            mBindingSets);
+            mBindingSets, mScriptSession->engine());
     return merged;
 }

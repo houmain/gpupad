@@ -165,4 +165,34 @@
   console.log = output(0)
   console.warn = output(1)
   console.error = output(2)
+
+  // Session Scripts capture their origin. Expressions share one lookup and
+  // use the item being evaluated.
+  return function(lookup) {
+    const views = new WeakMap()
+    function readOnly() {
+      throw new TypeError("Cannot modify an item through $()")
+    }
+    return scriptId => function(name) {
+      const item = lookup(name, scriptId)
+      let view = views.get(item)
+      if (!view) {
+        // Probing a missing key on QQmlPropertyMap would create it.
+        const evaluated = new Set(Object.getOwnPropertyNames(item)
+          .filter(key => key.startsWith("$")))
+        view = new Proxy(item, {
+          get(target, key) {
+            if (typeof key === "string" && evaluated.has("$" + key))
+              return target["$" + key]
+            return target[key]
+          },
+          set: readOnly,
+          defineProperty: readOnly,
+          deleteProperty: readOnly
+        })
+        views.set(item, view)
+      }
+      return view
+    }
+  }
 })();

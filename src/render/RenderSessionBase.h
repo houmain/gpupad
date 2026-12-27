@@ -80,21 +80,18 @@ struct AccelerationStructureBinding
     AccelerationStructureBase *accelerationStructure;
 };
 
-using UniformBindings = QMap<QString, UniformBinding>;
-
 struct Bindings
 {
-    UniformBindings uniforms;
+    QMap<QString, UniformBinding> uniforms;
     std::map<QString, TextureBinding> textures;
     std::map<QString, SamplerBinding> samplers;
     std::map<QString, ImageBinding> images;
     std::map<QString, BufferBinding> buffers;
     std::map<QString, SubroutineBinding> subroutines;
     std::map<QString, AccelerationStructureBinding> accelerationStructures;
-    QMap<ItemId, ScriptValueList> evaluatedUniformValues;
     QList<ItemId> sources;
 
-    void recordSource(ItemId id);
+    void recordSource(ItemId id, InspectorSnapshot &inspector);
 
     struct Access
     {
@@ -126,7 +123,7 @@ struct Bindings
 struct BindingState
 {
     QStack<Bindings> scopes;
-    QHash<ItemId, UniformBindings> preparedUniforms;
+    int iteration{ -1 };
 };
 using Command = std::function<void(BindingState &)>;
 using Commands = std::vector<Command>;
@@ -211,6 +208,7 @@ private:
         ResolvedCallResources resources;
         QString path;
         Call::ExecuteOn gate;
+        bool sound;
     };
 
     struct CommandBuilder
@@ -226,6 +224,7 @@ private:
             const CallContext &context) const;
     };
 
+    bool scheduled(const Invocation &invocation) const;
     InspectedCall *inspectCall(const Invocation &invocation, bool scheduled);
     void executeCallGroup(const Invocation &invocation, const Commands &members,
         bool valid, BindingState &state);
@@ -236,8 +235,7 @@ private:
     void invalidateCachedProperties();
     QList<int> getCachedProperties(ItemId itemId);
     void updateCachedProperties(ItemId itemId, QList<int> values);
-    void evaluateBindingValues(const Binding &binding,
-        ScriptEngine &scriptEngine, bool setGlobal = true);
+    UniformBinding uniformBinding(ItemId id);
 
     Bindings prepareBindings(const BindingState &state,
         InspectedCall *inspected) const;
@@ -279,9 +277,7 @@ private:
     QMap<ItemId, QList<int>> mPropertyCache;
     QHash<ItemId, const CallGroup *> mCallGroups;
     QHash<ItemId, ResolvedBindingSet> mBindingSets;
-    QMap<ItemId, ScriptValueList> mBindingValues;
     QMap<ItemId, QStringList> mPendingBindingValues;
-    QMap<ItemId, QStringList> mBindingValueOverrides;
     QStringList mEditedExpressions;
     std::unique_ptr<MediaFrameWriter> mMediaFrameWriter;
     std::unique_ptr<SoundOutput> mSoundOutput;

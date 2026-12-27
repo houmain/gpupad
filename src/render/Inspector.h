@@ -13,6 +13,7 @@
 
 class Reflection;
 class SessionModel;
+class ScriptEngine;
 struct Bindings;
 struct ResolvedBindingSet;
 
@@ -137,6 +138,6 @@ struct InspectorSnapshot
         const ResolvedCallResources &resources, const QString &path, bool scheduled);
     void captureBindings(InspectedCall &call, const SessionModel &model,
         const QList<Bindings> &scopes, const Bindings &merged,
-        const QHash<ItemId, ResolvedBindingSet> &sets);
+        const QHash<ItemId, ResolvedBindingSet> &sets, const ScriptEngine &engine);
     void finish();
 };

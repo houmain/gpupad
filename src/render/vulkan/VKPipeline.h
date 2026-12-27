@@ -58,7 +58,7 @@ private:
         uint32_t binding;
         uint32_t arrayElement;
         uint64_t size;
-        KDGpu::Buffer buffer;
+        std::vector<KDGpu::Buffer> buffers;
     };
 
     const KDGpu::Sampler &getSampler(VKContext &context,
@@ -93,6 +93,8 @@ private:
     std::vector<KDGpu::BindGroupLayout> mBindGroupLayouts;
     std::map<std::pair<ItemId, bool>, KDGpu::Sampler> mSamplers;
     std::vector<std::unique_ptr<DynamicUniformBuffer>> mDynamicUniformBuffers;
+    uint64_t mUniformFrame{};
+    size_t mUniformIndex{};
     std::vector<std::byte> mPushConstantData;
     KDGpu::PushConstantRange mPushConstantRange{};
     KDGpu::RayTracingShaderBindingTable mRayTracingShaderBindingTable;

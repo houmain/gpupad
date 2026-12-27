@@ -139,6 +139,8 @@ private:
     friend class ScriptEngine;
     friend class ArchiveScriptObject;
     friend class ItemScriptObject;
+    friend class TextureScriptObject;
+    friend class BindingScriptObject;
     friend class InspectedCallScriptObject;
     friend class InspectorScriptObject;
     using UpdateSessionFunction = std::function<void(SessionModel &)>;
@@ -270,6 +272,7 @@ private:
     // session
     bool mHasQmlView{ };
     InspectorScriptObject *mInspector{ };
+    SessionModel *mSessionModel{};
     IScriptRenderSession *mRenderSession{ };
     ItemId mCurrentItemId{ };
     std::vector<UpdateSessionFunction> mPendingSessionUpdates;

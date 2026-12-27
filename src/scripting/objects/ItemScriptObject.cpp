@@ -1,18 +1,231 @@
 #include "ItemScriptObject.h"
+#include "FileCache.h"
+#include "scripting/ScriptEngine.h"
+#include <QScopedValueRollback>
 #include "scripting/ScriptValue64.h"
 #include "AppScriptObject.h"
 #include "session/SessionModel.h"
+#include "render/RenderSessionBase.h"
 #include <QJSEngine>
 #include "Singletons.h"
 #include "SynchronizeLogic.h"
 
 ItemScriptObject::ItemScriptObject(AppScriptObject *appScriptObject,
     ItemId itemId)
-    : QQmlPropertyMap(this, nullptr)
-    , mAppScriptObject(*appScriptObject)
-    , mItemId(itemId)
+    : ItemScriptObject(this, appScriptObject, itemId)
 {
-    updateProperties();
+}
+
+const SessionModel &ItemScriptObject::model() const
+{
+    return mAppScriptObject.threadSessionModel();
+}
+
+int ItemScriptObject::evaluateInt(const QString &expression, ItemId id) const
+{
+    if (mEvaluating) {
+        mAppScriptObject.throwJsError("Circular item property dependency");
+        return 0;
+    }
+    const auto guard = QScopedValueRollback(mEvaluating, true);
+    return mAppScriptObject.engine().evaluateInt(expression, id);
+}
+
+qint64 BufferScriptObject::size() const
+{
+    const auto buffer = model().findItem<Buffer>(mItemId);
+    if (!buffer)
+        return 0;
+    qint64 bytes = 1;
+    for (const auto item : buffer->items) {
+        const auto &block = *static_cast<const Block *>(item);
+        const auto offset = evaluateInt(block.offset, block.id);
+        const auto rows = evaluateInt(block.rowCount, block.id);
+        bytes = std::max(bytes, offset + qint64(rows) * getBlockStride(block));
+    }
+    return bytes;
+}
+
+int BlockScriptObject::offset() const
+{
+    const auto block = model().findItem<Block>(mItemId);
+    return block ? evaluateInt(block->offset, mItemId) : 0;
+}
+
+int BlockScriptObject::rowCount() const
+{
+    const auto block = model().findItem<Block>(mItemId);
+    return block ? evaluateInt(block->rowCount, mItemId) : 0;
+}
+
+int BlockScriptObject::stride() const
+{
+    const auto block = model().findItem<Block>(mItemId);
+    return block ? getBlockStride(*block) : 0;
+}
+
+int GroupScriptObject::iterations() const
+{
+    const auto group = model().findItem<Group>(mItemId);
+    return group ? std::clamp(evaluateInt(group->iterations, mItemId), 0, 1000) : 0;
+}
+
+int TextureScriptObject::layers() const
+{
+    const auto texture = model().findItem<Texture>(mItemId);
+    return texture && getKind(*texture).array
+        ? std::max(1, evaluateInt(texture->layers, mItemId)) : 1;
+}
+
+std::array<int, 3> TextureScriptObject::dimensions(int *levelCount, int axis) const
+{
+    const auto texture = mAppScriptObject.threadSessionModel().findItem<Texture>(mItemId);
+    if (!texture)
+        return {};
+    if (mEvaluating) {
+        mAppScriptObject.throwJsError("Circular texture size dependency");
+        return {};
+    }
+    const auto guard = QScopedValueRollback(mEvaluating, true);
+    auto &engine = mAppScriptObject.engine();
+    const auto kind = getKind(*texture);
+    const auto width = axis < 0 || axis == 0 || (axis == 1 && kind.cubeMap)
+        ? engine.evaluateInt(texture->width, mItemId) : 1;
+    const auto height = (axis < 0 || axis == 1) && kind.dimensions >= 2 && !kind.cubeMap
+        ? engine.evaluateInt(texture->height, mItemId) : 1;
+    const auto depth = (axis < 0 || axis == 2) && kind.dimensions >= 3
+        ? engine.evaluateInt(texture->depth, mItemId) : 1;
+    const auto [w, h, d] = TextureData::extent(texture->target, width, height, depth);
+    if (!levelCount)
+        return { w, h, d };
+
+    const auto maximum = TextureData::maximumLevels(texture->target,
+        texture->samples, w, h, d);
+    auto count = 1;
+    if (!texture->levels.trimmed().isEmpty()) {
+        count = engine.evaluateInt(texture->levels, mItemId);
+        if (!count)
+            count = maximum;
+        if (count < 1 || count > maximum)
+            count = 1;
+    } else if (texture->sourceType == Texture::SourceType::NoSource
+        && !texture->fileName.isEmpty()
+        && mAppScriptObject.verifyPathAccess(texture->fileName)) {
+        auto data = TextureData{};
+        Singletons::fileCache().getTexture({ texture->fileName,
+            texture->sourceType, texture->target, QSize(w, h) }, &data);
+        count = data.automaticLevels(texture->target, texture->format, maximum);
+    }
+    *levelCount = count;
+    return { w, h, d };
+}
+
+int TextureScriptObject::levels() const
+{
+    auto count = 0;
+    dimensions(&count);
+    return count;
+}
+
+QJSValue TextureScriptObject::size() const
+{
+    const auto [w, h, d] = dimensions();
+    return mAppScriptObject.engine().toJsValue(QVariantList{ w, h, d });
+}
+
+QVariantList TextureScriptObject::getLevelSize(int level) const
+{
+    auto count = 0;
+    const auto [w, h, d] = dimensions(&count);
+    if (level < 0 || level >= count) {
+        mAppScriptObject.throwJsError("Invalid texture mip level");
+        return {};
+    }
+    return { std::max(1, w >> level), std::max(1, h >> level),
+        std::max(1, d >> level) };
+}
+
+// Qt reads getters even when enumerating keys. Leave properties of other
+// binding types undefined, including after a change of binding type.
+const Binding *BindingScriptObject::uniformBinding() const
+{
+    const auto binding = model().findItem<Binding>(mItemId);
+    return binding && binding->bindingType == Binding::BindingType::Uniform
+        ? binding : nullptr;
+}
+
+QJSValue BindingScriptObject::expression() const
+{
+    if (!uniformBinding())
+        return {};
+    return mAppScriptObject.makeItemObject(mItemId).property("values").property(0);
+}
+
+void BindingScriptObject::setExpression(QJSValue expression)
+{
+    if (!uniformBinding())
+        return mAppScriptObject.throwJsError("Only Uniform Bindings have a value");
+    auto values = mAppScriptObject.jsEngine().newArray(1);
+    values.setProperty(0, expression);
+    mAppScriptObject.makeItemObject(mItemId).setProperty("values", values);
+}
+
+QJSValue BindingScriptObject::uniformValues() const
+{
+    const auto binding = uniformBinding();
+    if (!binding)
+        return {};
+    auto &engine = mAppScriptObject.engine();
+    const auto cached = engine.findUniform(binding->id);
+    const auto values = cached ? *cached : engine.evaluateUniform(*binding);
+    auto array = engine.jsEngine().newArray(values.size());
+    for (auto i = 0; i < values.size(); ++i)
+        array.setProperty(i, values.at(i));
+    return array;
+}
+
+QJSValue BindingScriptObject::imageSize(int axis) const
+{
+    const auto &model = mAppScriptObject.threadSessionModel();
+    const auto binding = model.findItem<Binding>(mItemId);
+    if (!binding || binding->bindingType != Binding::BindingType::Image)
+        return {};
+    if (mEvaluating) {
+        mAppScriptObject.throwJsError("Circular image size dependency");
+        return {};
+    }
+    const auto guard = QScopedValueRollback(mEvaluating, true);
+    auto &engine = mAppScriptObject.engine();
+    const auto invalid = [&]() -> QJSValue {
+        mAppScriptObject.throwJsError(
+            QStringLiteral("Invalid image view for '%1'").arg(binding->name));
+        return {};
+    };
+
+    const auto texture = model.findItem<Texture>(binding->textureId);
+    if (!texture)
+        return invalid();
+    const auto object = mAppScriptObject.makeItemObject(texture->id);
+    const auto level = engine.evaluateInt(binding->level, mItemId);
+    const auto source = static_cast<TextureScriptObject *>(
+        TextureScriptObject::staticMetaObject.cast(object.toQObject()));
+    if (!source)
+        return invalid();
+    auto size = source->getLevelSize(level);
+    if (size.isEmpty())
+        return {};
+    const auto kind = getKind(*texture);
+    const auto layer = engine.evaluateInt(binding->layer, mItemId);
+    auto layers = 1;
+    if (kind.array)
+        layers = engine.evaluateInt(texture->layers, texture->id);
+    if (layer < -1 || layer >= layers || layers < 1)
+        return invalid();
+    if (layer >= 0)
+        layers = 1;
+    if (kind.array)
+        size[kind.dimensions] = layers;
+    return axis < 0 ? engine.toJsValue(size) : QJSValue(size.at(axis).toInt());
 }
 
 bool ItemScriptObject::updateProperties()

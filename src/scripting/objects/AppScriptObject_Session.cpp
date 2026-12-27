@@ -21,7 +21,7 @@
 
 bool AppScriptObject::isSessionAvailable() const
 {
-    return (onMainThread() || mRenderSession);
+    return onMainThread() || mRenderSession || (mCurrentItemId && mSessionModel);
 }
 
 QString AppScriptObject::sessionFileName()
@@ -38,8 +38,8 @@ SessionModel &AppScriptObject::threadSessionModel()
     if (onMainThread()) {
         return Singletons::sessionModel();
     } else {
-        Q_ASSERT(mRenderSession);
-        return mRenderSession->sessionModelCopy();
+        Q_ASSERT(mSessionModel);
+        return *mSessionModel;
     }
 }
 
@@ -74,16 +74,19 @@ void AppScriptObject::withSessionModel(UpdateSessionFunction &&updateFunction)
 {
     if (onMainThread()) {
         updateFunction(Singletons::sessionModel());
-    } else {
-        Q_ASSERT(mRenderSession);
-        updateFunction(mRenderSession->sessionModelCopy());
+    } else if (mRenderSession) {
+        updateFunction(*mSessionModel);
         mPendingSessionUpdates.push_back(std::move(updateFunction));
+    } else {
+        throwJsError("Session is read-only during rendering");
     }
 }
 
 void AppScriptObject::beginBackgroundUpdate(IScriptRenderSession *renderSession)
 {
     Q_ASSERT(!onMainThread());
+    // Expressions still read the snapshot after script updates have finished.
+    mSessionModel = &renderSession->sessionModelCopy();
     mRenderSession = renderSession;
 }
 
@@ -147,6 +150,10 @@ JsonObject AppScriptObject::toJsonObject(const QJSValue &value)
 QJSValue AppScriptObject::insertItemAt(const Item *parent, int row,
     QJSValue object)
 {
+    if (!onMainThread() && !mRenderSession) {
+        throwJsError("Session is read-only during rendering");
+        return {};
+    }
     auto id = object.property("id").toInt();
     if (!id) {
         // update ID inplace
@@ -366,7 +373,19 @@ QJSValue AppScriptObject::makeItemObject(ItemId itemId)
     Q_ASSERT(itemId);
     auto &[object, jsValue] = mItemObjects[itemId];
     if (!object) {
-        object = new ItemScriptObject(this, itemId);
+        auto &model = threadSessionModel();
+        if (model.findItem<Texture>(itemId))
+            object = new TextureScriptObject(this, itemId);
+        else if (model.findItem<Binding>(itemId))
+            object = new BindingScriptObject(this, itemId);
+        else if (model.findItem<Buffer>(itemId))
+            object = new BufferScriptObject(this, itemId);
+        else if (model.findItem<Block>(itemId))
+            object = new BlockScriptObject(this, itemId);
+        else if (model.findItem<Group>(itemId))
+            object = new GroupScriptObject(this, itemId);
+        else
+            object = new ItemScriptObject(this, itemId);
         jsValue = jsEngine().newQObject(object);
     }
     return jsValue;

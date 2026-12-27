@@ -2,9 +2,12 @@
 
 #include "message/MessageList.h"
 #include <QJSValue>
+#include <array>
 #include <QQmlPropertyMap>
 
 class AppScriptObject;
+class SessionModel;
+struct Binding;
 
 class ItemScriptObject : public QQmlPropertyMap
 {
@@ -44,9 +47,131 @@ public:
     Q_INVOKABLE QJSValue getDeviceHandle();
     Q_INVOKABLE QJSValue processShader(QString processType);
 
-private:
-    QVariant updateValue(const QString &key, const QVariant &input) override;
+protected:
+    template <class T>
+    ItemScriptObject(T *self, AppScriptObject *app, ItemId id)
+        : QQmlPropertyMap(self, nullptr)
+        , mAppScriptObject(*app)
+        , mItemId(id)
+    {
+        updateProperties();
+    }
 
     AppScriptObject &mAppScriptObject;
     const ItemId mItemId;
+    const SessionModel &model() const;
+    int evaluateInt(const QString &expression, ItemId id) const;
+    mutable bool mEvaluating{};
+
+private:
+    QVariant updateValue(const QString &key, const QVariant &input) override;
+};
+
+class BindingScriptObject final : public ItemScriptObject
+{
+    Q_OBJECT
+    Q_PROPERTY(QJSValue value READ expression WRITE setExpression)
+    Q_PROPERTY(QJSValue $value READ uniformValue)
+    Q_PROPERTY(QJSValue $values READ uniformValues)
+    Q_PROPERTY(QJSValue $size READ size)
+    Q_PROPERTY(QJSValue $width READ width)
+    Q_PROPERTY(QJSValue $height READ height)
+    Q_PROPERTY(QJSValue $depth READ depth)
+
+public:
+    BindingScriptObject(AppScriptObject *app, ItemId id)
+        : ItemScriptObject(this, app, id)
+    {
+    }
+
+private:
+    const Binding *uniformBinding() const;
+    QJSValue expression() const;
+    void setExpression(QJSValue expression);
+    QJSValue uniformValue() const { return uniformValues().property(0); }
+    QJSValue uniformValues() const;
+    QJSValue imageSize(int axis) const;
+    QJSValue size() const { return imageSize(-1); }
+    QJSValue width() const { return imageSize(0); }
+    QJSValue height() const { return imageSize(1); }
+    QJSValue depth() const { return imageSize(2); }
+};
+
+class TextureScriptObject final : public ItemScriptObject
+{
+    Q_OBJECT
+    Q_PROPERTY(int $width READ width)
+    Q_PROPERTY(int $height READ height)
+    Q_PROPERTY(int $depth READ depth)
+    Q_PROPERTY(int $layers READ layers)
+    Q_PROPERTY(int $levels READ levels)
+    Q_PROPERTY(QJSValue $size READ size)
+
+public:
+    TextureScriptObject(AppScriptObject *app, ItemId id)
+        : ItemScriptObject(this, app, id)
+    {
+    }
+
+    Q_INVOKABLE QVariantList getLevelSize(int level) const;
+
+private:
+    int width() const { return dimensions(nullptr, 0)[0]; }
+    int height() const { return dimensions(nullptr, 1)[1]; }
+    int depth() const { return dimensions(nullptr, 2)[2]; }
+    int layers() const;
+    int levels() const;
+    QJSValue size() const;
+    std::array<int, 3> dimensions(int *levelCount = nullptr, int axis = -1) const;
+};
+
+class BufferScriptObject final : public ItemScriptObject
+{
+    Q_OBJECT
+    Q_PROPERTY(qint64 $size READ size)
+
+public:
+    BufferScriptObject(AppScriptObject *app, ItemId id)
+        : ItemScriptObject(this, app, id)
+    {
+    }
+
+private:
+    qint64 size() const;
+};
+
+class BlockScriptObject final : public ItemScriptObject
+{
+    Q_OBJECT
+    Q_PROPERTY(int $offset READ offset)
+    Q_PROPERTY(int $rowCount READ rowCount)
+    Q_PROPERTY(int $stride READ stride)
+    Q_PROPERTY(qint64 $size READ size)
+
+public:
+    BlockScriptObject(AppScriptObject *app, ItemId id)
+        : ItemScriptObject(this, app, id)
+    {
+    }
+
+private:
+    int offset() const;
+    int rowCount() const;
+    int stride() const;
+    qint64 size() const { return qint64(rowCount()) * stride(); }
+};
+
+class GroupScriptObject final : public ItemScriptObject
+{
+    Q_OBJECT
+    Q_PROPERTY(int $iterations READ iterations)
+
+public:
+    GroupScriptObject(AppScriptObject *app, ItemId id)
+        : ItemScriptObject(this, app, id)
+    {
+    }
+
+private:
+    int iterations() const;
 };

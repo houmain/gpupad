@@ -640,7 +640,7 @@ std::vector<std::byte> VKPipeline::getRecordData(const Record &record,
         }
 
         const auto layout = getShaderRecordLayout(*block);
-        const auto values = mBindings.evaluatedUniformValues.value(binding->id);
+        const auto values = scriptEngine.evaluateUniform(*binding);
         checkValueCount(values.size(), -1,
             static_cast<int>(layout.elements.size()), binding->id,
             scriptEngine.messages());
@@ -760,6 +760,9 @@ bool VKPipeline::createLayout(VKContext &context)
 
 bool VKPipeline::updateBindings(VKContext &context, ScriptEngine &scriptEngine)
 {
+    // Previously recorded dispatches still reference their mapped uniforms.
+    mUniformIndex = mUniformFrame == context.frameIndex ? mUniformIndex + 1 : 0;
+    mUniformFrame = context.frameIndex;
     for (auto &bindGroup : mBindGroups) {
         bindGroup.resources = { };
         bindGroup.bindGroup = { };
@@ -860,22 +863,25 @@ MessageType VKPipeline::updateBindings(VKContext &context,
         } else {
             auto &dynamic =
                 getDynamicUniformBuffer(desc.set, desc.binding, arrayElement);
-            if (!dynamic.buffer.isValid()) {
-                dynamic.buffer = context.device.createBuffer({
+            if (dynamic.buffers.size() <= mUniformIndex)
+                dynamic.buffers.resize(mUniformIndex + 1);
+            auto &uniformBuffer = dynamic.buffers[mUniformIndex];
+            if (!uniformBuffer.isValid()) {
+                uniformBuffer = context.device.createBuffer({
                     .size = desc.block.size,
                     .usage = KDGpu::BufferUsageFlagBits::UniformBufferBit,
                     .memoryUsage = KDGpu::MemoryUsage::CpuToGpu,
                 });
                 dynamic.size = desc.block.size;
             }
-            Q_ASSERT(dynamic.buffer.isValid());
+            Q_ASSERT(uniformBuffer.isValid());
             Q_ASSERT(desc.block.size == dynamic.size);
-            if (!dynamic.buffer.isValid() || desc.block.size != dynamic.size)
+            if (!uniformBuffer.isValid() || desc.block.size != dynamic.size)
                 return MessageType::BufferNotSet;
 
             auto bufferData = std::span<std::byte>(
-                static_cast<std::byte *>(dynamic.buffer.map()), dynamic.size);
-            const auto guard = qScopeGuard([&] { dynamic.buffer.unmap(); });
+                static_cast<std::byte *>(uniformBuffer.map()), dynamic.size);
+            const auto guard = qScopeGuard([&] { uniformBuffer.unmap(); });
 
             if (!applyBufferMemberBindings(bufferData, desc.block, arrayElement,
                     reflection, scriptEngine))
@@ -885,7 +891,7 @@ MessageType VKPipeline::updateBindings(VKContext &context,
                 {
                     .binding = desc.binding,
                     .resource =
-                        KDGpu::UniformBufferBinding{ .buffer = dynamic.buffer },
+                        KDGpu::UniformBufferBinding{ .buffer = uniformBuffer },
                     .arrayElement = arrayElement,
                 });
         }

@@ -6,6 +6,9 @@
 #include <QJSEngine>
 #include <QDir>
 #include <QJSValue>
+#include <QMap>
+#include <QSet>
+#include <array>
 #include <optional>
 #include <vector>
 
@@ -15,9 +18,12 @@ using ScriptValueList = QList<ScriptValue>;
 class ConsoleScriptObject;
 class AppScriptObject;
 class QTimer;
+struct Bindings;
+struct Binding;
 
 class ScriptEngine final : public QObject
 {
+    Q_OBJECT
 public:
     static void resetFirstError(ItemId itemId);
     static ScriptEnginePtr make(const QString &actionId,
@@ -35,12 +41,14 @@ public:
     void prepareExpressions(const QStringList &sources);
     void interrupt();
     void setGlobal(const QString &name, QObject *object);
-    void setGlobal(const QString &name, const ScriptValueList &values);
+    void pushUniformScope();
+    void popUniformScope(const Bindings *exported);
+    const ScriptValueList *findUniform(ItemId id) const;
+    ScriptValueList evaluateUniform(const Binding &binding);
     void validateScript(const QString &script, const QString &fileName);
+    enum class ScriptType { Script, Library };
     QJSValue evaluateScript(const QString &script, const QString &fileName,
-        ItemId itemId = {}, bool reportError = true);
-    QJSValue evaluateSessionScript(const QString &script,
-        const QString &fileName, ItemId itemId = {}, bool reportError = true);
+        ItemId itemId = {}, ScriptType type = ScriptType::Script);
     ScriptValueList evaluateValues(const QString &valueExpression,
         ItemId itemId);
     ScriptValueList evaluateValues(const QStringList &valueExpressions,
@@ -51,6 +59,7 @@ public:
     std::optional<uint32_t> evaluateUInt(const QString &valueExpression,
         ItemId itemId, uint32_t minimum, uint32_t maximum,
         const QString &name);
+    Q_INVOKABLE QJSValue item(const QString &name, int scriptId);
     QJSEngine &jsEngine();
 
     const QString &actionId() const { return mActionId; }
@@ -78,7 +87,6 @@ private:
     ScriptEngine(QObject *parent);
     void initialize(const ScriptEnginePtr &self, const QDir &basePath);
     [[nodiscard]] std::shared_ptr<void> registerRunning();
-    QJSValue compileExpression(const QString &source);
     QJSValue evaluateExpression(const QString &source);
     void outputError(const QJSValue &result, ItemId itemId);
 
@@ -86,6 +94,10 @@ private:
     QString mMainScriptFileName;
     MessageList mMessages;
     QJSEngine *mJsEngine{};
+    QJSValue mMakeItemLookup;
+    QJSValueList mExpressionArguments;
+    QList<QHash<ItemId, ScriptValueList>> mUniformScopes;
+    QSet<ItemId> mEvaluatingUniforms;
     quint64 mEvaluation{};
     QHash<QString, SessionExpression> mSessionExpressions;
     ConsoleScriptObject *mConsoleScriptObject{};

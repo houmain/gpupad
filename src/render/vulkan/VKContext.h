@@ -46,6 +46,7 @@ struct VKContext
     std::vector<KDGpu::BindGroup> bindGroups;
     std::vector<KDGpu::Buffer> stagingBuffers;
     std::vector<KDGpu::AccelerationStructure> stagingAccelerationStructures;
+    uint64_t frameIndex{};
     uint32_t soundWorkGroupCount{ };
 
     const KDGpu::AdapterFeatures &features() const

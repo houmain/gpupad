@@ -40,8 +40,7 @@ namespace {
                 mTargets.insert(reference.id, set);
         }
 
-        ResolvedBindingSet resolve(const Binding &reference, bool active,
-            QList<const Binding *> &uniforms)
+        ResolvedBindingSet resolve(const Binding &reference, bool active)
         {
             auto result = ResolvedBindingSet{};
             const auto target = lookup(reference, active, result);
@@ -50,29 +49,25 @@ namespace {
             if (auto it = mResolved.constFind(target->id); it != mResolved.cend())
                 return it.value();
 
-            // Walk backwards. Earlier uses of a shared subset are entirely
-            // overridden by its last use. Keep the winning reference path.
-            auto pending = target->items;
+            auto pending = QList<const Item *>{};
+            const auto push = [&](const BindingSet &set) {
+                for (auto it = set.items.crbegin(); it != set.items.crend(); ++it)
+                    pending.append(*it);
+            };
+            push(*target);
             while (!pending.empty()) {
                 const auto member = castItem<Binding>(pending.takeLast());
-                if (!member)
-                    continue;
                 if (member->bindingType != Binding::BindingType::BindingSet) {
-                    result.members.prepend(member);
-                } else if (auto set = lookup(*member, active, result);
-                           set && !result.parents.contains(set->id)) {
+                    result.members.append(member);
+                } else if (auto set = lookup(*member, active, result)) {
                     result.parents.insert(set->id, member);
-                    pending.append(set->items);
+                    push(*set);
                 }
             }
             // A skipped reference needs the members for queue construction,
             // but must not suppress validation of a later active reference.
-            if (active) {
-                for (const auto *member : std::as_const(result.members))
-                    if (member->bindingType == Binding::BindingType::Uniform)
-                        uniforms.append(member);
+            if (active)
                 mResolved.insert(target->id, result);
-            }
             return result;
         }
 
@@ -111,7 +106,6 @@ namespace {
     {
         QHash<ItemId, const CallGroup *> targets;
         QSet<ItemId> active;
-        QSet<ItemId> shaderTables;
         bool audio{ };
     };
 
@@ -153,8 +147,6 @@ namespace {
                 invoked.insert(group->id);
             }
             plan.active.insert(call->id);
-            if (kind.trace)
-                plan.shaderTables.insert(call->shaderTableId);
             plan.audio |= kind.sound;
         }
         return plan;
@@ -184,42 +176,24 @@ CallPlan planCalls(const SessionModel &model, EvaluationType evaluation,
     plan.groups = std::move(reachable.targets);
 
     auto resolver = BindingSetResolver(usedItems, messages);
-    auto recordBindings = QList<const Binding *>();
     model.forEachItem([&](const Item &item) {
         if (auto set = castItem<BindingSet>(item)) {
             resolver.add(*set);
             return;
         }
         const auto binding = castItem<Binding>(item);
-        if (!binding)
+        if (!binding || binding->bindingType != Binding::BindingType::BindingSet)
             return;
-
-        const auto uniform = binding->bindingType == Binding::BindingType::Uniform;
-        if (auto record = castItem<Record>(binding->parent)) {
-            if (uniform && reachable.shaderTables.contains(record->parent->id))
-                recordBindings.append(binding);
-            return;
-        }
-
         const auto call = castItem<Call>(binding->parent);
         if (call && (!call->checked || !getKind(*call).usesBindings()))
-            return;
-        const auto active = !call || reachable.active.contains(call->id);
-        if (uniform && call && active)
-            plan.uniforms.append(binding);
-
-        if (binding->bindingType != Binding::BindingType::BindingSet)
             return;
         resolver.add(*binding);
         if (castItem<BindingSet>(binding->parent))
             return;
 
         // Earlier sets are complete by the time we encounter a reference.
-        plan.bindingSets.insert(binding->id,
-            resolver.resolve(*binding, active, plan.uniforms));
+        const auto active = !call || reachable.active.contains(call->id);
+        plan.bindingSets.insert(binding->id, resolver.resolve(*binding, active));
     });
-
-    // Record expressions run after the call and binding set expressions.
-    plan.uniforms.append(recordBindings);
     return plan;
 }

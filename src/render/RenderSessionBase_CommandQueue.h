@@ -235,24 +235,18 @@ void RenderSessionBase::buildCommandQueue(CommandQueue &commandQueue) noexcept
                                       BindingState &state) {
                 auto &scope = state.scopes.top();
                 if (mInspector && sourceId)
-                    scope.recordSource(sourceId);
+                    scope.recordSource(sourceId, *mInspector);
                 apply(scope);
             });
         };
         switch (b.bindingType) {
         case Binding::BindingType::BindingSet:
             Q_UNREACHABLE();
-        case Binding::BindingType::Uniform: {
-            // evaluate dynamically created bindings
-            if (castItem<ScopeItem>(b.parent))
-                evaluateBindingValues(b, scriptEngine);
-
+        case Binding::BindingType::Uniform:
             bind([this, id = b.id, name = b.name](Bindings &scope) {
-                scope.uniforms.insert(name,
-                    UniformBinding{ id, mBindingValues.value(id) });
+                scope.uniforms.insert(name, uniformBinding(id));
             });
             break;
-        }
 
         case Binding::BindingType::Texture:
         case Binding::BindingType::Sampler: {
@@ -418,8 +412,7 @@ void RenderSessionBase::executeLeafCall(CommandQueue &queue,
     Call::ExecuteOn executeOn, const BindingState &state)
 {
     const auto &kind = call.kind();
-    const auto scheduled = shouldExecute(invocation.gate, mEvaluationType)
-        && shouldExecuteCall(executeOn, kind.sound, mEvaluationType, mAudioChunkCount > 0);
+    const auto scheduled = this->scheduled(invocation);
     auto inspected = inspectCall(invocation, scheduled);
     if (!scheduled)
         return;

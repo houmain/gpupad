@@ -22,7 +22,6 @@ struct CallPlan
 {
     QHash<ItemId, const CallGroup *> groups;
     QHash<ItemId, ResolvedBindingSet> bindingSets;
-    QList<const Binding *> uniforms;
 };
 
 bool shouldExecuteCall(Call::ExecuteOn executeOn, bool sound,

@@ -36,10 +36,13 @@ const unused = app.session.insert({
     ] },
   ],
 })
+const empty = app.session.insert({ type: "CallGroup" })
 const loop = app.session.insert({
   type: "Group", inlineScope: true, iterations: "5", items: [
+    // Inspect the previous iteration before reapplying these same sources.
+    { type: "Call", callType: "ExecuteCallGroup", callGroupId: empty.id },
     Object.assign({ type: "Binding" }, reference(material.id)),
-    { type: "Binding", name: "Params.amount", values: ["0.5"] },
+    { type: "Binding", name: "Params.amount", values: ["iteration / 8"] },
     { type: "Call", callType: "Compute", programId: program.id },
   ],
 })
@@ -48,7 +51,7 @@ const stream = app.session.insert({ type: "Stream" })
 const indices = app.session.insert({ type: "Buffer", items: [{ type: "Block" }] }).items[0]
 const inner = app.session.insert({
   type: "CallGroup", programId: program.id, vertexStreamId: stream.id, items: [
-    { callType: "Compute" },
+    { callType: "Compute", workGroupsX: '$("Params.amount").value * 2' },
     { callType: "DrawIndexed", programId: program.id, checked: false },
   ],
 })
@@ -76,16 +79,24 @@ if (invalid) {
 inspector.updated.connect(() => {
   try {
     check(!inspector.findCalls(unused.items[0].id).length, "Uninvoked group")
-    const repeated = inspector.findCalls(loop.items[2].id)
+    const before = inspector.findCalls(loop.items[0].id)
+    for (let i = 1; i < before.length; ++i) {
+      const previous = before[i].bindings.find(b => b.name === "Params.amount")
+      check(previous.values[0] === (i - 1) / 8, "Previous inline value")
+    }
+    const repeated = inspector.findCalls(loop.items[3].id)
     const leaves = inspector.findCalls(inner.items[0].id)
     check(repeated.length === 5 && leaves.length === 2, "Expansion")
     for (const call of repeated.concat(leaves)) {
       const amount = call.bindings.find(b => b.name === "Params.amount")
-      check(amount.status === "Bound" && amount.values[0] === 0.5, "Effective uniform")
+      const expected = call.iterations.length ? call.iterations[0].index / 8 : 0.5
+      check(amount.status === "Bound" && amount.values[0] === expected, "Effective uniform")
+      if (!call.iterations.length)
+        check(call.properties.workGroupsX.value === 1, "Final inline uniform")
       check(amount.overridden.length === 1, "Duplicate override after inline iteration")
       const previous = amount.overridden[0]
       check(previous.bindingId === base.items[0].id, "Overridden member")
-      check(previous.referenceIds.join() === [loop.items[0].id, material.items[1].id].join(),
+      check(previous.referenceIds.join() === [loop.items[1].id, material.items[1].id].join(),
         "Last reference to shared subset wins")
       check(!call.messages.length, "Unrelated diagnostics")
     }
