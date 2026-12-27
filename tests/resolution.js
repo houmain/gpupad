@@ -51,7 +51,7 @@ const stream = app.session.insert({ type: "Stream" })
 const indices = app.session.insert({ type: "Buffer", items: [{ type: "Block" }] }).items[0]
 const inner = app.session.insert({
   type: "CallGroup", programId: program.id, vertexStreamId: stream.id, items: [
-    { callType: "Compute", workGroupsX: '$("Params.amount").value * 2' },
+    { callType: "Compute", workGroups: '$("Params.amount").values[0] * 2' },
     { callType: "DrawIndexed", programId: program.id, checked: false },
   ],
 })
@@ -92,7 +92,7 @@ inspector.updated.connect(() => {
       const expected = call.iterations.length ? call.iterations[0].index / 8 : 0.5
       check(amount.status === "Bound" && amount.values[0] === expected, "Effective uniform")
       if (!call.iterations.length)
-        check(call.properties.workGroupsX.value === 1, "Final inline uniform")
+        check(call.properties.workGroups.value[0] === 1, "Final inline uniform")
       check(amount.overridden.length === 1, "Duplicate override after inline iteration")
       const previous = amount.overridden[0]
       check(previous.bindingId === base.items[0].id, "Overridden member")

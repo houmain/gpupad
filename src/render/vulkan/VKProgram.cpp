@@ -95,6 +95,17 @@ bool VKProgram::link(VKContext &context)
             mReflection[shader.getShaderStage().stage] = shader.reflection();
         }
     }
+    if (const auto shader = dispatchShader(mShaders);
+        shader && shader->reflection()) {
+        const auto stage = shader->getShaderStage();
+        if (const auto entry = spvReflectGetEntryPoint(&*shader->reflection(),
+                stage.entryPoint.c_str())) {
+            const auto [x, y, z] = entry->local_size;
+            constexpr auto spec = uint32_t(SPV_REFLECT_EXECUTION_MODE_SPEC_CONSTANT);
+            if (x != spec && y != spec && z != spec)
+                mLocalSize = { x, y, z };
+        }
+    }
     return true;
 }
 

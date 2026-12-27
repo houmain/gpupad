@@ -324,9 +324,8 @@ struct Call : Item, CallResources
 
     QString patchVertices{ "3" };
 
-    QString workGroupsX{ "1" };
-    QString workGroupsY{ "1" };
-    QString workGroupsZ{ "1" };
+    QString workGroups{ "1" };
+    QString launchSize{ "1" };
 
     ItemId textureId{ };
     ItemId fromTextureId{ };
@@ -404,6 +403,8 @@ struct CallKind
     bool trace;
     bool executeGroup;
 
+    bool usesWorkGroups() const { return (compute || mesh) && !indirect && !sound; }
+    bool usesLaunchSize() const { return trace && !indirect; }
     bool usesBindings() const { return draw || compute || trace || executeGroup; }
 };
 

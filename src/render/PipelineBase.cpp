@@ -183,6 +183,20 @@ void PipelineBase::addWritableBuffer(BufferBase *buffer)
         mWritableBuffers.insert(buffer);
 }
 
+std::array<uint32_t, 3> PipelineBase::evaluateDispatch(const Call &call,
+    ScriptEngine &engine, std::array<uint32_t, 3> localSize) const
+{
+    const auto &expression = getKind(call).usesLaunchSize() ? call.launchSize
+                                                           : call.workGroups;
+    const auto size = engine.evaluateDispatch(expression, call.id, mBindings,
+        localSize);
+    if (auto inspected = InspectedCall::current) {
+        inspected->dispatchSize = size;
+        inspected->localSize = localSize;
+    }
+    return size.value_or(std::array<uint32_t, 3>{});
+}
+
 void PipelineBase::markBufferWrites()
 {
     for (auto buffer : mWritableBuffers)

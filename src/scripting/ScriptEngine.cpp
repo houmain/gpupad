@@ -118,6 +118,7 @@ void ScriptEngine::initialize(const ScriptEnginePtr &self, const QDir &basePath)
     setGlobal("globalThis", mJsEngine->globalObject());
     QJSEngine::setObjectOwnership(this, QJSEngine::CppOwnership);
     const auto methods = mJsEngine->newQObject(this);
+    setGlobal("getLocalSize", methods.property("getLocalSize"));
 
     auto file = QFile(":/scripting/ScriptEngine.js");
     [[maybe_unused]] const auto result =
@@ -340,6 +341,17 @@ QJSValue ScriptEngine::evaluateExpression(const QString &source)
     return function.isCallable() ? function.call(mExpressionArguments) : function;
 }
 
+QVariantList ScriptEngine::getLocalSize() const
+{
+    const auto [x, y, z] = mLocalSize;
+    if (!x || !y || !z) {
+        mJsEngine->throwError(QStringLiteral(
+            "getLocalSize requires a workGroups expression with a known local size"));
+        return {};
+    }
+    return { x, y, z };
+}
+
 QJSValue ScriptEngine::item(const QString &name, int scriptId)
 {
     auto &app = *mAppScriptObject;
@@ -349,6 +361,10 @@ QJSValue ScriptEngine::item(const QString &name, int scriptId)
     }
     const auto &model = app.threadSessionModel();
     const auto origin = model.findItem(scriptId ? scriptId : app.mCurrentItemId);
+    if (mDispatchBindings && castItem<Call>(origin))
+        if (const auto id = mDispatchBindings->findBindingId(name))
+            return app.makeItemObject(id);
+
     // Search backwards from the current item, descending only into inline Groups.
     const auto find = [&](auto &self, const Item &parent, qsizetype end) -> ItemId {
         while (end > 0) {
@@ -367,6 +383,42 @@ QJSValue ScriptEngine::item(const QString &name, int scriptId)
             return app.makeItemObject(id);
     }
     app.throwJsError(QStringLiteral("No item named '%1' in scope").arg(name));
+    return {};
+}
+
+std::optional<std::array<uint32_t, 3>> ScriptEngine::evaluateDispatch(
+    const QString &expression, ItemId itemId, const Bindings &bindings,
+    std::array<uint32_t, 3> localSize)
+{
+    Q_ASSERT(QThread::currentThread() == thread());
+    const auto guardRunning = registerRunning();
+    const auto guardConsole = mConsoleScriptObject->setItemId(itemId);
+    const auto guardItem = mAppScriptObject->setCurrentItemId(itemId);
+    const auto guardBindings = QScopedValueRollback(mDispatchBindings, &bindings);
+    const auto guardLocal = QScopedValueRollback(mLocalSize, localSize);
+    const auto result = evaluateExpression(expression);
+    if (result.isError()) {
+        outputError(result, itemId);
+        return {};
+    }
+
+    auto size = std::array<uint32_t, 3>{ 1, 1, 1 };
+    // A QVariantList returned by a size helper is a Qt sequence, not a JS Array.
+    const auto length = result.isObject() ? result.property("length") : QJSValue(1);
+    const auto count = length.toUInt();
+    if (length.isNumber() && length.toNumber() == count && count && count <= 3) {
+        auto i = 0u;
+        for (; i < count; ++i) {
+            const auto value = result.isObject() ? result.property(i) : result;
+            if (!value.isNumber() || value.toNumber() != value.toUInt())
+                break;
+            size[i] = value.toUInt();
+        }
+        if (i == count)
+            return size;
+    }
+    mMessages.insert(itemId, MessageType::ScriptError,
+        "Expected one to three unsigned 32-bit integer dispatch dimensions");
     return {};
 }
 

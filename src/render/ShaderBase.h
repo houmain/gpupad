@@ -52,3 +52,18 @@ protected:
 QString resolveIncludePath(const QString &currentFile, const QString &relative,
     const QString &includePaths);
 bool shaderSessionSettingsDiffer(const Session &a, const Session &b);
+
+// A task shader, when present, receives the dispatched mesh workgroups.
+template <typename T>
+const T *dispatchShader(const std::vector<T> &shaders)
+{
+    const T *mesh = nullptr;
+    for (const auto &shader : shaders) {
+        const auto type = shader.type();
+        if (type == Shader::ShaderType::Compute || type == Shader::ShaderType::Task)
+            return &shader;
+        if (type == Shader::ShaderType::Mesh)
+            mesh = &shader;
+    }
+    return mesh;
+}

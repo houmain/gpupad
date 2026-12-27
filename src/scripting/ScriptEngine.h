@@ -59,7 +59,13 @@ public:
     std::optional<uint32_t> evaluateUInt(const QString &valueExpression,
         ItemId itemId, uint32_t minimum, uint32_t maximum,
         const QString &name);
+    std::optional<std::array<uint32_t, 3>> evaluateDispatch(
+        const QString &expression, ItemId itemId, const Bindings &bindings,
+        std::array<uint32_t, 3> localSize);
+    Q_INVOKABLE QVariantList getLocalSize() const;
     Q_INVOKABLE QJSValue item(const QString &name, int scriptId);
+    const Bindings *dispatchBindings() const { return mDispatchBindings; }
+
     QJSEngine &jsEngine();
 
     const QString &actionId() const { return mActionId; }
@@ -90,6 +96,8 @@ private:
     QJSValue evaluateExpression(const QString &source);
     void outputError(const QJSValue &result, ItemId itemId);
 
+    const Bindings *mDispatchBindings{};
+    std::array<uint32_t, 3> mLocalSize{};
     QString mActionId;
     QString mMainScriptFileName;
     MessageList mMessages;

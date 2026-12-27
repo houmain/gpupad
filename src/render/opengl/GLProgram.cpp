@@ -135,6 +135,16 @@ bool GLProgram::linkProgram(GLContext &gl)
     if (status != GL_TRUE)
         return false;
 
+    if (const auto shader = dispatchShader(mShaders)) {
+        auto query = GLenum{ GL_COMPUTE_WORK_GROUP_SIZE };
+        if (shader->type() == Shader::ShaderType::Task)
+            query = GL_TASK_WORK_GROUP_SIZE_NV;
+        if (shader->type() == Shader::ShaderType::Mesh)
+            query = GL_MESH_WORK_GROUP_SIZE_NV;
+        auto size = std::array<GLint, 3>{};
+        gl.glGetProgramiv(program, query, size.data());
+        std::copy(size.begin(), size.end(), mLocalSize.begin());
+    }
     mProgramObject = std::move(program);
     return true;
 }

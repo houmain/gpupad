@@ -39,7 +39,7 @@ const outer = app.session.insert({ type: "BindingSet", items: [reference(inner)]
 const group = app.session.insert({
   type: "CallGroup", name: "Compute Group", programId: program.id,
   items: [
-    { callType: "Compute", name: "Compute", workGroupsX: "1+1", items: [reference(outer)] },
+    { callType: "Compute", name: "Compute", workGroups: "1+1", items: [reference(outer)] },
     { callType: "Compute", checked: false },
   ],
 })
@@ -81,11 +81,11 @@ inspector.updated.connect(() => {
     const calls = inspector.findCalls(leaf.id)
     if (retained) {
       // Read the retained invocation's details for the first time after the edit.
-      const before = retained.properties.workGroupsX
-      const after = calls[0].properties.workGroupsX
-      check(before.expression === "1+1" && before.value === 2 && before.sourceId === leaf.id,
+      const before = retained.properties.workGroups
+      const after = calls[0].properties.workGroups
+      check(before.expression === "1+1" && before.value.join() === "2,1,1" && before.sourceId === leaf.id,
         "Retained dispatch parameters")
-      check(after.expression === "1" && after.value === 1, "Updated dispatch parameters")
+      check(after.expression === "1" && after.value.join() === "1,1,1", "Updated dispatch parameters")
       const old = retained.bindings.find(b => b.name === "Params.amount")
       const current = calls[0].bindings.find(b => b.name === "Params.amount")
       check(old.values[0] === 0.25 && current.values[0] === 0.75, "Snapshot uniform values")
@@ -107,7 +107,7 @@ inspector.updated.connect(() => {
         iterations[0].groupId === loop.id && iterations[0].index === Math.floor(i / 2) &&
         iterations[1].groupId === innerLoop.id && iterations[1].index === i % 2, "Iterations")
       check(parent.properties.callGroupId.value === group.id, "Group reference")
-      const skipped = all[call.id].properties.workGroupsX
+      const skipped = all[call.id].properties.workGroups
       check(skipped.expression === "1" && !("value" in skipped), "Skipped dispatch parameters")
       check(call.interface.stages.length === 1, "Compute interface")
       check(!call.messages.length, "Unexpected call messages")
@@ -118,7 +118,7 @@ inspector.updated.connect(() => {
       }
       check(call.properties.programId.value === program.id, "Inherited program")
       check(call.properties.programId.sourceId === group.id, "Resource origin")
-      check(call.properties.workGroupsX.value === 2, "Dispatch dimensions")
+      check(call.properties.workGroups.value.join() === "2,1,1", "Dispatch dimensions")
       check(call.bindings.length === 2, "Binding count")
       const parentImage = parent.bindings.find(b => b.name === "dest")
       check(parentImage.status === "Additional" &&
@@ -132,7 +132,7 @@ inspector.updated.connect(() => {
       check(uniform.overridden[0].bindingId === node.items[0].id, "Overrides")
     }
     leaf.name = "Changed"
-    leaf.workGroupsX = "1"
+    leaf.workGroups = "1"
     check(inspector.outdated && calls[0].name === "Compute", "Snapshot stability")
     inner.items[0].values = ["0.75"]
     app.evaluate()

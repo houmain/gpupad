@@ -190,11 +190,10 @@ void InspectedCall::captureProperties(const SessionModel &model,
     }
     if (kind.draw && kind.indirect)
         expression(P::DrawCount, "drawCount", call.drawCount);
-    if ((kind.mesh || kind.trace || kind.compute) && !kind.indirect) {
-        expression(P::WorkGroupsX, "workGroupsX", call.workGroupsX);
-        expression(P::WorkGroupsY, "workGroupsY", call.workGroupsY);
-        expression(P::WorkGroupsZ, "workGroupsZ", call.workGroupsZ);
-    }
+    if (kind.usesWorkGroups())
+        dispatchExpression = call.workGroups;
+    if (kind.usesLaunchSize())
+        dispatchExpression = call.launchSize;
     if (!kind.usesBindings()) {
         textureId = call.textureId;
         fromTextureId = call.fromTextureId;
@@ -235,6 +234,22 @@ QJsonObject InspectedCall::properties() const
         if (parameter.value)
             entry["value"] = *parameter.value;
         result[parameter.name] = entry;
+    }
+    if (kind.usesWorkGroups() || kind.usesLaunchSize()) {
+        auto entry = QJsonObject{ { "sourceId", callId },
+            { "expression", dispatchExpression } };
+        if (dispatchSize) {
+            const auto [x, y, z] = *dispatchSize;
+            entry["value"] = QJsonArray{ double(x), double(y), double(z) };
+            const auto [lx, ly, lz] = localSize;
+            if (lx && ly && lz) {
+                result["localSize"] = property(programId(),
+                    QJsonArray{ double(lx), double(ly), double(lz) });
+                result["invocationCount"] = property(callId,
+                    QJsonArray{ double(x) * lx, double(y) * ly, double(z) * lz });
+            }
+        }
+        result[kind.usesWorkGroups() ? "workGroups" : "launchSize"] = entry;
     }
     if (!kind.usesBindings()) {
         using C = Call::CallType;

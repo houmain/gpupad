@@ -14,6 +14,18 @@
     return value >>> 0
   }
 
+  globalThis.divLocalSize = function(size) {
+    var local = getLocalSize()
+    // Texture getters also return Qt sequences, which are array-like.
+    var values = arguments.length === 1 && size && typeof size === 'object' ? size : arguments
+    if (![1, 2, 3].includes(values.length))
+      throw new RangeError('divLocalSize expects one to three dimensions')
+    var result = [1, 1, 1]
+    for (var i = 0; i < values.length; ++i)
+      result[i] = Math.ceil(word(values[i], 'Dimension') / local[i])
+    return result
+  }
+
   function scalarWords(value, typeName) {
     if (value && value._gpupad64Type === typeName)
       return { low: word(value.low, 'low'), high: word(value.high, 'high') }
@@ -167,7 +179,7 @@
   console.error = output(2)
 
   // Session Scripts capture their origin. Expressions share one lookup and
-  // use the item being evaluated.
+  // use the item being evaluated, including the active dispatch bindings.
   return function(lookup) {
     const views = new WeakMap()
     function readOnly() {

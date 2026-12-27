@@ -91,6 +91,7 @@ struct Bindings
     std::map<QString, AccelerationStructureBinding> accelerationStructures;
     QList<ItemId> sources;
 
+    ItemId findBindingId(const QString &name) const;
     void recordSource(ItemId id, InspectorSnapshot &inspector);
 
     struct Access

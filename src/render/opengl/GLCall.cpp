@@ -393,16 +393,12 @@ void GLCall::executeDraw(GLContext &gl, MessageList &messages,
     } else if (mCall.callType == Call::CallType::DrawMeshTasks) {
         static auto glDrawMeshTasksNV =
             gl.getProcAddress<PFNGLDRAWMESHTASKSNVPROC>("glDrawMeshTasksNV");
-        const auto workGroupsX =
-            inspectParameter(CallParameter::WorkGroupsX, scriptEngine.evaluateUInt(mCall.workGroupsX, mCall.id));
-        const auto workGroupsY =
-            inspectParameter(CallParameter::WorkGroupsY, scriptEngine.evaluateUInt(mCall.workGroupsY, mCall.id));
-        const auto workGroupsZ =
-            inspectParameter(CallParameter::WorkGroupsZ, scriptEngine.evaluateUInt(mCall.workGroupsZ, mCall.id));
-        if (!workGroupsX || !workGroupsY || !workGroupsZ) {
+        const auto [x, y, z] =
+            evaluateDispatch(mCall, scriptEngine, mProgram->localSize());
+        if (!x || !y || !z) {
             // A zero-sized dimension dispatches no work.
-        } else if (glDrawMeshTasksNV && workGroupsY == 1 && workGroupsZ == 1) {
-            glDrawMeshTasksNV(0, workGroupsX);
+        } else if (glDrawMeshTasksNV && y == 1 && z == 1) {
+            glDrawMeshTasksNV(0, x);
         } else {
             messages.insert(mCall.id, MessageType::UnsupportedShaderType);
         }
@@ -430,10 +426,9 @@ void GLCall::executeCompute(GLContext &gl, MessageList &messages,
     if (mCall.callType == Call::CallType::ComputeSound) {
         gl.glDispatchCompute(gl.soundWorkGroupCount, 1, 1);
     } else if (mCall.callType == Call::CallType::Compute) {
-        gl.glDispatchCompute(
-            inspectParameter(CallParameter::WorkGroupsX, scriptEngine.evaluateInt(mCall.workGroupsX, mCall.id)),
-            inspectParameter(CallParameter::WorkGroupsY, scriptEngine.evaluateInt(mCall.workGroupsY, mCall.id)),
-            inspectParameter(CallParameter::WorkGroupsZ, scriptEngine.evaluateInt(mCall.workGroupsZ, mCall.id)));
+        const auto [x, y, z] =
+            evaluateDispatch(mCall, scriptEngine, mProgram->localSize());
+        gl.glDispatchCompute(x, y, z);
     } else if (mCall.callType == Call::CallType::ComputeIndirect) {
         const auto offset = static_cast<GLintptr>(
             scriptEngine.evaluateInt(mIndirectOffset, mCall.id));

@@ -286,11 +286,10 @@ void D3DCall::executeDraw(D3DContext &context, MessageList &messages,
 
     if (mCall.callType == Call::CallType::DrawMeshTasks) {
         auto commandList = ComPtr<ID3D12GraphicsCommandList6>();
+        const auto [x, y, z] =
+            mPipeline->evaluateDispatch(mCall, scriptEngine, mProgram->localSize());
         if (SUCCEEDED(context.graphicsCommandList.As(&commandList)))
-            commandList->DispatchMesh(
-                inspectParameter(CallParameter::WorkGroupsX, scriptEngine.evaluateUInt(mCall.workGroupsX, mCall.id)),
-                inspectParameter(CallParameter::WorkGroupsY, scriptEngine.evaluateUInt(mCall.workGroupsY, mCall.id)),
-                inspectParameter(CallParameter::WorkGroupsZ, scriptEngine.evaluateUInt(mCall.workGroupsZ, mCall.id)));
+            commandList->DispatchMesh(x, y, z);
     } else if (mCall.callType == Call::CallType::Draw) {
         context.graphicsCommandList->DrawInstanced(count, instanceCount, first,
             firstInstance);
@@ -391,10 +390,9 @@ void D3DCall::executeCompute(D3DContext &context, MessageList &messages,
         context.graphicsCommandList->Dispatch(context.soundWorkGroupCount, 1,
             1);
     } else if (mCall.callType == Call::CallType::Compute) {
-        context.graphicsCommandList->Dispatch(
-            inspectParameter(CallParameter::WorkGroupsX, scriptEngine.evaluateUInt(mCall.workGroupsX, mCall.id)),
-            inspectParameter(CallParameter::WorkGroupsY, scriptEngine.evaluateUInt(mCall.workGroupsY, mCall.id)),
-            inspectParameter(CallParameter::WorkGroupsZ, scriptEngine.evaluateUInt(mCall.workGroupsZ, mCall.id)));
+        const auto [x, y, z] =
+            mPipeline->evaluateDispatch(mCall, scriptEngine, mProgram->localSize());
+        context.graphicsCommandList->Dispatch(x, y, z);
     } else if (mCall.callType == Call::CallType::ComputeIndirect) {
         if (!mIndirectCommandSignature) {
             const auto argument = D3D12_INDIRECT_ARGUMENT_DESC{
@@ -436,10 +434,9 @@ void D3DCall::executeTraceRays(D3DContext &context, MessageList &messages,
     if (mKind.indirect) {
         executeTraceRaysIndirect(context, scriptEngine);
     } else {
-        mPipeline->dispatchRays(context,
-            inspectParameter(CallParameter::WorkGroupsX, scriptEngine.evaluateUInt(mCall.workGroupsX, mCall.id)),
-            inspectParameter(CallParameter::WorkGroupsY, scriptEngine.evaluateUInt(mCall.workGroupsY, mCall.id)),
-            inspectParameter(CallParameter::WorkGroupsZ, scriptEngine.evaluateUInt(mCall.workGroupsZ, mCall.id)));
+        const auto [x, y, z] = mPipeline->evaluateDispatch(mCall, scriptEngine);
+        if (x && y && z)
+            mPipeline->dispatchRays(context, x, y, z);
     }
     mPipeline->markBufferWrites();
 }

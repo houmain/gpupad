@@ -75,6 +75,10 @@ bool D3DProgram::link(D3DContext &context)
     for (auto &shader : mShaders) {
         mFailed |= !shader.compile(mPrintf);
     }
+    if (const auto shader = dispatchShader(mShaders))
+        if (const auto reflection = shader->d3dReflection())
+            reflection->GetThreadGroupSize(&mLocalSize[0], &mLocalSize[1],
+                &mLocalSize[2]);
     return !mFailed;
 }
 

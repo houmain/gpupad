@@ -32,6 +32,8 @@ class PipelineBase
 public:
     void setBindings(Bindings &&bindings);
     void markBufferWrites();
+    std::array<uint32_t, 3> evaluateDispatch(const Call &call,
+        ScriptEngine &engine, std::array<uint32_t, 3> localSize = {}) const;
     const QSet<ItemId> &usedItems() const { return mUsedItems; }
 
 protected:

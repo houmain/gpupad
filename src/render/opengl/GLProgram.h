@@ -44,6 +44,7 @@ public:
     BindingPoint getDescriptorBindingPoint(
         const SpvReflectDescriptorBinding &desc, int arrayIndex = 0) const;
     GLBuffer &getDynamicUniformBuffer(const QString &name, int size);
+    std::array<uint32_t, 3> localSize() const { return mLocalSize; }
     const std::vector<GLShader> &shaders() const { return mShaders; }
     const std::vector<Uniform> &uniforms() const { return mUniforms; }
     const StageSubroutines &stageSubroutines() const
@@ -66,6 +67,7 @@ private:
     QSet<ItemId> mUsedItems;
     MessageList mMessages;
     std::vector<GLShader> mShaders;
+    std::array<uint32_t, 3> mLocalSize{};
     std::vector<GLShader> mIncludableShaders;
     GLObject mProgramObject;
     Reflection mReflection;

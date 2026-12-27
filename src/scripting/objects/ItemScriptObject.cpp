@@ -202,27 +202,47 @@ QJSValue BindingScriptObject::imageSize(int axis) const
         return {};
     };
 
-    const auto texture = model.findItem<Texture>(binding->textureId);
-    if (!texture)
-        return invalid();
-    const auto object = mAppScriptObject.makeItemObject(texture->id);
-    const auto level = engine.evaluateInt(binding->level, mItemId);
-    const auto source = static_cast<TextureScriptObject *>(
-        TextureScriptObject::staticMetaObject.cast(object.toQObject()));
-    if (!source)
-        return invalid();
-    auto size = source->getLevelSize(level);
-    if (size.isEmpty())
-        return {};
-    const auto kind = getKind(*texture);
-    const auto layer = engine.evaluateInt(binding->layer, mItemId);
+    // Dispatches must use the actual view, without re-evaluating its expressions.
+    const ImageBinding *resolved = nullptr;
+    if (const auto bindings = engine.dispatchBindings()) {
+        const auto it = bindings->images.find(binding->name);
+        if (it != bindings->images.end() && it->second.bindingItemId == mItemId)
+            resolved = &it->second;
+    }
+    auto size = QVariantList();
+    auto kind = TextureKind{};
     auto layers = 1;
-    if (kind.array)
-        layers = engine.evaluateInt(texture->layers, texture->id);
-    if (layer < -1 || layer >= layers || layers < 1)
-        return invalid();
-    if (layer >= 0)
-        layers = 1;
+    if (resolved) {
+        auto view = TextureView::image(resolved->level, resolved->layer);
+        if (!resolved->texture || !resolved->texture->resolveView(view))
+            return invalid();
+        const auto &data = resolved->texture->data();
+        size = { data.getLevelWidth(view.baseLevel), data.getLevelHeight(view.baseLevel),
+            data.getLevelDepth(view.baseLevel) };
+        kind = resolved->texture->kind();
+        layers = view.layerCount;
+    } else {
+        const auto texture = model.findItem<Texture>(binding->textureId);
+        if (!texture)
+            return invalid();
+        const auto object = mAppScriptObject.makeItemObject(texture->id);
+        const auto level = engine.evaluateInt(binding->level, mItemId);
+        const auto source = static_cast<TextureScriptObject *>(
+            TextureScriptObject::staticMetaObject.cast(object.toQObject()));
+        if (!source)
+            return invalid();
+        size = source->getLevelSize(level);
+        if (size.isEmpty())
+            return {};
+        kind = getKind(*texture);
+        const auto layer = engine.evaluateInt(binding->layer, mItemId);
+        if (kind.array)
+            layers = engine.evaluateInt(texture->layers, texture->id);
+        if (layer < -1 || layer >= layers || layers < 1)
+            return invalid();
+        if (layer >= 0)
+            layers = 1;
+    }
     if (kind.array)
         size[kind.dimensions] = layers;
     return axis < 0 ? engine.toJsValue(size) : QJSValue(size.at(axis).toInt());

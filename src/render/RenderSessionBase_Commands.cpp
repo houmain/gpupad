@@ -25,6 +25,28 @@ bool Bindings::useView(ItemId id, TextureBase &texture, TextureView &view,
     return true;
 }
 
+ItemId Bindings::findBindingId(const QString &name) const
+{
+    const auto find = [&](const auto &map) -> ItemId {
+        const auto it = map.find(name);
+        return it == map.end() ? 0 : it->second.bindingItemId;
+    };
+    if (const auto id = find(images))
+        return id;
+    if (const auto id = find(textures))
+        return id;
+    if (const auto id = find(samplers))
+        return id;
+    if (const auto id = find(buffers))
+        return id;
+    if (const auto id = find(accelerationStructures))
+        return id;
+    if (const auto id = find(subroutines))
+        return id;
+    const auto it = uniforms.constFind(name);
+    return it == uniforms.cend() ? 0 : it->bindingItemId;
+}
+
 void Bindings::recordSource(ItemId id, InspectorSnapshot &inspector)
 {
     // Inline loops can reapply a binding in the same scope.

@@ -138,9 +138,8 @@ void CallProperties::addMappings(QDataWidgetMapper &mapper)
         SessionModel::CallIndirectBufferBlockId);
     mapper.addMapping(mUi->drawCount, SessionModel::CallDrawCount);
 
-    mapper.addMapping(mUi->workGroupsX, SessionModel::CallWorkGroupsX);
-    mapper.addMapping(mUi->workGroupsY, SessionModel::CallWorkGroupsY);
-    mapper.addMapping(mUi->workGroupsZ, SessionModel::CallWorkGroupsZ);
+    mapper.addMapping(mUi->workGroups, SessionModel::CallWorkGroups);
+    mapper.addMapping(mUi->launchSize, SessionModel::CallLaunchSize);
 
     mapper.addMapping(mUi->texture, SessionModel::CallTextureId);
     mapper.addMapping(mUi->fromTexture, SessionModel::CallFromTextureId);
@@ -239,13 +238,8 @@ void CallProperties::updateWidgets()
         type == Call::CallType::CopyBuffer
             || type == Call::CallType::SwapBuffers);
 
-    setFormVisibility(mUi->formLayout, mUi->labelWorkGroupsX, mUi->workGroupsX,
-        (kind.compute || kind.mesh || kind.trace) && !kind.indirect
-            && !kind.sound);
-    setFormVisibility(mUi->formLayout, mUi->labelWorkGroupsY, mUi->workGroupsY,
-        (kind.compute || kind.mesh || kind.trace) && !kind.indirect
-            && !kind.sound);
-    setFormVisibility(mUi->formLayout, mUi->labelWorkGroupsZ, mUi->workGroupsZ,
-        (kind.compute || kind.mesh || kind.trace) && !kind.indirect
-            && !kind.sound);
+    setFormVisibility(mUi->formLayout, mUi->labelWorkGroups, mUi->workGroups,
+        kind.usesWorkGroups());
+    setFormVisibility(mUi->formLayout, mUi->labelLaunchSize, mUi->launchSize,
+        kind.usesLaunchSize());
 }

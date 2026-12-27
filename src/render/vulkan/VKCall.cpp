@@ -356,13 +356,12 @@ void VKCall::executeDraw(VKContext &context, MessageList &messages,
             .stride = static_cast<uint32_t>(mIndirectStride),
         });
     } else if (mCall.callType == Call::CallType::DrawMeshTasks) {
+        const auto [x, y, z] =
+            mPipeline->evaluateDispatch(mCall, scriptEngine, mProgram->localSize());
         renderPass.drawMeshTasks({
-            .workGroupX =
-                inspectParameter(CallParameter::WorkGroupsX, scriptEngine.evaluateUInt(mCall.workGroupsX, mCall.id)),
-            .workGroupY =
-                inspectParameter(CallParameter::WorkGroupsY, scriptEngine.evaluateUInt(mCall.workGroupsY, mCall.id)),
-            .workGroupZ =
-                inspectParameter(CallParameter::WorkGroupsZ, scriptEngine.evaluateUInt(mCall.workGroupsZ, mCall.id)),
+            .workGroupX = x,
+            .workGroupY = y,
+            .workGroupZ = z,
         });
     } else if (mCall.callType == Call::CallType::DrawMeshTasksIndirect) {
         renderPass.drawMeshTasksIndirect({
@@ -408,15 +407,12 @@ void VKCall::executeCompute(VKContext &context, MessageList &messages,
             .buffer = mIndirectBuffer->buffer(),
             .offset = indirectOffset,
         });
+    } else if (mCall.callType == Call::CallType::ComputeSound) {
+        computePass.dispatchCompute({ context.soundWorkGroupCount, 1u, 1u });
     } else {
-        const auto computeCommand = (mCall.callType
-                    == Call::CallType::ComputeSound
-                ? KDGpu::ComputeCommand{ context.soundWorkGroupCount, 1u, 1u }
-                : KDGpu::ComputeCommand{
-                      inspectParameter(CallParameter::WorkGroupsX, scriptEngine.evaluateUInt(mCall.workGroupsX, mCall.id)),
-                      inspectParameter(CallParameter::WorkGroupsY, scriptEngine.evaluateUInt(mCall.workGroupsY, mCall.id)),
-                      inspectParameter(CallParameter::WorkGroupsZ, scriptEngine.evaluateUInt(mCall.workGroupsZ, mCall.id)) });
-        computePass.dispatchCompute(computeCommand);
+        const auto [x, y, z] =
+            mPipeline->evaluateDispatch(mCall, scriptEngine, mProgram->localSize());
+        computePass.dispatchCompute({ x, y, z });
     }
     computePass.end();
     mPipeline->markBufferWrites();
@@ -444,19 +440,17 @@ void VKCall::executeTraceRays(VKContext &context, MessageList &messages,
     if (!mPipeline->updatePushConstants(rayTracingPass, scriptEngine))
         return;
 
-    const auto &sbt = mPipeline->rayTracingShaderBindingTable();
-    rayTracingPass.traceRays(KDGpu::RayTracingCommand{
-        .raygenShaderBindingTable = sbt.rayGenShaderRegion(),
-        .missShaderBindingTable = sbt.missShaderRegion(),
-        .hitShaderBindingTable = sbt.hitShaderRegion(),
-        .callableShaderBindingTable = {},
-        .extent = {
-            .width = inspectParameter(CallParameter::WorkGroupsX, scriptEngine.evaluateUInt(mCall.workGroupsX, mCall.id)),
-            .height = inspectParameter(CallParameter::WorkGroupsY, scriptEngine.evaluateUInt(mCall.workGroupsY, mCall.id)),
-            .depth = inspectParameter(CallParameter::WorkGroupsZ, scriptEngine.evaluateUInt(mCall.workGroupsZ, mCall.id)),
-        },
-    });
-
+    const auto [x, y, z] = mPipeline->evaluateDispatch(mCall, scriptEngine);
+    if (x && y && z) {
+        const auto &sbt = mPipeline->rayTracingShaderBindingTable();
+        rayTracingPass.traceRays(KDGpu::RayTracingCommand{
+            .raygenShaderBindingTable = sbt.rayGenShaderRegion(),
+            .missShaderBindingTable = sbt.missShaderRegion(),
+            .hitShaderBindingTable = sbt.hitShaderRegion(),
+            .callableShaderBindingTable = {},
+            .extent = { x, y, z },
+        });
+    }
     rayTracingPass.end();
     mPipeline->markBufferWrites();
 }

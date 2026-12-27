@@ -142,9 +142,8 @@
     ADD(CallBaseInstance, Call, baseInstance)                                 \
     ADD(CallIndirectBufferBlockId, Call, indirectBufferBlockId)               \
     ADD(CallDrawCount, Call, drawCount)                                       \
-    ADD(CallWorkGroupsX, Call, workGroupsX)                                   \
-    ADD(CallWorkGroupsY, Call, workGroupsY)                                   \
-    ADD(CallWorkGroupsZ, Call, workGroupsZ)                                   \
+    ADD(CallWorkGroups, Call, workGroups)                                     \
+    ADD(CallLaunchSize, Call, launchSize)                                     \
     ADD(CallBufferId, Call, bufferId)                                         \
     ADD(CallFromBufferId, Call, fromBufferId)                                 \
     ADD(CallTextureId, Call, textureId)                                       \

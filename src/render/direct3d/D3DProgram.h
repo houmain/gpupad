@@ -13,6 +13,7 @@ public:
     ItemId itemId() const { return mItemId; }
     const Session &session() const { return mSession; }
     const QSet<ItemId> &usedItems() const { return mUsedItems; }
+    std::array<uint32_t, 3> localSize() const { return mLocalSize; }
     const std::vector<D3DShader> &shaders() const { return mShaders; }
     const D3DShader *getShader(Shader::ShaderType type) const;
     const D3DShader *getShader(ItemId itemId) const;
@@ -27,6 +28,7 @@ private:
     QSet<ItemId> mUsedItems;
     MessageList mLinkMessages;
     std::vector<D3DShader> mShaders;
+    std::array<uint32_t, 3> mLocalSize{};
     std::vector<D3DShader> mIncludableShaders;
     D3DPrintf mPrintf;
     bool mFailed{};

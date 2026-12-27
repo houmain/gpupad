@@ -58,8 +58,7 @@ app.session.insert({
 const group = app.session.insert({
   type: "Group", iterations: '$("Pyramid").levels - 1', items: [{
     type: "Call", callType: "Compute", programId: p.id,
-    workGroupsX: '$("Pyramid").getLevelSize(iteration + 1)[0]',
-    workGroupsY: '$("Pyramid").getLevelSize(iteration + 1)[1]',
+    workGroups: '$("Params.passIndex").values[0] === iteration ? divLocalSize($("dest").size) : 0',
     items: [
       { name: "previous", bindingType: "Texture", textureId: pyramid.id,
         baseLevel: "iteration", levelCount: "1" },
@@ -128,7 +127,7 @@ inspector.updated.connect(() => {
       const field = name => call.bindings.find(b => b.name === name)
       if (call.iterations[0].index !== i || field("Params.passIndex").values[0] !== i ||
           field("previous").baseLevel !== i || field("dest").baseLevel !== i + 1 ||
-          call.properties.workGroupsX.value !== (4 >> i))
+          call.properties.workGroups.value.join() !== [4 >> i, Math.max(1, 2 >> i), 1].join())
         throw new Error("Unexpected pass " + i + " " + JSON.stringify(call.properties))
     })
     if (++updates === 2) console.log("Iterations passed")

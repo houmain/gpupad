@@ -36,7 +36,7 @@ struct InspectedBinding
 
 enum class CallParameter {
     First, Count, InstanceCount, BaseVertex, BaseInstance, DrawCount,
-    PatchVertices, WorkGroupsX, WorkGroupsY, WorkGroupsZ
+    PatchVertices
 };
 
 struct InspectedCall
@@ -73,6 +73,9 @@ struct InspectedCall
     ItemId indirectBufferBlockId{};
     Call::PrimitiveType primitiveType{};
     QList<Parameter> parameters;
+    QString dispatchExpression;
+    std::optional<std::array<uint32_t, 3>> dispatchSize;
+    std::array<uint32_t, 3> localSize{};
     ItemId textureId{}, fromTextureId{};
     ItemId bufferId{}, fromBufferId{};
     QColor clearColor;
