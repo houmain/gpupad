@@ -147,6 +147,8 @@ void D3DCall::execute(D3DContext &context, Bindings &&bindings,
             messages.insert(mCall.id, MessageType::TargetNotAssigned);
             return;
         }
+        if (!bindings.resolveAttachments(mTarget->attachments(), scriptEngine, messages))
+            return;
         mUsedItems += mTarget->usedItems();
     }
 

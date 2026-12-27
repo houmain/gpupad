@@ -30,6 +30,7 @@ public:
     bool copy(GLContext &gl, GLTexture &source);
     bool swap(GLContext &gl, GLTexture &other);
     bool generateMipmaps(GLContext &context);
+    GLuint getView(GLContext &gl, TextureView view);
     GLuint getReadOnlyTextureId(GLContext &gl);
     GLuint getReadWriteTextureId(GLContext &gl);
     void beginDownload(GLContext &context);
@@ -40,9 +41,12 @@ private:
     void reload(GLContext &gl, bool forWriting);
     void createTexture(GLContext &gl);
     void upload(GLContext &gl);
+    bool uploadImmutable(GLContext &gl);
 
     GLBuffer *mTextureBuffer{};
     GLObject mTextureObject;
+    std::map<TextureView, GLObject> mViews;
+    int mStorageLevels{};
     GLuint64 mBindlessHandle{};
     bool mDownloaded{};
 };

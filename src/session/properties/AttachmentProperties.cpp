@@ -45,8 +45,6 @@ AttachmentProperties::AttachmentProperties(PropertiesEditor *propertiesEditor)
     mUi->stencilBackDepthFailOp->setModel(mUi->stencilFailOp->model());
     mUi->stencilBackDepthPassOp->setModel(mUi->stencilFailOp->model());
 
-    // TODO: set layer to -1 when disabled...
-    mUi->layered->setVisible(false);
 
     updateWidgets();
 }
@@ -133,8 +131,8 @@ void AttachmentProperties::addMappings(QDataWidgetMapper &mapper)
 void AttachmentProperties::updateWidgets()
 {
     auto kind = currentTextureKind();
-    setFormVisibility(mUi->formLayout, mUi->labelLevel, mUi->level, kind.color);
-    setFormVisibility(mUi->formLayout, mUi->labelLayer, mUi->layerWidget,
+    setFormVisibility(mUi->formLayout, mUi->labelLevel, mUi->level, true);
+    setFormVisibility(mUi->formLayout, mUi->labelLayer, mUi->layer,
         kind.array);
 
     setFormVisibility(mUi->formLayout, mUi->labelBlendColorEq,

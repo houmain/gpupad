@@ -161,6 +161,30 @@ bool TextureBase::swap(TextureBase &other)
     return true;
 }
 
+bool TextureView::overlaps(const TextureView &other) const
+{
+    return baseLevel < other.baseLevel + other.levelCount
+        && other.baseLevel < baseLevel + levelCount
+        && baseLayer < other.baseLayer + other.layerCount
+        && other.baseLayer < baseLayer + layerCount;
+}
+
+bool TextureBase::resolveView(TextureView &view)
+{
+    if (mTarget == Texture::Target::TargetBuffer)
+        return true;
+    reload(false);
+    const auto resolve = [](int base, int &count, int size) {
+        if (base < 0 || base >= size || count < 0 || count > size - base)
+            return false;
+        if (!count)
+            count = size - base;
+        return true;
+    };
+    return resolve(view.baseLevel, view.levelCount, levels())
+        && resolve(view.baseLayer, view.layerCount, layers());
+}
+
 bool TextureBase::canGenerateMipmaps() const
 {
     return mSamples == 1 && TextureData::canGenerateMipmaps(mTarget, mFormat);

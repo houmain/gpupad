@@ -3,6 +3,28 @@
 #include "scripting/ScriptEngine.h"
 #include <algorithm>
 
+bool Bindings::useView(ItemId id, TextureBase &texture, TextureView &view,
+    bool writable, MessageList &messages)
+{
+    if (!texture.resolveView(view)) {
+        messages.insert(id, MessageType::InvalidTextureView);
+        return false;
+    }
+    if (auto inspected = InspectedCall::current)
+        inspected->textureViews.insert(id, view);
+    for (const auto &access : accesses)
+        if (access.texture == &texture && (writable || access.writable)
+            && access.view.overlaps(view)) {
+            // Different stages can refer to the same binding.
+            if (id == access.id && view == access.view)
+                return true;
+            messages.insert(id, MessageType::OverlappingTextureViews);
+            return false;
+        }
+    accesses.push_back({ &texture, view, writable, id });
+    return true;
+}
+
 void Bindings::recordSource(ItemId id)
 {
     // Inline loops can reapply a binding in the same scope.

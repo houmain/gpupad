@@ -96,34 +96,35 @@ bool VKTexture::supportsAttachment(KDGpu::Device &device,
                 KDGpu::FormatFeatureFlagBit::ColorAttachmentBlendBit));
 }
 
-KDGpu::TextureView &VKTexture::getView(int level, int layer,
-    KDGpu::Format format)
+KDGpu::TextureView &VKTexture::getView(TextureView range, KDGpu::Format format)
 {
-    auto &view = mTextureViews[ViewOptions{
-        .level = level,
-        .layer = layer,
-        .format = format,
-    }];
-    if (!mTexture.isValid())
-        return view;
-
-    if (!view.isValid()) {
+    if (!range.levelCount)
+        range = { 0, levels(), 0, layers() };
+    auto &view = mTextureViews[{ range, format }];
+    if (mTexture.isValid() && !view.isValid()) {
         auto options = KDGpu::TextureViewOptions{
             .viewType = getKDViewType(mKind),
             .format = format,
             .range = { .aspectMask = aspectMask() },
         };
-        if (level >= 0) {
-            options.range.baseMipLevel = level;
-            options.range.levelCount = 1;
-        }
-        if (layer >= 0) {
-            options.range.baseArrayLayer = layer;
-            options.range.layerCount = 1;
-        }
+        options.range.baseMipLevel = range.baseLevel;
+        options.range.levelCount = range.levelCount;
+        options.range.baseArrayLayer = range.baseLayer * (mKind.cubeMap ? 6 : 1);
+        options.range.layerCount = vkArrayLayerCount(mKind, range.layerCount);
         view = mTexture.createView(options);
     }
     return view;
+}
+
+// A single layout for the entire image keeps disjoint views usable together.
+bool VKTexture::mixedUsage() const
+{
+    using U = KDGpu::TextureUsageFlagBits;
+    const auto sampled = mUsage.testFlag(U::SampledBit);
+    const auto storage = mUsage.testFlag(U::StorageBit);
+    const auto attachment = mUsage.testFlag(U::ColorAttachmentBit)
+        || mUsage.testFlag(U::DepthStencilAttachmentBit);
+    return (sampled && storage) || (attachment && (sampled || storage));
 }
 
 bool VKTexture::prepareSampledImage(VKContext &context)
@@ -132,7 +133,8 @@ bool VKTexture::prepareSampledImage(VKContext &context)
     createAndUpload(context);
 
     memoryBarrier(*context.commandRecorder,
-        KDGpu::TextureLayout::ShaderReadOnlyOptimal,
+        mixedUsage() ? KDGpu::TextureLayout::General
+                     : KDGpu::TextureLayout::ShaderReadOnlyOptimal,
         KDGpu::AccessFlagBit::MemoryReadBit,
         KDGpu::PipelineStageFlagBit::AllCommandsBit);
 
@@ -165,8 +167,9 @@ bool VKTexture::prepareAttachment(VKContext &context)
             ? KDGpu::TextureLayout::DepthStencilAttachmentOptimal
             : KDGpu::TextureLayout::ColorAttachmentOptimal);
 
-    memoryBarrier(*context.commandRecorder, layout,
-        KDGpu::AccessFlagBit::MemoryReadBit,
+    memoryBarrier(*context.commandRecorder,
+        mixedUsage() ? KDGpu::TextureLayout::General : layout,
+        KDGpu::AccessFlagBit::MemoryReadBit | KDGpu::AccessFlagBit::MemoryWriteBit,
         KDGpu::PipelineStageFlagBit::AllCommandsBit);
 
     return mTexture.isValid();
@@ -629,6 +632,9 @@ void VKTexture::memoryBarrier(KDGpu::CommandRecorder &commandRecorder,
     if (!mTexture.isValid())
         return;
 
+    if (layout == KDGpu::TextureLayout::General
+        && stage == KDGpu::PipelineStageFlagBit::AllCommandsBit)
+        accessMask = KDGpu::AccessFlagBit::MemoryReadBit | KDGpu::AccessFlagBit::MemoryWriteBit;
     commandRecorder.textureMemoryBarrier(KDGpu::TextureMemoryBarrierOptions{
         .srcStages = mCurrentStage,
         .srcMask = mCurrentAccessMask,

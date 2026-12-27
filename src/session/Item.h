@@ -196,8 +196,12 @@ struct Binding : Item
     ItemId blockId{ };
     ItemId accelerationStructureId{ };
     ItemId bindingSetId{ };
-    int level{ };
-    int layer{ -1 };
+    QString baseLevel{ "0" };
+    QString levelCount{ "0" };
+    QString baseLayer{ "0" };
+    QString layerCount{ "0" };
+    QString level{ "0" };
+    QString layer{ "-1" };
     QString subroutine;
     ImageFormat imageFormat{ ImageFormat::Internal };
 };
@@ -239,8 +243,8 @@ struct Attachment : Item
     using StencilOperation = ItemEnums2::StencilOperation;
 
     ItemId textureId{ };
-    int level{ };
-    int layer{ -1 };
+    QString level{ "0" };
+    QString layer{ "-1" };
 
     BlendEquation blendColorEq{ BlendEquation::Add };
     BlendFactor blendColorSource{ BlendFactor::One };

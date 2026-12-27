@@ -1,6 +1,7 @@
 #pragma once
 
 #include "session/Item.h"
+#include "TextureBase.h"
 #include "message/Message.h"
 #include <QJsonArray>
 #include <QJsonObject>
@@ -86,6 +87,7 @@ struct InspectedCall
     std::optional<double> duration;
     QSet<ItemId> usedBindings;
     QSet<ItemId> sampledBindings;
+    QHash<ItemId, TextureView> textureViews;
     QSet<MessageId> messageIds;
 
     ItemId programId() const { return resources.values.programId; }

@@ -152,7 +152,7 @@ bool GLTarget::updateAttachments(GLContext &gl)
     for (auto &attachment : mAttachments)
         if (auto texture = attachment.texture) {
             const auto textureId = texture->getReadWriteTextureId(gl);
-            if (attachment.attachedTextureId == textureId)
+            if (attachment.attachedTextureId == textureId && attachment.attachedView == attachment.view)
                 continue;
 
             const auto kind = texture->kind();
@@ -168,15 +168,16 @@ bool GLTarget::updateAttachments(GLContext &gl)
             if (kind.stencil && std::exchange(hasStencil, true))
                 return false;
 
-            if (kind.array && attachment.layer >= 0) {
+            if (kind.array && attachment.view.layerCount == 1) {
                 gl.glFramebufferTextureLayer(GL_FRAMEBUFFER,
-                    attachment.attachmentPoint, textureId, attachment.level,
-                    attachment.layer);
+                    attachment.attachmentPoint, textureId, attachment.view.baseLevel,
+                    attachment.view.baseLayer);
             } else {
                 gl.glFramebufferTexture(GL_FRAMEBUFFER,
-                    attachment.attachmentPoint, textureId, attachment.level);
+                    attachment.attachmentPoint, textureId, attachment.view.baseLevel);
             }
             attachment.attachedTextureId = textureId;
+            attachment.attachedView = attachment.view;
         }
     return true;
 }
@@ -210,9 +211,9 @@ void GLTarget::applyStates(GLContext &gl)
         for (const GLAttachment &attachment : std::as_const(mAttachments))
             if (auto texture = attachment.texture) {
                 const auto width =
-                    std::max(texture->width() >> attachment.level, 1);
+                    std::max(texture->width() >> attachment.view.baseLevel, 1);
                 const auto height =
-                    std::max(texture->height() >> attachment.level, 1);
+                    std::max(texture->height() >> attachment.view.baseLevel, 1);
                 minWidth = (!minWidth ? width : std::min(minWidth, width));
                 minHeight = (!minHeight ? height : std::min(minHeight, height));
                 applyAttachmentStates(gl, attachment);

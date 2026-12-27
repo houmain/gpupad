@@ -26,7 +26,7 @@ public:
     KDGpu::TextureLayout currentLayout() const { return mCurrentLayout; }
     KDGpu::TextureAspectFlagBits aspectMask() const;
 
-    KDGpu::TextureView &getView(int level = -1, int layer = -1,
+    KDGpu::TextureView &getView(TextureView range = {},
         KDGpu::Format format = KDGpu::Format::UNDEFINED);
     bool prepareSampledImage(VKContext &context);
     bool prepareStorageImage(VKContext &context);
@@ -48,19 +48,7 @@ public:
 
 private:
     bool generateLevels(VKContext &context);
-    struct ViewOptions
-    {
-        int level;
-        int layer;
-        KDGpu::Format format;
-
-        friend bool operator<(const ViewOptions &a, const ViewOptions &b)
-        {
-            return std::tie(a.level, a.layer, a.format)
-                < std::tie(b.level, b.layer, b.format);
-        }
-    };
-
+    bool mixedUsage() const;
     KDGpu::Format getVkFormat(KDGpu::Device &device);
     void createAndUpload(VKContext &context);
     void memoryBarrier(KDGpu::CommandRecorder &commandRecorder,
@@ -74,7 +62,7 @@ private:
     KDGpu::Texture mTexture;
     KDGpu::Texture mResolveTexture;
     KDGpu::Buffer mDownloadBuffer;
-    std::map<ViewOptions, KDGpu::TextureView> mTextureViews;
+    std::map<std::pair<TextureView, KDGpu::Format>, KDGpu::TextureView> mTextureViews;
     KDGpu::TextureLayout mCurrentLayout{};
     KDGpu::AccessFlags mCurrentAccessMask{};
     KDGpu::PipelineStageFlags mCurrentStage{};

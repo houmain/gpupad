@@ -58,7 +58,7 @@
       </widget>
      </item>
      <item row="2" column="1">
-      <widget class="QSpinBox" name="level"/>
+      <widget class="ExpressionLineEdit" name="level"/>
      </item>
      <item row="3" column="0">
       <widget class="QLabel" name="labelLayer">
@@ -68,44 +68,8 @@
       </widget>
      </item>
      <item row="3" column="1">
-      <widget class="QWidget" name="layerWidget" native="true">
-       <layout class="QHBoxLayout" name="horizontalLayout">
-        <property name="leftMargin">
-         <number>0</number>
-        </property>
-        <property name="topMargin">
-         <number>0</number>
-        </property>
-        <property name="rightMargin">
-         <number>0</number>
-        </property>
-        <property name="bottomMargin">
-         <number>0</number>
-        </property>
-        <item>
-         <widget class="QCheckBox" name="layered">
-          <property name="minimumSize">
-           <size>
-            <width>0</width>
-            <height>24</height>
-           </size>
-          </property>
-         </widget>
-        </item>
-        <item>
-         <widget class="QSpinBox" name="layer">
-          <property name="sizePolicy">
-           <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
-            <horstretch>0</horstretch>
-            <verstretch>0</verstretch>
-           </sizepolicy>
-          </property>
-          <property name="minimum">
-           <number>-1</number>
-          </property>
-         </widget>
-        </item>
-       </layout>
+      <widget class="ExpressionLineEdit" name="layer">
+       <property name="toolTip"><string>Use -1 for all layers.</string></property>
       </widget>
      </item>
      <item row="4" column="0">
@@ -607,6 +571,11 @@
    <extends>QWidget</extends>
    <header>widgets//ColorMask.h</header>
    <container>1</container>
+  </customwidget>
+  <customwidget>
+   <class>ExpressionLineEdit</class>
+   <extends>QLineEdit</extends>
+   <header>widgets/ExpressionLineEdit.h</header>
   </customwidget>
  </customwidgets>
  <resources/>

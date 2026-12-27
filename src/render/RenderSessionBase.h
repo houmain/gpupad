@@ -5,10 +5,11 @@
 #include "CallPlan.h"
 #include "RenderTask.h"
 #include "message/MessageList.h"
-#include "TextureData.h"
+#include "TextureBase.h"
 #include "ShareHandle.h"
 #include "session/SessionModel.h"
 #include "scripting/IScriptRenderSession.h"
+#include "scripting/ScriptEngine.h"
 #include "scripting/ScriptSession.h"
 #include <map>
 #include <functional>
@@ -19,7 +20,6 @@
 #include <QMutex>
 #include <QStack>
 
-class TextureBase;
 struct InspectorSnapshot;
 struct InspectedCall;
 class MediaFrameWriter;
@@ -36,6 +36,7 @@ struct TextureBinding
     ItemId bindingItemId;
     TextureBase *texture;
     const Sampler *sampler;
+    TextureView view;
 };
 
 struct SamplerBinding
@@ -94,6 +95,32 @@ struct Bindings
     QList<ItemId> sources;
 
     void recordSource(ItemId id);
+
+    struct Access
+    {
+        TextureBase *texture;
+        TextureView view;
+        bool writable;
+        ItemId id;
+    };
+    std::vector<Access> accesses;
+    bool useView(ItemId id, TextureBase &texture, TextureView &view,
+        bool writable, MessageList &messages);
+
+    template <typename Attachments>
+    bool resolveAttachments(Attachments &attachments, ScriptEngine &engine,
+        MessageList &messages)
+    {
+        for (auto &a : attachments) {
+            if (!a.texture)
+                continue;
+            a.view = TextureView::image(engine.evaluateInt(a.level, a.id),
+                engine.evaluateInt(a.layer, a.id));
+            if (!useView(a.id, *a.texture, a.view, true, messages))
+                return false;
+        }
+        return true;
+    }
 };
 
 struct BindingState

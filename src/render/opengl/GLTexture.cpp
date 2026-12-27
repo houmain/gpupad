@@ -359,6 +359,8 @@ bool GLTexture::swap(GLContext &gl, GLTexture &other)
 
     std::swap(mTextureBuffer, other.mTextureBuffer);
     std::swap(mTextureObject, other.mTextureObject);
+    std::swap(mViews, other.mViews);
+    std::swap(mStorageLevels, other.mStorageLevels);
     std::swap(mShareHandle, other.mShareHandle);
     std::swap(mBindlessHandle, other.mBindlessHandle);
     return true;
@@ -393,6 +395,11 @@ void GLTexture::reload(GLContext &gl, bool forWriting)
 
     TextureBase::reload(forWriting);
 
+    if (mStorageLevels && mStorageLevels != levels()) {
+        mViews.clear();
+        mTextureObject.reset();
+        mStorageLevels = 0;
+    }
     // set multisample target
     mTarget = mData.getTarget(mSamples);
 }
@@ -427,13 +434,80 @@ void GLTexture::createTexture(GLContext &gl)
     });
 }
 
+// Texture views require immutable storage. The KTX GL loader uses glTexImage.
+bool GLTexture::uploadImmutable(GLContext &gl)
+{
+    const auto slices = mLayers * mData.faces();
+    if (!mStorageLevels) {
+        gl.glBindTexture(mTarget, mTextureObject);
+        if (mTarget == TT::Target1D)
+            gl.glTextureStorage1D(mTextureObject, levels(), mFormat, mWidth);
+        else if (mTarget == TT::Target1DArray || mTarget == TT::Target2D
+            || mTarget == TT::TargetCubeMap)
+            gl.glTextureStorage2D(mTextureObject, levels(), mFormat, mWidth,
+                mTarget == TT::Target1DArray ? slices : mHeight);
+        else
+            gl.glTextureStorage3D(mTextureObject, levels(), mFormat, mWidth,
+                mHeight, mKind.array ? slices : mDepth);
+        mStorageLevels = levels();
+    }
+
+    for (auto i = 0; i < levels(); ++i) {
+        const auto w = mData.getLevelWidth(i);
+        const auto h = mTarget == TT::Target1DArray ? slices : mData.getLevelHeight(i);
+        const auto d = mTarget == TT::Target1DArray ? 1 : mData.getLevelDepth(i) * slices;
+        const auto data = mData.getData(i, 0, 0);
+        const auto size = mData.getLevelSize(i);
+        const auto format = mData.pixelFormat();
+        const auto type = mData.pixelType();
+        if (mTarget == TT::Target1D) {
+            if (mData.isCompressed())
+                gl.glCompressedTextureSubImage1D(mTextureObject, i, 0, w, mFormat, size, data);
+            else
+                gl.glTextureSubImage1D(mTextureObject, i, 0, w, format, type, data);
+        } else if (mTarget == TT::Target1DArray || mTarget == TT::Target2D) {
+            if (mData.isCompressed())
+                gl.glCompressedTextureSubImage2D(mTextureObject, i, 0, 0, w, h, mFormat, size, data);
+            else
+                gl.glTextureSubImage2D(mTextureObject, i, 0, 0, w, h, format, type, data);
+        } else {
+            if (mData.isCompressed())
+                gl.glCompressedTextureSubImage3D(mTextureObject, i, 0, 0, 0, w, h, d, mFormat, size, data);
+            else
+                gl.glTextureSubImage3D(mTextureObject, i, 0, 0, 0, w, h, d, format, type, data);
+        }
+    }
+    return gl.glGetError() == GL_NO_ERROR;
+}
+
+GLuint GLTexture::getView(GLContext &gl, TextureView view)
+{
+    const auto id = getReadOnlyTextureId(gl);
+    if (view.levelCount == levels() && view.layerCount == layers())
+        return id;
+    auto &object = mViews[view];
+    if (!object) {
+        auto name = GLuint{};
+        gl.glGenTextures(1, &name);
+        const auto faces = mData.faces();
+        gl.glTextureView(name, mTarget, id, mFormat, view.baseLevel,
+            view.levelCount, view.baseLayer * faces, view.layerCount * faces);
+        object = GLObject(&gl, name, [](GLContext &gl, GLuint texture) {
+            gl.glDeleteTextures(1, &texture);
+        });
+    }
+    return object;
+}
+
 void GLTexture::upload(GLContext &gl)
 {
     if (!mSystemCopyModified)
         return;
 
     auto textureId = static_cast<GLuint>(mTextureObject);
-    if (!upload(gl, mData, mTarget, mSamples, &textureId)) {
+    const auto immutable = mSamples == 1 && (levels() > 1 || mKind.array);
+    if (!(immutable ? uploadImmutable(gl)
+                    : upload(gl, mData, mTarget, mSamples, &textureId))) {
         mMessages.insert(mItemId, MessageType::UploadingImageFailed);
         return;
     }

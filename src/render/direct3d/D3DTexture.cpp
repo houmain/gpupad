@@ -24,9 +24,11 @@ namespace {
         case T::TargetBuffer:  return D3D12_SRV_DIMENSION_BUFFER;
         case T::Target1D:      return D3D12_SRV_DIMENSION_TEXTURE1D;
         case T::Target1DArray: return D3D12_SRV_DIMENSION_TEXTURE1DARRAY;
+        case T::Target2DMultisample:
         case T::Target2D:
             return (samples <= 1 ? D3D12_SRV_DIMENSION_TEXTURE2D
                                  : D3D12_SRV_DIMENSION_TEXTURE2DMS);
+        case T::Target2DMultisampleArray:
         case T::Target2DArray:
             return (samples <= 1 ? D3D12_SRV_DIMENSION_TEXTURE2DARRAY
                                  : D3D12_SRV_DIMENSION_TEXTURE2DMSARRAY);
@@ -47,9 +49,13 @@ namespace {
         case T::TargetBuffer:  return D3D12_UAV_DIMENSION_BUFFER;
         case T::Target1D:      return D3D12_UAV_DIMENSION_TEXTURE1D;
         case T::Target1DArray: return D3D12_UAV_DIMENSION_TEXTURE1DARRAY;
+        case T::Target2DMultisample:
         case T::Target2D:
             return (samples <= 1 ? D3D12_UAV_DIMENSION_TEXTURE2D
                                  : D3D12_UAV_DIMENSION_TEXTURE2DMS);
+        case T::TargetCubeMap:
+        case T::TargetCubeMapArray:
+        case T::Target2DMultisampleArray:
         case T::Target2DArray:
             return (samples <= 1 ? D3D12_UAV_DIMENSION_TEXTURE2DARRAY
                                  : D3D12_UAV_DIMENSION_TEXTURE2DMSARRAY);
@@ -67,9 +73,13 @@ namespace {
         case T::TargetBuffer:  return D3D12_RTV_DIMENSION_BUFFER;
         case T::Target1D:      return D3D12_RTV_DIMENSION_TEXTURE1D;
         case T::Target1DArray: return D3D12_RTV_DIMENSION_TEXTURE1DARRAY;
+        case T::Target2DMultisample:
         case T::Target2D:
             return (samples <= 1 ? D3D12_RTV_DIMENSION_TEXTURE2D
                                  : D3D12_RTV_DIMENSION_TEXTURE2DMS);
+        case T::TargetCubeMap:
+        case T::TargetCubeMapArray:
+        case T::Target2DMultisampleArray:
         case T::Target2DArray:
             return (samples <= 1 ? D3D12_RTV_DIMENSION_TEXTURE2DARRAY
                                  : D3D12_RTV_DIMENSION_TEXTURE2DMSARRAY);
@@ -85,9 +95,13 @@ namespace {
         switch (target) {
         case T::Target1D:      return D3D12_DSV_DIMENSION_TEXTURE1D;
         case T::Target1DArray: return D3D12_DSV_DIMENSION_TEXTURE1DARRAY;
+        case T::Target2DMultisample:
         case T::Target2D:
             return (samples <= 1 ? D3D12_DSV_DIMENSION_TEXTURE2D
                                  : D3D12_DSV_DIMENSION_TEXTURE2DMS);
+        case T::TargetCubeMap:
+        case T::TargetCubeMapArray:
+        case T::Target2DMultisampleArray:
         case T::Target2DArray:
             return (samples <= 1 ? D3D12_DSV_DIMENSION_TEXTURE2DARRAY
                                  : D3D12_DSV_DIMENSION_TEXTURE2DMSARRAY);
@@ -119,140 +133,157 @@ D3DTexture::~D3DTexture()
     mShareHandle.reset();
 }
 
-D3D12_SHADER_RESOURCE_VIEW_DESC D3DTexture::shaderResourceViewDesc() const
+D3D12_SHADER_RESOURCE_VIEW_DESC D3DTexture::shaderResourceViewDesc(
+    TextureView view) const
 {
     auto desc = D3D12_SHADER_RESOURCE_VIEW_DESC{
         .Format = toDXGIShaderResourceFormat(mFormat),
         .ViewDimension = toSRVDimension(mTarget, mSamples),
         .Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING,
     };
+    const auto level = static_cast<UINT>(view.baseLevel);
+    const auto faces = mKind.cubeMap ? 6u : 1u;
+    const auto first = view.baseLayer * faces;
+    const auto count = (view.layerCount ? view.layerCount : layers()) * faces;
+    const auto mips = static_cast<UINT>(view.levelCount);
     switch (desc.ViewDimension) {
-
     case D3D12_SRV_DIMENSION_TEXTURE1D:
-        desc.Texture1D = { .MipLevels = ~UINT{ 0 } };
+        desc.Texture1D = { level, mips };
         break;
     case D3D12_SRV_DIMENSION_TEXTURE1DARRAY:
-        desc.Texture1DArray = { .MipLevels = ~UINT{ 0 } };
+        desc.Texture1DArray = { level, mips, first, count };
         break;
     case D3D12_SRV_DIMENSION_TEXTURE2D:
-        desc.Texture2D = { .MipLevels = ~UINT{ 0 } };
+        desc.Texture2D = { level, mips };
         break;
     case D3D12_SRV_DIMENSION_TEXTURE2DARRAY:
-        desc.Texture2DArray = { .MipLevels = ~UINT{ 0 } };
+        desc.Texture2DArray = { level, mips, first, count };
         break;
-    case D3D12_SRV_DIMENSION_TEXTURE2DMS:
-    case D3D12_SRV_DIMENSION_TEXTURE2DMSARRAY: break;
+    case D3D12_SRV_DIMENSION_TEXTURE2DMS: break;
+    case D3D12_SRV_DIMENSION_TEXTURE2DMSARRAY:
+        desc.Texture2DMSArray = { first, count };
+        break;
     case D3D12_SRV_DIMENSION_TEXTURE3D:
-        desc.Texture3D = { .MipLevels = ~UINT{ 0 } };
+        desc.Texture3D = { level, mips };
         break;
     case D3D12_SRV_DIMENSION_TEXTURECUBE:
-        desc.TextureCube = { .MipLevels = ~UINT{ 0 } };
+        desc.TextureCube = { level, mips };
         break;
     case D3D12_SRV_DIMENSION_TEXTURECUBEARRAY:
-        desc.TextureCubeArray = { .MipLevels = ~UINT{ 0 } };
+        desc.TextureCubeArray = { level, mips, first, static_cast<UINT>(view.layerCount) };
         break;
-    default: Q_ASSERT(!"not handled");
+    default: break;
     }
     return desc;
 }
 
 D3D12_UNORDERED_ACCESS_VIEW_DESC D3DTexture::unorderedAccessViewDesc(
-    int level) const
+    TextureView view) const
 {
     auto desc = D3D12_UNORDERED_ACCESS_VIEW_DESC{
         .Format = toDXGIFormat(mFormat),
         .ViewDimension = toUAVDimension(mTarget, mSamples),
     };
+    const auto level = static_cast<UINT>(view.baseLevel);
+    const auto faces = mKind.cubeMap ? 6u : 1u;
+    const auto first = view.baseLayer * faces;
+    const auto count = (view.layerCount ? view.layerCount : layers()) * faces;
     switch (desc.ViewDimension) {
-    case D3D12_UAV_DIMENSION_TEXTURE1D: desc.Texture1D.MipSlice = level; break;
+    case D3D12_UAV_DIMENSION_TEXTURE1D:
+        desc.Texture1D = { level };
+        break;
     case D3D12_UAV_DIMENSION_TEXTURE1DARRAY:
-        desc.Texture1DArray.MipSlice = level;
+        desc.Texture1DArray = { level, first, count };
         break;
-    case D3D12_UAV_DIMENSION_TEXTURE2D: desc.Texture2D.MipSlice = level; break;
+    case D3D12_UAV_DIMENSION_TEXTURE2D:
+        desc.Texture2D = { level };
+        break;
     case D3D12_UAV_DIMENSION_TEXTURE2DARRAY:
-        desc.Texture2DArray.MipSlice = level;
+        desc.Texture2DArray = { level, first, count };
         break;
-    case D3D12_UAV_DIMENSION_TEXTURE2DMS:
-    case D3D12_UAV_DIMENSION_TEXTURE2DMSARRAY: break;
+    case D3D12_UAV_DIMENSION_TEXTURE2DMS: break;
+    case D3D12_UAV_DIMENSION_TEXTURE2DMSARRAY:
+        desc.Texture2DMSArray = { first, count };
+        break;
     case D3D12_UAV_DIMENSION_TEXTURE3D:
-        desc.Texture3D = {
-            .MipSlice = static_cast<UINT>(level),
-            .WSize = ~UINT{ 0 },
-        };
+        desc.Texture3D = { level, 0, ~UINT{ 0 } };
         break;
-    default: Q_ASSERT(!"not handled");
+    default: break;
     }
     return desc;
 }
 
-D3D12_RENDER_TARGET_VIEW_DESC D3DTexture::renderTargetViewDesc() const
+D3D12_RENDER_TARGET_VIEW_DESC D3DTexture::renderTargetViewDesc(
+    TextureView view) const
 {
     auto desc = D3D12_RENDER_TARGET_VIEW_DESC{
         .Format = toDXGIFormat(mFormat),
         .ViewDimension = toRTVDimension(mTarget, mSamples),
     };
-    // TODO: select array slice
+    const auto level = static_cast<UINT>(view.baseLevel);
+    const auto faces = mKind.cubeMap ? 6u : 1u;
+    const auto first = view.baseLayer * faces;
+    const auto count = (view.layerCount ? view.layerCount : layers()) * faces;
     switch (desc.ViewDimension) {
-    case D3D12_RTV_DIMENSION_BUFFER:    desc.Buffer = { }; break;
-    case D3D12_RTV_DIMENSION_TEXTURE1D: desc.Texture1D = { }; break;
+    case D3D12_RTV_DIMENSION_TEXTURE1D:
+        desc.Texture1D = { level };
+        break;
     case D3D12_RTV_DIMENSION_TEXTURE1DARRAY:
-        desc.Texture1DArray = {
-            .ArraySize = static_cast<UINT>(-1),
-        };
+        desc.Texture1DArray = { level, first, count };
         break;
-    case D3D12_RTV_DIMENSION_TEXTURE2D: desc.Texture2D = { }; break;
+    case D3D12_RTV_DIMENSION_TEXTURE2D:
+        desc.Texture2D = { level };
+        break;
     case D3D12_RTV_DIMENSION_TEXTURE2DARRAY:
-        desc.Texture2DArray = {
-            .ArraySize = static_cast<UINT>(-1),
-        };
+        desc.Texture2DArray = { level, first, count };
         break;
-    case D3D12_RTV_DIMENSION_TEXTURE2DMS: desc.Texture2DMS = { }; break;
+    case D3D12_RTV_DIMENSION_TEXTURE2DMS: break;
     case D3D12_RTV_DIMENSION_TEXTURE2DMSARRAY:
-        desc.Texture2DMSArray = {
-            .ArraySize = static_cast<UINT>(-1),
-        };
+        desc.Texture2DMSArray = { first, count };
         break;
     case D3D12_RTV_DIMENSION_TEXTURE3D:
-        desc.Texture3D = {
-            .WSize = static_cast<UINT>(-1),
-        };
+        desc.Texture3D = { level, 0, ~UINT{ 0 } };
         break;
+    default: break;
     }
     return desc;
 }
 
-D3D12_DEPTH_STENCIL_VIEW_DESC D3DTexture::depthStencilViewDesc() const
+D3D12_DEPTH_STENCIL_VIEW_DESC D3DTexture::depthStencilViewDesc(
+    TextureView view) const
 {
     auto desc = D3D12_DEPTH_STENCIL_VIEW_DESC{
         .Format = toDXGIFormat(mFormat),
         .ViewDimension = toDSVDimension(mTarget, mSamples),
     };
-    // TODO: select array slice
+    const auto level = static_cast<UINT>(view.baseLevel);
+    const auto faces = mKind.cubeMap ? 6u : 1u;
+    const auto first = view.baseLayer * faces;
+    const auto count = (view.layerCount ? view.layerCount : layers()) * faces;
     switch (desc.ViewDimension) {
-    case D3D12_DSV_DIMENSION_TEXTURE1D: desc.Texture1D = { }; break;
+    case D3D12_DSV_DIMENSION_TEXTURE1D:
+        desc.Texture1D = { level };
+        break;
     case D3D12_DSV_DIMENSION_TEXTURE1DARRAY:
-        desc.Texture1DArray = {
-            .ArraySize = static_cast<UINT>(-1),
-        };
+        desc.Texture1DArray = { level, first, count };
         break;
-    case D3D12_DSV_DIMENSION_TEXTURE2D: desc.Texture2D = { }; break;
+    case D3D12_DSV_DIMENSION_TEXTURE2D:
+        desc.Texture2D = { level };
+        break;
     case D3D12_DSV_DIMENSION_TEXTURE2DARRAY:
-        desc.Texture2DArray = {
-            .ArraySize = static_cast<UINT>(-1),
-        };
+        desc.Texture2DArray = { level, first, count };
         break;
-    case D3D12_DSV_DIMENSION_TEXTURE2DMS: desc.Texture2DMS = { }; break;
+    case D3D12_DSV_DIMENSION_TEXTURE2DMS: break;
     case D3D12_DSV_DIMENSION_TEXTURE2DMSARRAY:
-        desc.Texture2DMSArray = {
-            .ArraySize = static_cast<UINT>(-1),
-        };
+        desc.Texture2DMSArray = { first, count };
         break;
+    default: break;
     }
     return desc;
 }
 
 void D3DTexture::prepareShaderResourceView(D3DContext &context,
-    D3D12_CPU_DESCRIPTOR_HANDLE descriptor)
+    D3D12_CPU_DESCRIPTOR_HANDLE descriptor, TextureView view)
 {
     if (mTextureBuffer) {
         const auto texelSize = getTextureStride(mFormat);
@@ -264,14 +295,14 @@ void D3DTexture::prepareShaderResourceView(D3DContext &context,
     reload(false);
     create(context);
     upload(context);
-    resourceBarrier(context, D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE);
+    resourceBarrier(context, D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE, view);
 
-    const auto srvDesc = shaderResourceViewDesc();
+    const auto srvDesc = shaderResourceViewDesc(view);
     context.device.CreateShaderResourceView(resource(), &srvDesc, descriptor);
 }
 
 void D3DTexture::prepareUnorderedAccessView(D3DContext &context,
-    D3D12_CPU_DESCRIPTOR_HANDLE descriptor, int level)
+    D3D12_CPU_DESCRIPTOR_HANDLE descriptor, TextureView view)
 {
     if (mTextureBuffer) {
         const auto texelSize = getTextureStride(mFormat);
@@ -283,9 +314,9 @@ void D3DTexture::prepareUnorderedAccessView(D3DContext &context,
     reload(true);
     create(context);
     upload(context);
-    resourceBarrier(context, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+    resourceBarrier(context, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, view);
 
-    const auto uavDesc = unorderedAccessViewDesc(level);
+    const auto uavDesc = unorderedAccessViewDesc(view);
     context.device.CreateUnorderedAccessView(resource(), nullptr, &uavDesc,
         descriptor);
 
@@ -293,21 +324,22 @@ void D3DTexture::prepareUnorderedAccessView(D3DContext &context,
     mData.setRowOrder(TextureData::RowOrder::TopToBottom);
 }
 
-void D3DTexture::prepareRenderTargetView(D3DContext &context)
+void D3DTexture::prepareRenderTargetView(D3DContext &context, TextureView view)
 {
     reload(true);
     create(context);
-    resourceBarrier(context, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    upload(context);
+    resourceBarrier(context, D3D12_RESOURCE_STATE_RENDER_TARGET, view);
     mSystemCopyModified = false;
     mDeviceCopyModified = true;
     mData.setRowOrder(TextureData::RowOrder::TopToBottom);
 }
 
-void D3DTexture::prepareDepthStencilView(D3DContext &context)
+void D3DTexture::prepareDepthStencilView(D3DContext &context, TextureView view)
 {
     reload(true);
     create(context);
-    resourceBarrier(context, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+    resourceBarrier(context, D3D12_RESOURCE_STATE_DEPTH_WRITE, view);
     mSystemCopyModified = false;
     mDeviceCopyModified = true;
     mData.setRowOrder(TextureData::RowOrder::TopToBottom);
@@ -453,6 +485,7 @@ bool D3DTexture::swap(D3DContext &context, D3DTexture &other)
     std::swap(mResource, other.mResource);
     std::swap(mShareHandle, other.mShareHandle);
     std::swap(mCurrentState, other.mCurrentState);
+    std::swap(mSubresourceStates, other.mSubresourceStates);
     std::swap(mClearValue, other.mClearValue);
     return true;
 }
@@ -688,20 +721,43 @@ bool D3DTexture::finishDownload()
 }
 
 void D3DTexture::resourceBarrier(D3DContext &context,
-    D3D12_RESOURCE_STATES state)
+    D3D12_RESOURCE_STATES state, TextureView view)
 {
     if (!mResource)
         return;
 
-    if (state == mCurrentState) {
-        if (state == D3D12_RESOURCE_STATE_UNORDERED_ACCESS) {
-            const auto barrier = CD3DX12_RESOURCE_BARRIER::UAV(resource());
-            context.graphicsCommandList->ResourceBarrier(1, &barrier);
+    const auto transition = [&](D3D12_RESOURCE_STATES &before, UINT index) {
+        if (before == state)
+            return;
+        const auto barrier = CD3DX12_RESOURCE_BARRIER::Transition(resource(),
+            before, state, index);
+        context.graphicsCommandList->ResourceBarrier(1, &barrier);
+        before = state;
+    };
+    if (state == D3D12_RESOURCE_STATE_UNORDERED_ACCESS) {
+        const auto barrier = CD3DX12_RESOURCE_BARRIER::UAV(resource());
+        context.graphicsCommandList->ResourceBarrier(1, &barrier);
+    }
+
+    const auto whole = !view.levelCount
+        || (view.levelCount == levels() && view.layerCount == layers());
+    if (whole && mSubresourceStates.empty()) {
+        transition(mCurrentState, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES);
+        return;
+    }
+    const auto faces = mKind.cubeMap ? 6 : 1;
+    if (whole)
+        view = { 0, levels(), 0, layers() };
+    if (mSubresourceStates.empty())
+        mSubresourceStates.resize(levels() * layers() * faces, mCurrentState);
+    for (auto layer = view.baseLayer * faces;
+         layer < (view.baseLayer + view.layerCount) * faces; ++layer)
+        for (auto i = 0; i < view.levelCount; ++i) {
+            const auto index = layer * levels() + view.baseLevel + i;
+            transition(mSubresourceStates[index], index);
         }
-    } else {
-        const auto transition = CD3DX12_RESOURCE_BARRIER::Transition(resource(),
-            mCurrentState, state);
-        context.graphicsCommandList->ResourceBarrier(1, &transition);
+    if (whole) {
         mCurrentState = state;
+        mSubresourceStates.clear();
     }
 }

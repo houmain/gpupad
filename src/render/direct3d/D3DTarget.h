@@ -7,8 +7,8 @@ class D3DTarget
 {
 public:
     D3DTarget(const Target &target, D3DRenderSession &renderSession);
+    auto &attachments() { return mAttachments; }
     void setTexture(int index, D3DTexture *texture);
-    bool hasAttachment(const D3DTexture *texture) const;
     const QSet<ItemId> &usedItems() const { return mUsedItems; };
     bool setupPipelineState(D3DContext &context,
         D3D12_GRAPHICS_PIPELINE_STATE_DESC &state);
@@ -17,6 +17,7 @@ public:
 private:
     struct D3DAttachment : Attachment
     {
+        TextureView view;
         D3DTexture *texture{};
     };
 

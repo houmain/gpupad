@@ -6,6 +6,7 @@ class GLTarget
 {
 public:
     GLTarget(const Target &target, GLRenderSession &renderSession);
+    auto &attachments() { return mAttachments; }
     void setTexture(int index, GLTexture *texture);
 
     bool bind(GLContext &gl);
@@ -15,9 +16,11 @@ public:
 private:
     struct GLAttachment : Attachment
     {
+        TextureView view;
         GLTexture *texture{};
         GLenum attachmentPoint{};
         GLuint attachedTextureId{};
+        TextureView attachedView;
     };
 
     bool create(GLContext &gl);

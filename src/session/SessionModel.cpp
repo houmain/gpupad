@@ -962,6 +962,10 @@ bool SessionModel::shouldSerializeColumn(const Item &item,
         result &= (column != BindingValues || uniform);
         result &= (column != BindingTextureId || image || texture);
         result &= (column != BindingSamplerId || texture || sampler);
+        result &= (column != BindingBaseLevel || texture);
+        result &= (column != BindingLevelCount || texture);
+        result &= (column != BindingBaseLayer || texture);
+        result &= (column != BindingLayerCount || texture);
         result &= (column != BindingLevel || image);
         result &= (column != BindingLayer || image);
         result &= (column != BindingImageFormat || image || textureBuffer);

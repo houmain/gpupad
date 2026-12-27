@@ -814,7 +814,12 @@ bool D3DPipeline::setDescriptors(D3DContext &context,
                         auto texture =
                             static_cast<D3DTexture *>(textureBinding->texture);
                         mUsedItems += texture->itemId();
-                        texture->prepareShaderResourceView(context, descriptor);
+                        auto view = textureBinding->view;
+                        if (mBindings.useView(textureBinding->bindingItemId,
+                                *texture, view, false, mMessages))
+                            texture->prepareShaderResourceView(context, descriptor, view);
+                        else
+                            canRender = false;
                     }
                     descriptor.Offset(1, context.descriptorSize);
                 }
@@ -841,8 +846,12 @@ bool D3DPipeline::setDescriptors(D3DContext &context,
                     auto texture =
                         static_cast<D3DTexture *>(imageBinding->texture);
                     addWritableBuffer(texture->textureBuffer());
-                    texture->prepareUnorderedAccessView(context, descriptor,
-                        imageBinding->level);
+                    auto view = TextureView::image(imageBinding->level, imageBinding->layer);
+                    if (mBindings.useView(imageBinding->bindingItemId,
+                            *texture, view, true, mMessages))
+                        texture->prepareUnorderedAccessView(context, descriptor, view);
+                    else
+                        canRender = false;
                     descriptor.Offset(1, context.descriptorSize);
                 }
                 break;

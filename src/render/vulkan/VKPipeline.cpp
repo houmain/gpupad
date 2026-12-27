@@ -955,8 +955,9 @@ MessageType VKPipeline::updateBindings(VKContext &context,
         if (!binding || !binding->texture)
             return MessageType::TextureNotSet;
         const auto texture = static_cast<VKTexture *>(binding->texture);
-        if (mTarget && mTarget->hasAttachment(texture))
-            return MessageType::CantSampleAttachment;
+        auto view = binding->view;
+        if (!mBindings.useView(binding->bindingItemId, *texture, view, false, mMessages))
+            return MessageType::TextureNotSet;
         if (!texture->prepareSampledImage(context))
             return MessageType::TextureNotSet;
         mUsedItems += texture->itemId();
@@ -967,7 +968,8 @@ MessageType VKPipeline::updateBindings(VKContext &context,
                 {
                     .binding = desc.binding,
                     .resource = KDGpu::TextureViewBinding{
-                        .textureView = texture->getView(),
+                        .textureView = texture->getView(view),
+                        .layout = texture->currentLayout(),
                     },
                     .arrayElement = arrayElement,
                 });
@@ -979,8 +981,9 @@ MessageType VKPipeline::updateBindings(VKContext &context,
                 {
                     .binding = desc.binding,
                     .resource = KDGpu::TextureViewSamplerBinding{
-                        .textureView = texture->getView(),
+                        .textureView = texture->getView(view),
                         .sampler = getSampler(context, *binding->sampler, texture),
+                        .layout = texture->currentLayout(),
                     },
                     .arrayElement = arrayElement,
                 });
@@ -994,7 +997,10 @@ MessageType VKPipeline::updateBindings(VKContext &context,
             return MessageType::ImageNotSet;
 
         const auto texture = static_cast<VKTexture *>(imageBinding->texture);
-        if (!texture || !texture->prepareStorageImage(context))
+        auto view = TextureView::image(imageBinding->level, imageBinding->layer);
+        if (!texture || !mBindings.useView(imageBinding->bindingItemId,
+                *texture, view, true, mMessages)
+            || !texture->prepareStorageImage(context))
             return MessageType::ImageNotSet;
 
         useBinding(imageBinding->bindingItemId);
@@ -1005,8 +1011,7 @@ MessageType VKPipeline::updateBindings(VKContext &context,
                 .binding = desc.binding,
                 .resource =
                     KDGpu::ImageBinding{
-                        .textureView = texture->getView(imageBinding->level,
-                            imageBinding->layer,
+                        .textureView = texture->getView(view,
                             toKDGpu(imageBinding->format)) },
                 .arrayElement = arrayElement,
             });

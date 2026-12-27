@@ -6,6 +6,7 @@ class VKTarget
 {
 public:
     VKTarget(const Target &target, VKRenderSession &renderSession);
+    auto &attachments() { return mAttachments; }
     void setTexture(int index, VKTexture *texture);
 
     bool validateAttachments(VKContext &context);
@@ -16,12 +17,12 @@ public:
     KDGpu::MultisampleOptions getMultisampleOptions();
     KDGpu::PrimitiveOptions getPrimitiveOptions();
 
-    bool hasAttachment(const VKTexture *texture) const;
     const QSet<ItemId> &usedItems() const { return mUsedItems; };
 
 private:
     struct VKAttachment : Attachment
     {
+        TextureView view;
         VKTexture *texture{};
     };
 

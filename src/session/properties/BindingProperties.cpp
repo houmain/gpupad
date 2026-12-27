@@ -148,8 +148,6 @@ BindingProperties::BindingProperties(PropertiesEditor *propertiesEditor)
                 return mPropertiesEditor.getItemName(id.toInt());
             });
 
-    // TODO: set layer to -1 when disabled...
-    mUi->layered->setVisible(false);
 
     updateWidgets();
 }
@@ -169,6 +167,10 @@ void BindingProperties::addMappings(QDataWidgetMapper &mapper)
     mapper.addMapping(mUi->bindingSet, SessionModel::BindingBindingSetId);
     mapper.addMapping(mUi->accelerationStructure,
         SessionModel::BindingAccelerationStructureId);
+    mapper.addMapping(mUi->baseLevel, SessionModel::BindingBaseLevel);
+    mapper.addMapping(mUi->levelCount, SessionModel::BindingLevelCount);
+    mapper.addMapping(mUi->baseLayer, SessionModel::BindingBaseLayer);
+    mapper.addMapping(mUi->layerCount, SessionModel::BindingLayerCount);
     mapper.addMapping(mUi->level, SessionModel::BindingLevel);
     mapper.addMapping(mUi->layer, SessionModel::BindingLayer);
     mapper.addMapping(mUi->sampler, SessionModel::BindingSamplerId);
@@ -274,11 +276,13 @@ void BindingProperties::updateWidgets()
     setFormVisibility(mUi->formLayout, mUi->labelAccelerationStructure,
         mUi->accelerationStructure, accelerationStructure);
 
-    const auto textureKind = (image ? currentTextureKind() : TextureKind{ });
+    const auto array = currentTextureKind().array;
+    setFormVisibility(mUi->formLayout, mUi->labelBaseLevel, mUi->baseLevel, texture);
+    setFormVisibility(mUi->formLayout, mUi->labelLevelCount, mUi->levelCount, texture);
+    setFormVisibility(mUi->formLayout, mUi->labelBaseLayer, mUi->baseLayer, texture && array);
+    setFormVisibility(mUi->formLayout, mUi->labelLayerCount, mUi->layerCount, texture && array);
     setFormVisibility(mUi->formLayout, mUi->labelLevel, mUi->level, image);
-    setFormVisibility(mUi->formLayout, mUi->labelLayer, mUi->layerWidget,
-        textureKind.array || textureKind.dimensions == 3
-            || textureKind.cubeMap);
+    setFormVisibility(mUi->formLayout, mUi->labelLayer, mUi->layer, image && array);
 
     auto stride = 0;
     if (image)

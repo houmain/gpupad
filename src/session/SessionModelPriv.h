@@ -68,6 +68,10 @@
     ADD(BindingBlockId, Binding, blockId)                                     \
     ADD(BindingAccelerationStructureId, Binding, accelerationStructureId)     \
     ADD(BindingBindingSetId, Binding, bindingSetId)                           \
+    ADD(BindingBaseLevel, Binding, baseLevel)                                 \
+    ADD(BindingLevelCount, Binding, levelCount)                               \
+    ADD(BindingBaseLayer, Binding, baseLayer)                                 \
+    ADD(BindingLayerCount, Binding, layerCount)                               \
     ADD(BindingLevel, Binding, level)                                         \
     ADD(BindingLayer, Binding, layer)                                         \
     ADD(BindingImageFormat, Binding, imageFormat)                             \

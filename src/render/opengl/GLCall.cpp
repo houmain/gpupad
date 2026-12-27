@@ -201,7 +201,9 @@ void GLCall::execute(GLContext &context, Bindings &&bindings,
             }
             // Creating a target attachment may bind its texture on the active
             // texture unit. Do that before sampler bindings are installed.
-            if (mKind.draw && mTarget && !mTarget->bind(context)) {
+            if (mKind.draw && mTarget
+                && (!bindings.resolveAttachments(mTarget->attachments(), scriptEngine, messages)
+                    || !mTarget->bind(context))) {
                 mProgram->unbind(context);
                 return;
             }
@@ -676,7 +678,10 @@ MessageType GLCall::applyBinding(const SpvReflectDescriptorBinding &desc,
 
         const auto unit = desc.binding + arrayElement;
         gl.glActiveTexture(GL_TEXTURE0 + unit);
-        gl.glBindTexture(texture.target(), texture.getReadOnlyTextureId(gl));
+        auto view = binding->view;
+        if (!mBindings.useView(binding->bindingItemId, texture, view, false, mMessages))
+            return MessageType::TextureNotSet;
+        gl.glBindTexture(texture.target(), texture.getView(gl, view));
         gl.glBindSampler(unit, getSampler(gl, *binding->sampler));
         const auto location =
             mProgram->getDescriptorBindingPoint(desc, arrayElement).index;
@@ -855,12 +860,18 @@ bool GLCall::applyImageBinding(const SpvReflectDescriptorBinding &desc,
     Q_ASSERT(binding.texture);
 
     auto &texture = static_cast<GLTexture &>(*binding.texture);
+    auto view = TextureView::image(binding.level, binding.layer);
+    if (!mBindings.useView(binding.bindingItemId, texture, view, true, mMessages))
+        return false;
+    // Reflection assigns distinct units to images and samplers. A first
+    // upload may bind the image on the active unit, overwriting a sampler.
+    const auto imageUnit = desc.binding + arrayElement;
+    gl.glActiveTexture(GL_TEXTURE0 + imageUnit);
     const auto target = texture.target();
     const auto textureId = texture.getReadWriteTextureId(gl);
     const auto format = (binding.format
             ? static_cast<GLenum>(binding.format)
             : static_cast<GLenum>(texture.format()));
-    const auto imageUnit = desc.binding + arrayElement;
 
     auto formatSupported = GLint();
     gl.glGetInternalformativ(target, format, GL_SHADER_IMAGE_LOAD, 1,

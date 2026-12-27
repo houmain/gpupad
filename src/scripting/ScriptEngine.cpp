@@ -393,7 +393,7 @@ int32_t ScriptEngine::evaluateInt(const QString &valueExpression, ItemId itemId)
     const auto value = evaluateValue(valueExpression, itemId);
     if (!std::isfinite(value))
         return 0;
-    return static_cast<int32_t>(std::clamp(value + 0.5,
+    return static_cast<int32_t>(std::clamp(std::round(value),
         static_cast<ScriptValue>(std::numeric_limits<int32_t>::lowest()),
         static_cast<ScriptValue>(std::numeric_limits<int32_t>::max())));
 }

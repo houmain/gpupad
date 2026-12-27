@@ -267,9 +267,14 @@ void RenderSessionBase::buildCommandQueue(CommandQueue &commandQueue) noexcept
                 auto texture = addTextureOnce(b.textureId);
                 if (texture)
                     texture->boundAsSampler();
-                bind([name = b.name,
-                         binding = TextureBinding{ b.id, texture, sampler }](
-                         Bindings &scope) { scope.textures[name] = binding; });
+                bind([this, id = b.id, name = b.name, texture, sampler,
+                         level = b.baseLevel, levels = b.levelCount,
+                         layer = b.baseLayer, layers = b.layerCount](Bindings &scope) {
+                    auto &engine = mScriptSession->engine();
+                    scope.textures[name] = { id, texture, sampler, {
+                        engine.evaluateInt(level, id), engine.evaluateInt(levels, id),
+                        engine.evaluateInt(layer, id), engine.evaluateInt(layers, id) } };
+                });
             }
             break;
         }
@@ -277,10 +282,11 @@ void RenderSessionBase::buildCommandQueue(CommandQueue &commandQueue) noexcept
             auto texture = addTextureOnce(b.textureId);
             if (texture)
                 texture->boundAsImage();
-            bind([binding = ImageBinding{ b.id, b.name,
-                            std::move(texture), b.level, b.layer,
-                            b.imageFormat }](Bindings &scope) {
-                scope.images[binding.name] = binding;
+            bind([this, id = b.id, name = b.name, texture,
+                     level = b.level, layer = b.layer, format = b.imageFormat](Bindings &scope) {
+                auto &engine = mScriptSession->engine();
+                scope.images[name] = { id, name, texture,
+                    engine.evaluateInt(level, id), engine.evaluateInt(layer, id), format };
             });
             break;
         }
@@ -291,7 +297,7 @@ void RenderSessionBase::buildCommandQueue(CommandQueue &commandQueue) noexcept
                      addTextureBufferOnce(b.bufferId,
                          addBufferOnce(b.bufferId),
                          static_cast<Texture::Format>(b.imageFormat)),
-                     b.level, b.layer,
+                     0, -1,
                      b.imageFormat }](Bindings &scope) {
                     scope.images[binding.name] = binding;
                 });

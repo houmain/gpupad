@@ -25,13 +25,13 @@ public:
 
     ID3D12Resource *resource() { return mResource.Get(); }
     void prepareShaderResourceView(D3DContext &context,
-        D3D12_CPU_DESCRIPTOR_HANDLE descriptor);
+        D3D12_CPU_DESCRIPTOR_HANDLE descriptor, TextureView view);
     void prepareUnorderedAccessView(D3DContext &context,
-        D3D12_CPU_DESCRIPTOR_HANDLE descriptor, int level = 0);
-    void prepareRenderTargetView(D3DContext &context);
-    void prepareDepthStencilView(D3DContext &context);
-    D3D12_RENDER_TARGET_VIEW_DESC renderTargetViewDesc() const;
-    D3D12_DEPTH_STENCIL_VIEW_DESC depthStencilViewDesc() const;
+        D3D12_CPU_DESCRIPTOR_HANDLE descriptor, TextureView view);
+    void prepareRenderTargetView(D3DContext &context, TextureView view = {});
+    void prepareDepthStencilView(D3DContext &context, TextureView view = {});
+    D3D12_RENDER_TARGET_VIEW_DESC renderTargetViewDesc(TextureView view = {}) const;
+    D3D12_DEPTH_STENCIL_VIEW_DESC depthStencilViewDesc(TextureView view = {}) const;
     bool clear(D3DContext &context, std::array<double, 4> color, double depth,
         int stencil);
     bool copy(D3DContext &context, D3DTexture &source);
@@ -55,27 +55,15 @@ private:
         int faceSlice;
     };
 
-    struct ViewOptions
-    {
-        int level;
-        int layer;
-        DXGI_FORMAT format;
-
-        friend bool operator<(const ViewOptions &a, const ViewOptions &b)
-        {
-            return std::tie(a.level, a.layer, a.format)
-                < std::tie(b.level, b.layer, b.format);
-        }
-    };
-
     ComPtr<ID3D12Resource> createStagingBuffer(D3DContext &context,
         D3D12_HEAP_TYPE type, uint64_t size);
     void create(D3DContext &context);
     void upload(D3DContext &context);
-    D3D12_SHADER_RESOURCE_VIEW_DESC shaderResourceViewDesc() const;
-    D3D12_UNORDERED_ACCESS_VIEW_DESC unorderedAccessViewDesc(int level) const;
+    D3D12_SHADER_RESOURCE_VIEW_DESC shaderResourceViewDesc(TextureView view = {}) const;
+    D3D12_UNORDERED_ACCESS_VIEW_DESC unorderedAccessViewDesc(TextureView view) const;
     bool createMipmapPipeline(D3DContext &context);
-    void resourceBarrier(D3DContext &context, D3D12_RESOURCE_STATES state);
+    void resourceBarrier(D3DContext &context, D3D12_RESOURCE_STATES state,
+        TextureView view = {});
 
     D3DBuffer *mTextureBuffer{};
     bool mCreated{};
@@ -86,6 +74,7 @@ private:
     ComPtr<ID3D12RootSignature> mMipmapRootSignature;
     ComPtr<ID3D12PipelineState> mMipmapPipelineState;
     D3D12_RESOURCE_STATES mCurrentState{};
+    std::vector<D3D12_RESOURCE_STATES> mSubresourceStates;
     D3D12_CLEAR_VALUE mClearValue{};
 };
 

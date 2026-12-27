@@ -390,6 +390,12 @@ QJsonArray InspectedCall::bindings() const
             }
         const auto &winner = *entries.at(index);
         auto entry = winner.toJson();
+        if (auto it = textureViews.constFind(winner.id); it != textureViews.cend()) {
+            entry["baseLevel"] = it->baseLevel;
+            entry["levelCount"] = it->levelCount;
+            entry["baseLayer"] = it->baseLayer;
+            entry["layerCount"] = it->layerCount;
+        }
         if (winner.type == Type::Texture || winner.type == Type::Sampler)
             entry["samplerUsed"] = sampledBindings.contains(winner.id);
         switch (effective.value(winner.id, BindingUse::Invalid)) {

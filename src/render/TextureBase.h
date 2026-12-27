@@ -7,6 +7,21 @@
 
 class RenderSessionBase;
 
+struct TextureView
+{
+    int baseLevel{};
+    int levelCount{};
+    int baseLayer{};
+    int layerCount{};
+
+    auto operator<=>(const TextureView &) const = default;
+    static TextureView image(int level, int layer)
+    {
+        return { level, 1, layer == -1 ? 0 : layer, layer == -1 ? 0 : 1 };
+    }
+    bool overlaps(const TextureView &other) const;
+};
+
 class TextureBase
 {
 public:
@@ -35,6 +50,7 @@ public:
     const QSet<ItemId> &usedItems() const { return mUsedItems; }
     bool deviceCopyModified() const { return mDeviceCopyModified; }
     ShareHandle shareHandle() const { return mShareHandle; }
+    bool resolveView(TextureView &view);
     void setDataOverride(TextureData data);
 
 protected:

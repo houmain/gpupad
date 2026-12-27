@@ -261,22 +261,22 @@ bool D3DTarget::bind(D3DContext &context)
         if (auto texture = attachment.texture) {
             const auto kind = texture->kind();
             if (kind.depth || kind.stencil) {
-                depthStencilViewDesc = texture->depthStencilViewDesc();
+                depthStencilViewDesc = texture->depthStencilViewDesc(attachment.view);
                 if (!depthStencilViewDesc.Format
                     || !depthStencilViewDesc.ViewDimension)
                     return false;
-                texture->prepareDepthStencilView(context);
+                texture->prepareDepthStencilView(context, attachment.view);
                 if (!texture->resource())
                     return false;
 
                 depthStencilView = texture->resource();
             } else if (kind.color) {
                 const auto renderTargetViewDesc =
-                    texture->renderTargetViewDesc();
+                    texture->renderTargetViewDesc(attachment.view);
                 if (!renderTargetViewDesc.Format
                     || !renderTargetViewDesc.ViewDimension)
                     return false;
-                texture->prepareRenderTargetView(context);
+                texture->prepareRenderTargetView(context, attachment.view);
                 if (!texture->resource())
                     return false;
 
@@ -287,8 +287,8 @@ bool D3DTarget::bind(D3DContext &context)
             const auto min = [](int &var, const int value) {
                 var = (var == 0 || value < var ? value : var);
             };
-            min(width, texture->width());
-            min(height, texture->height());
+            min(width, std::max(1, texture->width() >> attachment.view.baseLevel));
+            min(height, std::max(1, texture->height() >> attachment.view.baseLevel));
         }
 
     if (!width)
@@ -321,12 +321,4 @@ bool D3DTarget::bind(D3DContext &context)
     const auto scissorRect = D3D12_RECT{ 0, 0, width, height };
     context.graphicsCommandList->RSSetScissorRects(1, &scissorRect);
     return true;
-}
-
-bool D3DTarget::hasAttachment(const D3DTexture *texture) const
-{
-    for (const auto &attachment : mAttachments)
-        if (attachment.texture == texture)
-            return true;
-    return false;
 }

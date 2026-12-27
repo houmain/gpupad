@@ -164,6 +164,8 @@ void VKCall::execute(VKContext &context, Bindings &&bindings,
             messages.insert(mCall.id, MessageType::TargetNotAssigned);
             return;
         }
+        if (!bindings.resolveAttachments(mTarget->attachments(), scriptEngine, messages))
+            return;
         mUsedItems += mTarget->usedItems();
     }
 

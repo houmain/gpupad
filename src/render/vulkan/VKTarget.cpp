@@ -97,13 +97,6 @@ bool VKTarget::validateAttachments(VKContext &context)
             return false;
         }
 
-        if (attachment.level < 0 || attachment.layer < -1
-            || attachment.layer >= texture->layers()) {
-            mMessages.insert(attachment.id, MessageType::CreatingTargetFailed,
-                QStringLiteral("invalid mipmap level or layer"));
-            return false;
-        }
-
         if (samples && samples != texture->samples()) {
             mMessages.insert(mItemId, MessageType::SampleCountMismatch);
             return false;
@@ -164,13 +157,7 @@ bool VKTarget::prepare(VKContext &context,
                     QStringLiteral("texture creation failed"));
                 return false;
             }
-            if (attachment.level >= texture->levels()) {
-                mMessages.insert(attachment.id,
-                    MessageType::CreatingTargetFailed,
-                    QStringLiteral("invalid mipmap level"));
-                return false;
-            }
-            auto &view = texture->getView(attachment.level, attachment.layer);
+            auto &view = texture->getView(attachment.view);
             if (!view.isValid()) {
                 mMessages.insert(attachment.id,
                     MessageType::CreatingTargetFailed,
@@ -192,12 +179,16 @@ bool VKTarget::prepare(VKContext &context,
                     .stencilLoadOperation =
                         KDGpu::AttachmentLoadOperation::Load,
                     .initialLayout = texture->currentLayout(),
+                    .layout = texture->currentLayout(),
+                    .finalLayout = texture->currentLayout(),
                 };
             } else {
                 options->colorAttachments.push_back(KDGpu::ColorAttachment{
                     .view = view,
                     .loadOperation = KDGpu::AttachmentLoadOperation::Load,
                     .initialLayout = texture->currentLayout(),
+                    .layout = texture->currentLayout(),
+                    .finalLayout = texture->currentLayout(),
                 });
             }
 
@@ -206,13 +197,13 @@ bool VKTarget::prepare(VKContext &context,
             };
             min(options->framebufferWidth,
                 static_cast<uint32_t>(
-                    std::max(texture->width() >> attachment.level, 1)));
+                    std::max(texture->width() >> attachment.view.baseLevel, 1)));
             min(options->framebufferHeight,
                 static_cast<uint32_t>(
-                    std::max(texture->height() >> attachment.level, 1)));
+                    std::max(texture->height() >> attachment.view.baseLevel, 1)));
             min(options->framebufferArrayLayers,
                 static_cast<uint32_t>(
-                    attachment.layer >= 0 ? 1 : texture->layers()));
+                    attachment.view.layerCount));
         }
 
     if (!options->framebufferWidth || !options->framebufferHeight) {
@@ -320,12 +311,4 @@ KDGpu::PrimitiveOptions VKTarget::getPrimitiveOptions()
         .depthBias = depthBias,
         .lineWidth = 1.0f,
     };
-}
-
-bool VKTarget::hasAttachment(const VKTexture *texture) const
-{
-    for (const auto &attachment : mAttachments)
-        if (attachment.texture == texture)
-            return true;
-    return false;
 }
