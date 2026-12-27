@@ -457,6 +457,7 @@ namespace {
         } else {
             variable.typeFlags = getNumericTypeFlags(type, isArray);
             variable.numeric = getNumericTraits(type);
+            variable.numeric.matrix.stride = matrixStride;
         }
         return variable;
     }

@@ -303,7 +303,8 @@ void InspectorSnapshot::captureBindings(InspectedCall &call,
         for (const auto &[name, binding] : bindings)
             call.effectiveBindings.append({ binding.bindingItemId });
     };
-    record(merged.uniforms);
+    for (const auto &binding : merged.uniforms)
+        call.effectiveBindings.append({ binding.bindingItemId });
     record(merged.samplers);
     record(merged.images);
     record(merged.buffers);

@@ -314,7 +314,7 @@ bool VKPipeline::updatePushConstants(ScriptEngine &scriptEngine)
                         constantData.size() - size);
             } else {
                 if (!applyBufferMemberBindings(mPushConstantData, block, 0,
-                        scriptEngine))
+                        reflection, scriptEngine))
                     return false;
             }
         }
@@ -777,7 +777,7 @@ bool VKPipeline::updateBindings(VKContext &context, ScriptEngine &scriptEngine)
             forEachArrayElementRec(desc, 0, arrayElement,
                 [&](const SpvReflectDescriptorBinding &desc,
                     uint32_t arrayElement, bool *variableLengthArrayDone) {
-                    const auto message = updateBindings(context, desc,
+                    const auto message = updateBindings(context, reflection, desc,
                         arrayElement, (variableLengthArrayDone ? true : false),
                         scriptEngine);
 
@@ -828,7 +828,8 @@ bool VKPipeline::updateBindings(VKContext &context, ScriptEngine &scriptEngine)
 }
 
 MessageType VKPipeline::updateBindings(VKContext &context,
-    const SpvReflectDescriptorBinding &desc, uint32_t arrayElement,
+    const Reflection &reflection, const SpvReflectDescriptorBinding &desc,
+    uint32_t arrayElement,
     bool isVariableLengthArray, ScriptEngine &scriptEngine)
 {
     switch (desc.descriptor_type) {
@@ -878,7 +879,7 @@ MessageType VKPipeline::updateBindings(VKContext &context,
             const auto guard = qScopeGuard([&] { dynamic.buffer.unmap(); });
 
             if (!applyBufferMemberBindings(bufferData, desc.block, arrayElement,
-                    scriptEngine))
+                    reflection, scriptEngine))
                 return MessageType::BufferNotSet;
 
             setBindGroupResource(desc.set, false,

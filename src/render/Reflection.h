@@ -2,8 +2,23 @@
 
 #include "../session/Item.h"
 #include "spirv_reflect.h"
+#include <QHash>
 #include <memory>
 #include <span>
+
+struct UniformBlockMember
+{
+    QString name;
+    Field::DataType type;
+    int offset;
+    int rows;
+    int columns;
+    int rowStride;
+    int columnStride;
+    int arraySize;
+    int arrayStride;
+    std::span<const uint32_t> dimensions;
+};
 
 class Reflection
 {
@@ -64,6 +79,8 @@ public:
     explicit operator bool() const;
     const SpvReflectShaderModule &operator*() const;
     const SpvReflectShaderModule *operator->() const;
+    std::span<const UniformBlockMember> uniformBlockMembers(
+        const SpvReflectBlockVariable &block, uint32_t arrayElement) const;
 
     std::span<const SpvReflectDescriptorBinding> descriptorBindings() const
     {
@@ -93,6 +110,9 @@ private:
     std::shared_ptr<const SpvReflectShaderModule> mModule;
     std::shared_ptr<const SpvReflectShaderModule> mShaderRecordModule;
     std::vector<const SpvReflectBlockVariable *> mShaderRecordBlocks;
+    // Descriptor traversal copies the block, but its members belong to the module.
+    using BlockKey = std::pair<const SpvReflectBlockVariable *, uint32_t>;
+    mutable QHash<BlockKey, std::vector<UniformBlockMember>> mUniformBlocks;
 };
 
 constexpr const char globalUniformBlockName[]{ "$Global" };

@@ -232,28 +232,23 @@ void RenderSessionBase::buildCommandQueue(CommandQueue &commandQueue) noexcept
         const auto bind = [&](auto apply) {
             commands.emplace_back([this, sourceId, apply = std::move(apply)](
                                       BindingState &state) {
-                auto &scope = state.top();
-                if (mInspector && sourceId) {
-                    // Inline loops can reapply a binding in the same scope.
-                    scope.sources.removeOne(sourceId);
-                    scope.sources.append(sourceId);
-                }
+                auto &scope = state.scopes.top();
+                if (mInspector && sourceId)
+                    scope.recordSource(sourceId);
                 apply(scope);
             });
         };
         switch (b.bindingType) {
         case Binding::BindingType::BindingSet:
-            // No resolved members. Keep the reference for the Inspector.
-            bind([](Bindings &) { });
-            break;
+            Q_UNREACHABLE();
         case Binding::BindingType::Uniform: {
             // evaluate dynamically created bindings
             if (castItem<ScopeItem>(b.parent))
                 evaluateBindingValues(b, scriptEngine);
 
             bind([this, id = b.id, name = b.name](Bindings &scope) {
-                scope.uniforms[name] = UniformBinding{ id, name,
-                    Binding::BindingType::Uniform, false, mBindingValues.value(id) };
+                scope.uniforms.insert(name,
+                    UniformBinding{ id, mBindingValues.value(id) });
             });
             break;
         }

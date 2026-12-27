@@ -3,6 +3,13 @@
 #include "scripting/ScriptEngine.h"
 #include <algorithm>
 
+void Bindings::recordSource(ItemId id)
+{
+    // Inline loops can reapply a binding in the same scope.
+    sources.removeOne(id);
+    sources.append(id);
+}
+
 struct RenderSessionBase::CommandBuilder::CallContext
 {
     ResolvedCallResources defaults;
@@ -18,13 +25,35 @@ void RenderSessionBase::CommandBuilder::addBindingOrSet(Commands &commands,
         addBinding(commands, binding, binding.id);
         return;
     }
-    // Record the authored reference once, including empty and invalid sets.
     const auto set = session.mBindingSets.value(binding.id);
-    auto sourceId = binding.id;
-    for (auto member : set.members)
-        addBinding(commands, *member, std::exchange(sourceId, 0));
-    if (sourceId)
-        addBinding(commands, binding, sourceId);
+    // Resource commands retain their backend-specific setup. Uniforms share
+    // one map across references, but each reference has its own provenance.
+    auto hasUniforms = false;
+    for (auto member : set.members) {
+        if (member->bindingType == Binding::BindingType::Uniform)
+            hasUniforms = true;
+        else
+            addBinding(commands, *member, 0);
+    }
+    commands.emplace_back([&session = session, id = binding.id,
+                              setId = hasUniforms ? binding.bindingSetId : 0](
+                              BindingState &state) {
+        auto &scope = state.scopes.top();
+        if (session.mInspector)
+            scope.recordSource(id);
+        if (!setId)
+            return;
+
+        auto &uniforms = state.preparedUniforms[setId];
+        if (uniforms.isEmpty()) {
+            const auto resolved = session.mBindingSets.value(id);
+            for (const auto *member : resolved.members)
+                if (member->bindingType == Binding::BindingType::Uniform)
+                    uniforms.insert(member->name, UniformBinding{ member->id,
+                        session.mBindingValues.value(member->id) });
+        }
+        scope.uniforms.insert(uniforms);
+    });
 }
 
 void RenderSessionBase::CommandBuilder::addCall(Commands &commands,
@@ -56,7 +85,7 @@ void RenderSessionBase::CommandBuilder::addCall(Commands &commands,
 
     const auto localBindings = !call.items.empty() && kind.usesBindings();
     if (localBindings) {
-        commands.emplace_back([](BindingState &state) { state.push({ }); });
+        commands.emplace_back([](BindingState &state) { state.scopes.push({ }); });
         for (const auto *child : call.items)
             if (auto binding = castItem<Binding>(child))
                 addBindingOrSet(commands, *binding);
@@ -83,7 +112,7 @@ void RenderSessionBase::CommandBuilder::addCall(Commands &commands,
     }
 
     if (localBindings)
-        commands.emplace_back([](BindingState &state) { state.pop(); });
+        commands.emplace_back([](BindingState &state) { state.scopes.pop(); });
 }
 
 Commands RenderSessionBase::CommandBuilder::buildScope(const ScopeItem &scope) const
@@ -109,11 +138,11 @@ Commands RenderSessionBase::CommandBuilder::buildScope(const ScopeItem &scope) c
                         session.mInspector->iterations.append(QJsonObject{
                             { "groupId", id }, { "index", i } });
                     if (scoped)
-                        state.push({ });
+                        state.scopes.push({ });
                     for (const auto &command : body)
                         command(state);
                     if (scoped)
-                        state.pop();
+                        state.scopes.pop();
                     if (track)
                         session.mInspector->iterations.removeLast();
                 }
@@ -133,10 +162,10 @@ Commands RenderSessionBase::CommandBuilder::buildScope(const ScopeItem &scope) c
 void RenderSessionBase::executeCommands(const Commands &commands) noexcept
 {
     auto state = BindingState{ };
-    state.push({ });
+    state.scopes.push({ });
     for (const auto &command : commands)
         command(state);
-    Q_ASSERT(state.size() == 1);
+    Q_ASSERT(state.scopes.size() == 1);
     Q_ASSERT(!mInspector || (mInspector->parents.empty() && mInspector->iterations.isEmpty()));
     mMessages += mScriptSession->resetMessages();
 }
@@ -185,9 +214,8 @@ Bindings RenderSessionBase::prepareBindings(const BindingState &state,
     InspectedCall *inspected) const
 {
     auto merged = Bindings{ };
-    for (const Bindings &scope : state) {
-        for (const auto &[name, binding] : scope.uniforms)
-            merged.uniforms[name] = binding;
+    for (const Bindings &scope : state.scopes) {
+        merged.uniforms.insert(scope.uniforms);
         for (const auto &[name, binding] : scope.samplers)
             if (binding.texture)
                 merged.samplers[name] = binding;
@@ -205,7 +233,7 @@ Bindings RenderSessionBase::prepareBindings(const BindingState &state,
     }
     merged.evaluatedUniformValues = mBindingValues;
     if (inspected)
-        mInspector->captureBindings(*inspected, mSessionModelCopy, state, merged,
+        mInspector->captureBindings(*inspected, mSessionModelCopy, state.scopes, merged,
             mBindingSets);
     return merged;
 }

@@ -26,6 +26,8 @@ function(add_renderer_tests renderer)
         add_gpupad_test(${renderer} inspector Inspector)
         add_gpupad_test(${renderer} resolution Resolution)
         add_gpupad_test(${renderer} resolution-broken Resolution)
+        add_gpupad_test(${renderer} binding-sets "Binding sets")
+        add_gpupad_test(${renderer} uniform-blocks "Uniform blocks")
     endif()
 endfunction()
 

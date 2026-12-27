@@ -48,104 +48,67 @@ namespace {
         }
     }
 
-    QString getBufferMemberFullName(const SpvReflectBlockVariable &block,
-        uint32_t arrayElement, const SpvReflectBlockVariable &member)
+    struct ElementRange
     {
-        const auto typeName = getBufferBlockTypeName(block);
-        if (isGlobalUniformBlockName(typeName))
-            return member.name;
+        int first;
+        int count;
+    };
 
-        const auto &type_desc = *block.type_description;
-        if (type_desc.type_flags & SPV_REFLECT_TYPE_FLAG_ARRAY)
-            return QStringLiteral("%1[%2].%3")
-                .arg(typeName)
-                .arg(arrayElement)
-                .arg(member.name);
-
-        return QStringLiteral("%1.%2").arg(typeName, member.name);
-    }
-
-    QStringView getBaseName(QStringView name)
+    // Each index selects a contiguous slice of the remaining dimensions.
+    std::optional<ElementRange> arrayRange(const UniformBlockMember &member,
+        QStringView suffix)
     {
-        if (!name.endsWith(']'))
-            return name;
-        if (auto bracket = name.lastIndexOf('['))
-            return getBaseName(name.left(bracket));
-        return { };
-    }
-
-    std::vector<int> getArrayIndices(QStringView name)
-    {
-        auto result = std::vector<int>();
-        while (name.endsWith(']')) {
-            const auto pos = name.lastIndexOf('[');
-            if (pos < 0)
+        auto range = ElementRange{ 0, member.arraySize };
+        for (const auto size : member.dimensions) {
+            if (suffix.isEmpty())
                 break;
-            const auto index = name.mid(pos + 1, name.size() - pos - 2).toInt();
-            result.insert(result.begin(), index);
-            name = name.left(pos);
+            const auto end = suffix.indexOf(']');
+            if (!suffix.startsWith('[') || end < 2)
+                return {};
+            auto ok = false;
+            const auto index = suffix.mid(1, end - 1).toUInt(&ok);
+            if (!ok || index >= size)
+                return {};
+            range.count /= size;
+            range.first += index * range.count;
+            suffix = suffix.mid(end + 1);
         }
-        return result;
+        if (!suffix.isEmpty())
+            return {};
+        return range;
     }
 
-    std::span<const uint32_t> getBufferMemberArrayDims(
-        const SpvReflectBlockVariable &variable)
+    void writeUniform(std::span<std::byte> buffer, const UniformBlockMember &member,
+        const UniformBinding &binding, ElementRange range, ScriptEngine &engine)
     {
-        const auto &type_desc = *variable.type_description;
-        if (type_desc.type_flags & SPV_REFLECT_TYPE_FLAG_ARRAY)
-            return { variable.array.dims, variable.array.dims_count };
-        return { };
-    }
+        const auto &values = binding.values;
+        const auto count = range.count * member.columns * member.rows;
+        checkValueCount(values.size(), 0, count, binding.bindingItemId,
+            engine.messages());
 
-    template <typename T>
-    void copyBufferMember(const SpvReflectBlockVariable &member,
-        std::byte *dest, int elementOffset, int elementCount, const T *source)
-    {
-        const auto arraySize = getBufferMemberArraySize(member);
-        const auto columns = getBufferMemberColumnCount(member);
-        const auto rows = getBufferMemberRowCount(member);
-        const auto arrayStride = getBufferMemberArrayStride(member);
-        const auto columnStride = getBufferMemberColumnStride(member);
-        const auto elementSize = sizeof(T) * rows;
-
-        for (auto a = 0; a < arraySize; ++a) {
-            const auto arrayBegin = dest;
-            if (elementOffset-- <= 0 && elementCount-- > 0) {
-                for (auto c = 0; c < columns; ++c) {
-                    std::memcpy(dest, source, elementSize);
-                    source += rows;
-                    dest += (columnStride ? columnStride : elementSize);
+        const auto write = [&]<typename T>() {
+            auto index = 0;
+            for (auto a = 0; a < range.count; ++a) {
+                const auto offset =
+                    member.offset + (range.first + a) * member.arrayStride;
+                for (auto c = 0; c < member.columns; ++c) {
+                    auto dest = buffer.data() + offset + c * member.columnStride;
+                    for (auto r = 0; r < member.rows; ++r, ++index) {
+                        const auto value = index < values.size()
+                            ? static_cast<T>(values[index]) : T{};
+                        std::memcpy(dest + r * member.rowStride, &value, sizeof(T));
+                    }
                 }
             }
-            if (arrayStride)
-                dest = arrayBegin + arrayStride;
-        }
-    }
-
-    template <typename F>
-    void forEachBufferMemberRec(const QString &name,
-        const SpvReflectBlockVariable &member, int memberOffset,
-        const F &function)
-    {
-        memberOffset += member.offset;
-
-        if (!member.member_count)
-            return function(name, member, memberOffset);
-
-        if (auto size = getBufferMemberArraySize(member)) {
-            const auto arrayStride = getBufferMemberArrayStride(member);
-            for (auto a = 0; a < size; ++a) {
-                const auto element = QString("[%1]").arg(a);
-                for (auto i = 0u; i < member.member_count; ++i)
-                    forEachBufferMemberRec(
-                        name + element + '.' + member.members[i].name,
-                        member.members[i], memberOffset + a * arrayStride,
-                        function);
-            }
-        } else {
-            for (auto i = 0u; i < member.member_count; ++i)
-                forEachBufferMemberRec(name + '.' + member.members[i].name,
-                    member.members[i], memberOffset, function);
+        };
+        switch (member.type) {
+        case Field::DataType::Int32:  write.template operator()<int32_t>(); break;
+        case Field::DataType::Uint32: write.template operator()<uint32_t>(); break;
+        case Field::DataType::Int64:  write.template operator()<int64_t>(); break;
+        case Field::DataType::Uint64: write.template operator()<uint64_t>(); break;
+        case Field::DataType::Float:  write.template operator()<float>(); break;
+        case Field::DataType::Double: write.template operator()<double>(); break;
+        default:                      Q_UNREACHABLE();
         }
     }
 } // namespace
@@ -231,101 +194,40 @@ std::pair<uint32_t, uint32_t> PipelineBase::getBufferBindingOffsetSize(
     return std::pair(offset, size);
 };
 
-void PipelineBase::applyBufferMemberBinding(std::span<std::byte> bufferData,
-    const SpvReflectBlockVariable &member, const UniformBinding &binding,
-    int memberOffset, int elementOffset, int elementCount,
-    ScriptEngine &scriptEngine)
-{
-    const auto type = getBufferMemberDataType(member);
-    const auto memberData = &bufferData[memberOffset];
-    const auto valuesPerElement = getBufferMemberColumnCount(member)
-        * getBufferMemberRowCount(member);
-    switch (type) {
-#define ADD(DATATYPE, TYPE)                                                  \
-    case DATATYPE: {                                                         \
-        const auto values = getValues<TYPE>(scriptEngine, binding.values, 0, \
-            elementCount * valuesPerElement, binding.bindingItemId);         \
-        copyBufferMember<TYPE>(member, memberData, elementOffset,            \
-            elementCount, values.data());                                    \
-        break;                                                               \
-    }
-        ADD(Field::DataType::Int32, int32_t);
-        ADD(Field::DataType::Uint32, uint32_t);
-        ADD(Field::DataType::Int64, int64_t);
-        ADD(Field::DataType::Uint64, uint64_t);
-        ADD(Field::DataType::Float, float);
-        ADD(Field::DataType::Double, double);
-#undef ADD
-    default: Q_ASSERT(!"not handled data type");
-    }
-}
-
-bool PipelineBase::applyBufferMemberBindings(std::span<std::byte> bufferData,
-    const QString &name, const SpvReflectBlockVariable &member,
-    int memberOffset, ScriptEngine &scriptEngine)
-{
-    auto bindingSet = false;
-    for (const auto &[bindingName, binding] : mBindings.uniforms) {
-        if (bindingName == name) {
-            applyBufferMemberBinding(bufferData, member, binding, memberOffset,
-                0, getBufferMemberArraySize(member), scriptEngine);
-            useBinding(binding.bindingItemId);
-            bindingSet = true;
-            continue;
-        }
-
-        // compare array elements also by basename
-        const auto baseName = getBaseName(bindingName);
-        if (baseName == name) {
-            const auto indices = getArrayIndices(bindingName);
-            Q_ASSERT(!indices.empty());
-            const auto dims = getBufferMemberArrayDims(member);
-            if (indices.size() > dims.size())
-                continue;
-
-            auto elementOffset = 0;
-            for (auto i = 0u; i < indices.size(); ++i)
-                elementOffset += indices[i]
-                    * (i == dims.size() - 1 ? 1 : dims[i]);
-
-            auto elementCount = 1;
-            for (auto i = indices.size(); i < dims.size(); ++i)
-                elementCount *= dims[i];
-
-            applyBufferMemberBinding(bufferData, member, binding, memberOffset,
-                elementOffset, elementCount, scriptEngine);
-            useBinding(binding.bindingItemId);
-            bindingSet = true;
-        }
-    }
-    return bindingSet;
-}
-
 bool PipelineBase::applyBufferMemberBindings(std::span<std::byte> bufferData,
     const SpvReflectBlockVariable &block, uint32_t arrayElement,
-    ScriptEngine &scriptEngine)
+    const Reflection &reflection, ScriptEngine &scriptEngine)
 {
-    auto memberUsed = false;
+    const auto members = reflection.uniformBlockMembers(block, arrayElement);
+    const auto &uniforms = mBindings.uniforms;
     auto memberSet = false;
-    for (auto i = 0u; i < block.member_count; ++i) {
-        const auto &member = block.members[i];
-        if (member.flags & SPV_REFLECT_VARIABLE_FLAGS_UNUSED)
-            continue;
-        memberUsed = true;
+    for (const auto &member : members) {
+        auto bound = false;
+        const auto apply = [&](const UniformBinding &binding, ElementRange range) {
+            writeUniform(bufferData, member, binding, range, scriptEngine);
+            useBinding(binding.bindingItemId);
+            bound = true;
+        };
 
-        const auto name = getBufferMemberFullName(block, arrayElement, member);
-        forEachBufferMemberRec(name, member, 0,
-            [&](const QString &name, const auto &member, int memberOffset) {
-                if (applyBufferMemberBindings(bufferData, name, member,
-                        memberOffset, scriptEngine)) {
-                    memberSet = true;
-                } else {
-                    mMessages.insert(mItemId, MessageType::UniformNotSet, name);
-                }
-            });
+        if (const auto it = uniforms.find(member.name); it != uniforms.end())
+            apply(*it, { 0, member.arraySize });
+
+        // Apply indexed overrides after the whole array, in map order.
+        if (!member.dimensions.empty()) {
+            const auto prefix = member.name + '[';
+            for (auto it = uniforms.lowerBound(prefix);
+                it != uniforms.end() && it.key().startsWith(prefix); ++it) {
+                const auto suffix = QStringView(it.key()).mid(member.name.size());
+                if (const auto range = arrayRange(member, suffix))
+                    apply(*it, *range);
+            }
+        }
+        if (!bound)
+            mMessages.insert(mItemId, MessageType::UniformNotSet, member.name);
+        memberSet |= bound;
     }
-    return (!memberUsed || memberSet
-        || isGlobalUniformBlockName(block.type_description->type_name));
+    return members.empty() || memberSet
+        || isGlobalUniformBlockName(block.type_description->type_name);
 }
 
 //-------------------------------------------------------------------------

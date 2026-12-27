@@ -70,7 +70,8 @@ private:
     DynamicUniformBuffer &getDynamicUniformBuffer(uint32_t set,
         uint32_t binding, uint32_t arrayElement);
     MessageType updateBindings(VKContext &context,
-        const SpvReflectDescriptorBinding &desc, uint32_t arrayElement,
+        const Reflection &reflection, const SpvReflectDescriptorBinding &desc,
+        uint32_t arrayElement,
         bool isVariableLengthArray, ScriptEngine &scriptEngine);
     bool createLayout(VKContext &context);
     bool hasPushConstants() const;

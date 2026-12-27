@@ -243,3 +243,72 @@ int getBufferMemberArrayStride(const SpvReflectBlockVariable &variable)
         return variable.array.stride;
     return 0;
 }
+
+namespace {
+    void addUniformMembers(std::vector<UniformBlockMember> &members,
+        const SpvReflectBlockVariable &member, const QString &name, int offset)
+    {
+        offset += member.offset;
+        const auto arraySize = getBufferMemberArraySize(member);
+        const auto arrayStride = getBufferMemberArrayStride(member);
+        if (!member.member_count) {
+            const auto type = getBufferMemberDataType(member);
+            const auto scalarSize = getDataTypeSize(type);
+            const auto stride = getBufferMemberColumnStride(member);
+            const auto rowMajor = stride
+                && (member.decoration_flags & SPV_REFLECT_DECORATION_ROW_MAJOR);
+            const auto rows = getBufferMemberRowCount(member);
+            const auto columns = getBufferMemberColumnCount(member);
+            members.push_back({
+                .name = name,
+                .type = type,
+                .offset = offset,
+                .rows = rows,
+                .columns = columns,
+                .rowStride = rowMajor ? stride : scalarSize,
+                .columnStride = rowMajor ? scalarSize
+                                         : (stride ? stride : rows * scalarSize),
+                .arraySize = arraySize,
+                .arrayStride = arrayStride,
+                .dimensions = { member.array.dims, member.array.dims_count },
+            });
+            return;
+        }
+
+        for (auto a = 0; a < arraySize; ++a) {
+            const auto prefix = member.array.dims_count
+                ? QStringLiteral("%1[%2].").arg(name).arg(a)
+                : name + '.';
+            for (auto i = 0u; i < member.member_count; ++i)
+                addUniformMembers(members, member.members[i],
+                    prefix + member.members[i].name, offset + a * arrayStride);
+        }
+    }
+} // namespace
+
+std::span<const UniformBlockMember> Reflection::uniformBlockMembers(
+    const SpvReflectBlockVariable &block, uint32_t arrayElement) const
+{
+    if (!block.member_count)
+        return {};
+    const auto key = BlockKey{ block.members, arrayElement };
+    if (const auto it = mUniformBlocks.constFind(key); it != mUniformBlocks.cend())
+        return *it;
+
+    auto &members = mUniformBlocks[key];
+    members.reserve(block.member_count);
+    auto prefix = getBufferBlockTypeName(block);
+    if (isGlobalUniformBlockName(prefix)) {
+        prefix.clear();
+    } else {
+        if (block.type_description->type_flags & SPV_REFLECT_TYPE_FLAG_ARRAY)
+            prefix += QStringLiteral("[%1]").arg(arrayElement);
+        prefix += '.';
+    }
+    for (auto i = 0u; i < block.member_count; ++i) {
+        const auto &member = block.members[i];
+        if (!(member.flags & SPV_REFLECT_VARIABLE_FLAGS_UNUSED))
+            addUniformMembers(members, member, prefix + member.name, 0);
+    }
+    return members;
+}

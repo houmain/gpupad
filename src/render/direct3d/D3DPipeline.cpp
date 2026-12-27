@@ -676,7 +676,7 @@ bool D3DPipeline::setDescriptors(D3DContext &context,
                             if (spirvDescriptorBinding
                                 && applyBufferMemberBindings(bufferData,
                                     spirvDescriptorBinding->block, arrayElement,
-                                    scriptEngine))
+                                    shader.reflection(), scriptEngine))
                                 buffer = &dynamic.buffer.value();
                         }
                     }

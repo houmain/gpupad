@@ -1,5 +1,6 @@
 
 #include "D3DShader.h"
+#include <algorithm>
 
 namespace {
     uint32_t getTypeSize(D3D_SHADER_VARIABLE_TYPE type)
@@ -425,10 +426,6 @@ Reflection generateSpirvReflection(Shader::ShaderType shaderType,
                 };
 
                 auto members = createTypeMembers(createTypeMembers, varType);
-                const auto elementSize = (!members.empty()
-                        ? members.back().offset + members.back().size
-                        : getTypeSize(varTypeDesc.Type));
-
                 const auto isUserType = (varTypeDesc.Type == D3D_SVT_VOID);
                 auto& variable = variables.emplace_back(BlockVariable{
                     .name = varDesc.Name,
@@ -440,7 +437,8 @@ Reflection generateSpirvReflection(Shader::ShaderType shaderType,
                     .array = {
                         .dims_count = (varTypeDesc.Elements ? 1u : 0u),
                         .dims = { static_cast<uint32_t>(varTypeDesc.Elements) },
-                        .stride = (varTypeDesc.Elements ? alignUp(elementSize, 16) : 0),
+                        .stride = (varTypeDesc.Elements
+                            ? alignUp(varDesc.Size, 16) / varTypeDesc.Elements : 0),
                     },
                     .members = std::move(members)
                 });
@@ -454,21 +452,37 @@ Reflection generateSpirvReflection(Shader::ShaderType shaderType,
                 variables = std::move(first.members);
             }
 
-            // fixup member names using SPIR-V reflection
-            const auto fixupMemberNames =
-                [](const auto &fixupMemberNames, BlockVariable &variable,
-                    const SpvReflectTypeDescription &spirvType) -> void {
-                variable.name = spirvType.struct_member_name;
+            // Recover the original names and shapes while keeping D3D byte strides.
+            const auto fixupMember =
+                [](const auto &fixupMember, BlockVariable &variable,
+                    const SpvReflectBlockVariable &original) -> void {
+                variable.name = original.type_description->struct_member_name;
+                if (variable.typeFlags & SPV_REFLECT_TYPE_FLAG_MATRIX) {
+                    variable.decorationFlags = original.decoration_flags;
+                    auto &matrix = variable.numeric.matrix;
+                    matrix.row_count = original.numeric.matrix.row_count;
+                    matrix.column_count = original.numeric.matrix.column_count;
+                }
+                const auto &array = original.array;
+                if (array.dims_count > 1 && variable.array.dims_count == 1) {
+                    auto count = 1u;
+                    for (auto i = 0u; i < array.dims_count; ++i)
+                        count *= array.dims[i];
+                    if (count == variable.array.dims[0]) {
+                        variable.array.dims_count = array.dims_count;
+                        std::copy_n(array.dims, array.dims_count, variable.array.dims);
+                    }
+                }
                 for (auto i = 0u; i < variable.members.size(); ++i)
-                    if (i < spirvType.member_count)
-                        fixupMemberNames(fixupMemberNames, variable.members[i],
-                            spirvType.members[i]);
+                    if (i < original.member_count)
+                        fixupMember(fixupMember, variable.members[i],
+                            original.members[i]);
             };
             if (spirvBinding)
                 for (auto i = 0u; i < variables.size(); ++i)
                     if (i < spirvBinding->block.member_count)
-                        fixupMemberNames(fixupMemberNames, variables[i],
-                            *spirvBinding->block.members[i].type_description);
+                        fixupMember(fixupMember, variables[i],
+                            spirvBinding->block.members[i]);
 
             builder->descriptorsBindings.push_back(DescriptorBinding{
                 .descriptorType = SPV_REFLECT_DESCRIPTOR_TYPE_UNIFORM_BUFFER,

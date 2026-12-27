@@ -611,7 +611,7 @@ MessageType GLCall::applyBinding(const SpvReflectDescriptorBinding &desc,
                 reinterpret_cast<std::byte *>(buffer.writableData().data()),
                 buffer.size());
             if (!applyBufferMemberBindings(bufferData, desc.block, arrayElement,
-                    scriptEngine))
+                    mProgram->reflection(), scriptEngine))
                 return MessageType::BufferNotSet;
 
             const auto [target, bindingPoint] =
@@ -694,7 +694,9 @@ MessageType GLCall::applyBinding(const SpvReflectDescriptorBinding &desc,
 void GLCall::applyUniformBindings(const GLProgram::Uniform &uniform,
     GLContext &gl, ScriptEngine &scriptEngine)
 {
-    if (const auto binding = find(mBindings.uniforms, uniform.name)) {
+    const auto &uniforms = mBindings.uniforms;
+    if (const auto binding = uniforms.find(uniform.name);
+        binding != uniforms.end()) {
         applyUniformBinding(uniform, *binding, -1, uniform.arraySize, gl,
             scriptEngine);
         useBinding(binding->bindingItemId);
@@ -705,15 +707,15 @@ void GLCall::applyUniformBindings(const GLProgram::Uniform &uniform,
     auto bindingSet = false;
     const auto baseName = getBaseName(uniform.name).toString();
     const auto uniformIndices = getArrayIndices(uniform.name);
-    for (const auto &[bindingName, binding] : mBindings.uniforms)
-        if (getBaseName(bindingName) == baseName) {
-            const auto bindingIndices = getArrayIndices(bindingName);
+    for (auto it = uniforms.begin(); it != uniforms.end(); ++it)
+        if (getBaseName(it.key()) == baseName) {
+            const auto bindingIndices = getArrayIndices(it.key());
             const auto [offset, count] = getValuesOffsetCount(uniformIndices,
                 bindingIndices, uniform.arraySize);
             if (count) {
-                applyUniformBinding(uniform, binding, offset, count, gl,
+                applyUniformBinding(uniform, *it, offset, count, gl,
                     scriptEngine);
-                useBinding(binding.bindingItemId);
+                useBinding(it->bindingItemId);
             }
             bindingSet = true;
         }
@@ -738,7 +740,7 @@ void GLCall::applyUniformBinding(const GLProgram::Uniform &uniform,
 
 #define ADD_MATRIX(TYPE, DATATYPE, COUNT, FUNCTION)                           \
     case TYPE:                                                                \
-        FUNCTION(uniform.location, uniform.arraySize, binding.transpose,      \
+        FUNCTION(uniform.location, uniform.arraySize, GL_FALSE,               \
             getValues<DATATYPE>(scriptEngine, binding.values, COUNT * offset, \
                 COUNT * count, itemId)                                        \
                 .data());                                                     \

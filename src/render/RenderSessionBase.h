@@ -28,9 +28,6 @@ class SoundOutput;
 struct UniformBinding
 {
     ItemId bindingItemId;
-    QString name;
-    Binding::BindingType type;
-    bool transpose;
     ScriptValueList values;
 };
 
@@ -84,9 +81,11 @@ struct AccelerationStructureBinding
     AccelerationStructureBase *accelerationStructure;
 };
 
+using UniformBindings = QMap<QString, UniformBinding>;
+
 struct Bindings
 {
-    std::map<QString, UniformBinding> uniforms;
+    UniformBindings uniforms;
     std::map<QString, SamplerBinding> samplers;
     std::map<QString, ImageBinding> images;
     std::map<QString, BufferBinding> buffers;
@@ -94,9 +93,15 @@ struct Bindings
     std::map<QString, AccelerationStructureBinding> accelerationStructures;
     QMap<ItemId, ScriptValueList> evaluatedUniformValues;
     QList<ItemId> sources;
+
+    void recordSource(ItemId id);
 };
 
-using BindingState = QStack<Bindings>;
+struct BindingState
+{
+    QStack<Bindings> scopes;
+    QHash<ItemId, UniformBindings> preparedUniforms;
+};
 using Command = std::function<void(BindingState &)>;
 using Commands = std::vector<Command>;
 using SoundBufferKey = std::pair<ItemId, int>;
