@@ -64,25 +64,30 @@ class AssetBrowser {
     }
   }
 
-  install(asset, loadAfter = false) {
-    let installed
+  install(asset, { open = false, group } = {}) {
+    let sessionFile
     this.run(() => {
-      installed = assets.install(asset.key, {
-        update: !loadAfter,
+      const installed = assets.install(asset.key, {
+        update: !open,
         onProgress: (step, key) => {
           this.ui.statusText = (step === "build" ? "Building " : "Downloading ")
             + key + "..."
         },
       })
-      return (loadAfter ? "Opening " : "Installed ") + asset.name
+      if (open && installed.collection === "sessions") {
+        sessionFile = installed.entryFileName
+        return "Opening " + asset.name
+      }
+      if (open && installed.collection === "scenes") {
+        const scene = app.callAction("load-gltf", { fileName: installed.entryFileName, group })
+        if (!scene)
+          throw new Error("Loading " + asset.name + " failed. See Messages for details.")
+        return "Loaded " + asset.name + " into " + scene.name
+      }
+      return "Installed " + asset.name
     })
-    if (loadAfter && installed)
-      app.loadSession(installed.localEntry)
-  }
-
-  open(asset) {
-    if (asset?.collection === "sessions")
-      this.install(asset, true)
+    if (sessionFile)
+      app.loadSession(sessionFile, true)
   }
 
   rebuild(asset) {

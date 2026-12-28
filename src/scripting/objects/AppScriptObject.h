@@ -107,7 +107,7 @@ public:
     Q_INVOKABLE QJSValue createSessionRenderer(QVariantMap options);
     Q_INVOKABLE QJSValue createMediaEncoder(QVariantMap options);
     Q_INVOKABLE void evaluate(bool reset = false);
-    Q_INVOKABLE void loadSession(QString fileName);
+    Q_INVOKABLE void loadSession(QString fileName, bool reset = false);
     Q_INVOKABLE void saveSession(QString fileName);
     Q_INVOKABLE void closeSession();
     Q_INVOKABLE QJSValue processShader(QString fileName, QString processType);
@@ -228,7 +228,7 @@ private:
     QJSValue insertItemAt(const Item *parent, int row, QJSValue object);
     QVariant processShader(const QString &fileName, SourceType sourceType,
         QString processType);
-    void loadSessionNow(const QString &fileName);
+    void loadSessionNow(const QString &fileName, bool reset);
 
     template <typename... Args>
     QJSValue callFunction(const QJSValue &function, Args &&...args)

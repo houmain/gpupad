@@ -19,6 +19,8 @@ namespace {
     {
         if (collection == QStringLiteral("sessions"))
             return SessionsDir;
+        if (collection == QStringLiteral("scenes"))
+            return ScenesDir;
         if (collection == QStringLiteral("actions"))
             return ActionsDir;
         if (collection == QStringLiteral("libs"))

@@ -1,3 +1,11 @@
+set(assets_dir "${CMAKE_CURRENT_BINARY_DIR}/assets")
+file(MAKE_DIRECTORY "${assets_dir}/scenes" "${assets_dir}/sessions")
+add_test(NAME assets
+    COMMAND $<TARGET_FILE:gpupad> --headless --strict --verbose
+        "${CMAKE_CURRENT_SOURCE_DIR}/assets.js"
+    WORKING_DIRECTORY "${assets_dir}")
+set_tests_properties(assets PROPERTIES TIMEOUT 60)
+
 function(add_gpupad_test renderer test success)
     set(name "${renderer}.${test}")
     set(work_dir "${CMAKE_CURRENT_BINARY_DIR}/${name}")

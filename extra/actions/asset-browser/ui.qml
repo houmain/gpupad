@@ -20,6 +20,10 @@ ThemedPane {
   property bool busy: false
   property string statusText: ""
   property bool listMode: true
+  readonly property var group: app.selection.length === 1 && app.selection[0].type === "Group"
+                               ? app.selection[0] : null
+  onGroupChanged: replaceDialog.close()
+  onSelectedAssetChanged: replaceDialog.close()
 
   readonly property var filteredAssets: {
     const collection = collectionFilter.currentValue
@@ -62,6 +66,37 @@ ThemedPane {
     selectedAsset = asset
     pendingInstalls = asset ? script.pendingInstalls(asset) : []
     readmeText = script.readme(asset)
+  }
+
+  function openSelected() {
+    const asset = selectedAsset
+    if (busy || !asset)
+      return
+    if (asset.collection === "sessions")
+      script.install(asset, { open: true })
+    else if (asset.collection === "scenes") {
+      if (!group)
+        statusText = "Select a Group in the session tree to load the scene."
+      else if (group.items.length)
+        replaceDialog.open()
+      else
+        script.install(asset, { open: true, group })
+    }
+  }
+
+  Dialog {
+    id: replaceDialog
+    anchors.centerIn: parent
+    modal: true
+    title: "Load scene"
+    standardButtons: Dialog.Ok | Dialog.Cancel
+    width: Math.min(root.width - 16, 360)
+    Label {
+      text: "Replace the contents of " + root.group?.name + " with " + root.selectedAsset?.name + "?"
+      textFormat: Text.PlainText
+      wrapMode: Text.Wrap
+    }
+    onAccepted: script.install(root.selectedAsset, { open: true, group: root.group })
   }
 
   function filterTag(tag) {
@@ -117,6 +152,7 @@ ThemedPane {
         valueRole: "value"
         model: [
           { text: "Sessions", value: "sessions" },
+          { text: "Scenes", value: "scenes" },
           { text: "Actions", value: "actions" },
           { text: "Libraries", value: "libs" }
         ]
@@ -165,8 +201,8 @@ ThemedPane {
             Math.floor(width / Math.max(1, Math.floor(width / 220))))
           cellHeight: root.listMode ? 78 : 190
           onCurrentItemChanged: root.updateDetails()
-          Keys.onReturnPressed: script.open(root.selectedAsset)
-          Keys.onEnterPressed: script.open(root.selectedAsset)
+          Keys.onReturnPressed: root.openSelected()
+          Keys.onEnterPressed: root.openSelected()
 
           ScrollBar.vertical: ScrollBar {
             policy: ScrollBar.AlwaysOn
@@ -255,7 +291,7 @@ ThemedPane {
                 assetView.currentIndex = tile.index
                 assetView.forceActiveFocus()
               }
-              onDoubleClicked: script.open(tile.modelData)
+              onDoubleClicked: root.openSelected()
             }
           }
         }
@@ -307,10 +343,10 @@ ThemedPane {
               Button {
                 visible: root.selectedAsset?.collection === "sessions"
                 enabled: !root.busy && !!root.selectedAsset?.installed
-                  && !!root.selectedAsset?.localEntry
+                  && !!root.selectedAsset?.entryFileName
                 opacity: enabled ? 1.0 : 0.45
                 text: "Open"
-                onClicked: script.open(root.selectedAsset)
+                onClicked: root.openSelected()
               }
 
               Button {
@@ -318,6 +354,25 @@ ThemedPane {
                 opacity: enabled ? 1.0 : 0.45
                 text: "Remove"
                 onClicked: script.remove(root.selectedAsset)
+              }
+            }
+
+            RowLayout {
+              visible: root.selectedAsset?.collection === "scenes"
+              Layout.fillWidth: true
+              Label {
+                Layout.fillWidth: true
+                textFormat: Text.PlainText
+                text: !root.group ? "Select a Group in the session tree."
+                    : root.group.dynamic ? root.group.name + " is dynamic. Use a reset Script to reload it."
+                    : "Destination: " + root.group.name
+                wrapMode: Text.Wrap
+              }
+              Button {
+                text: "Load into Group"
+                enabled: !root.busy && !!root.group && !!root.selectedAsset?.installed
+                opacity: enabled ? 1.0 : 0.45
+                onClicked: root.openSelected()
               }
             }
 

@@ -66,6 +66,7 @@ private:
 };
 
 extern const QString SessionsDir;
+extern const QString ScenesDir;
 extern const QString ActionsDir;
 extern const QString LibrariesDir;
 extern const QString QmlDir;

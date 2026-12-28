@@ -2,7 +2,7 @@
 
 const catalogUrl =
   "https://github.com/houmain/gpupad-assets/releases/latest/download/catalog.json"
-const collections = ["sessions", "actions", "libs"]
+const collections = ["sessions", "scenes", "actions", "libs"]
 const assetIdPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const sha256Pattern = /^[a-f0-9]{64}$/i
 const revisionFileName = ".gpupad-archive.sha256"
@@ -88,6 +88,11 @@ function readLocalAsset(collection, id, files) {
   let entry
   if (collection === "sessions")
     entry = files.find(file => /\.gpjs$/i.test(file))
+  else if (collection === "scenes") {
+    const scenes = files.filter(file => /\.gltf$/i.test(file))
+    if (scenes.length === 1)
+      entry = scenes[0]
+  }
   else if (collection === "actions")
     entry = findFile("script.js")
   else
@@ -244,7 +249,7 @@ function describe(asset) {
     installed: !!local,
     userInstalled: !!local?.userInstalled,
     bundled: !!local && !local.userInstalled,
-    localEntry: local?.entry,
+    entryFileName: local?.entry,
     updateAvailable: !!local?.updateAvailable,
     needsBuild: !!local?.needsBuild,
     previewUrl: asset.previewUrl,
@@ -254,6 +259,9 @@ function describe(asset) {
 function catalogRecords(catalog, archive) {
   const records = new Map()
   for (const collection of collections) {
+    // A cached catalog may predate the first published scene.
+    if (collection === "scenes" && catalog.scenes === undefined)
+      continue
     if (!Array.isArray(catalog[collection]))
       throw new Error("Invalid catalog collection: " + collection)
     for (const remote of catalog[collection]) {
@@ -270,6 +278,7 @@ function catalogRecords(catalog, archive) {
           throw new Error("Invalid " + field + " for " + key)
       }
       if (typeof remote.entry !== "string" || !remote.entry
+          || (collection === "scenes" && !/\.gltf$/i.test(remote.entry))
           || /[\\/:*?\0]/.test(remote.entry)
           || remote.entry === "." || remote.entry === "..")
         throw new Error("Invalid entry filename for " + key)
@@ -313,6 +322,24 @@ function refresh() {
 function get(key) {
   const asset = lookup(key, false)
   return asset && describe(asset)
+}
+
+// Reset Scripts only need the installed file, even without a cached catalog.
+function getEntryFileName(key) {
+  const [collection, id] = key.split("/")
+  if (!collections.includes(collection) || !id || !assetIdPattern.test(id)
+      || key !== collection + "/" + id)
+    throw new Error("Invalid asset key: " + key)
+  const records = new Map()
+  scanLocalAssets(records, { collection, id })
+  const asset = records.get(key)
+  if (!asset)
+    throw new Error("Asset is not installed: " + key)
+  return asset.local.entry
+}
+
+function getDirectory(key) {
+  return parentDirectory(getEntryFileName(key))
 }
 
 function lookup(key, required = true) {
@@ -434,4 +461,6 @@ function remove(key) {
   scanLocalAssets(index, asset)
 }
 
-module.exports = { list, refresh, get, readme, plan, install, rebuild, remove }
+module.exports = {
+  list, refresh, get, getEntryFileName, getDirectory, readme, plan, install, rebuild, remove,
+}

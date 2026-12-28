@@ -105,7 +105,7 @@ AppScriptObject::AppScriptObject(const ScriptEnginePtr &enginePtr,
 {
     Q_ASSERT(mBasePath.isAbsolute());
     for (const auto &directoryName :
-        { SessionsDir, ActionsDir, LibrariesDir, QmlDir }) {
+        { SessionsDir, ScenesDir, ActionsDir, LibrariesDir, QmlDir }) {
         for (const auto &directory : getApplicationDirectories(directoryName)) {
             const auto path = canonicalAccessPath(directory.absolutePath());
             if (path.isEmpty())

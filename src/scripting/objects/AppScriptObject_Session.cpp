@@ -567,7 +567,7 @@ void AppScriptObject::untrackItems(int trackingIndex)
     mItemTrackings.erase(trackingIndex);
 }
 
-void AppScriptObject::loadSession(QString fileName)
+void AppScriptObject::loadSession(QString fileName, bool reset)
 {
     if (!onMainThread())
         return throwJsError(
@@ -577,18 +577,18 @@ void AppScriptObject::loadSession(QString fileName)
     if (!verifyPathAccess(fileName))
         return;
     if (Singletons::isHeadless())
-        return loadSessionNow(fileName);
+        return loadSessionNow(fileName, reset);
 
     const auto self = QPointer<AppScriptObject>(this);
     QMetaObject::invokeMethod(QApplication::instance(),
-        [self, fileName]() {
+        [self, fileName, reset]() {
             if (self)
-                self->loadSessionNow(fileName);
+                self->loadSessionNow(fileName, reset);
         },
         Qt::QueuedConnection);
 }
 
-void AppScriptObject::loadSessionNow(const QString &fileName)
+void AppScriptObject::loadSessionNow(const QString &fileName, bool reset)
 {
     Q_ASSERT(onMainThread());
     const auto enginePtr = mEnginePtr;
@@ -603,7 +603,10 @@ void AppScriptObject::loadSessionNow(const QString &fileName)
         if (const auto engine = enginePtr.lock())
             engine->jsEngine().throwError(
                 "Loading session failed: " + fileName);
+        return;
     }
+    if (reset)
+        sync.resetEvaluation();
 }
 
 void AppScriptObject::saveSession(QString fileName)

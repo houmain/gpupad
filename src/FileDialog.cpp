@@ -82,6 +82,7 @@ namespace {
 } // namespace
 
 const QString SessionsDir = QStringLiteral("sessions");
+const QString ScenesDir = QStringLiteral("scenes");
 const QString ActionsDir = QStringLiteral("actions");
 const QString LibrariesDir = QStringLiteral("libs");
 const QString QmlDir = QStringLiteral("qml");
