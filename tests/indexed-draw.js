@@ -17,7 +17,22 @@ const stream = app.session.insert({
 const color = app.session.insert({
   type: "Texture", format: "RGBA8_UNorm", width: "2", height: "1",
 })
-const target = app.session.insert({ type: "Target", items: [{ textureId: color.id }] })
+// Draw only where the clear wrote a positive depth and nonzero stencil.
+const depthStencil = app.session.insert({
+  type: "Texture", format: "D24S8", width: "2", height: "1",
+})
+app.session.insert({
+  type: "Call", callType: "ClearTexture", textureId: depthStencil.id,
+  clearDepth: 0.75, clearStencil: 42,
+})
+const target = app.session.insert({ type: "Target", items: [
+  { textureId: color.id },
+  {
+    textureId: depthStencil.id, depthComparisonFunc: "Less", depthWrite: false,
+    stencilFrontComparisonFunc: "NotEqual",
+    stencilBackComparisonFunc: "NotEqual",
+  },
+] })
 const draw = app.session.insert({
   type: "Program", items: [{ shaderType: "Vertex" }, { shaderType: "Fragment" }],
 })

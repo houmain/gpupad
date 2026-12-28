@@ -427,6 +427,9 @@ namespace {
         if (auto format =
                 glGetFormatFromInternalFormat(texture.glInternalformat))
             texture.glFormat = format;
+        // libKTX chooses GL_UNSIGNED_INT_24_8, which requires a stencil component.
+        if (texture.glInternalformat == GL_DEPTH_COMPONENT24)
+            texture.glType = GL_UNSIGNED_INT;
 #endif // defined(OPENGL_ENABLED)
     }
 
@@ -814,6 +817,7 @@ TextureDataType getTextureDataType(Texture::Format format)
     case TF::RG32U:
     case TF::RGB32U:
     case TF::RGBA32U:
+    case TF::D24:
     case TF::D32:     return TextureDataType::Uint32;
 
     case TF::R32I:
@@ -838,6 +842,8 @@ TextureDataType getTextureDataType(Texture::Format format)
     case TF::R5G6B5:
     case TF::RGB5A1:
     case TF::RGBA4:
+    case TF::D24S8:
+    case TF::D32FS8X24:
     case TF::RGB10A2:  return TextureDataType::Packed;
 
     default: return TextureDataType::Compressed;
