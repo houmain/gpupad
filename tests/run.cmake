@@ -46,6 +46,25 @@ if(TEST_NAME STREQUAL "evaluate-invalid")
         message(FATAL_ERROR "Missing Evaluate diagnostics")
     endif()
 endif()
+if(TEST_NAME STREQUAL "dynamic-groups")
+    file(WRITE invalid.gpjs [[{"type":"Session","items":[{"type":"Buffer","items":[{"type":"Texture"}]}]}]])
+    execute_process(
+        COMMAND "${GPUPAD}" --headless --strict --verbose invalid.gpjs
+        RESULT_VARIABLE invalid_exit
+        OUTPUT_VARIABLE invalid_output
+        ERROR_VARIABLE invalid_output)
+    if(NOT invalid_exit STREQUAL "1" OR NOT invalid_output MATCHES "Buffer cannot contain Texture")
+        message(FATAL_ERROR "Expected an invalid Buffer child diagnostic: ${invalid_output}")
+    endif()
+    execute_process(
+        COMMAND "${GPUPAD}" --headless --strict --verbose generated.gpjs
+        RESULT_VARIABLE reopened_exit
+        OUTPUT_VARIABLE reopened
+        ERROR_VARIABLE reopened)
+    if(NOT reopened_exit STREQUAL "0" OR NOT reopened MATCHES "Generated IDs restored")
+        message(FATAL_ERROR "Failed to regenerate saved references: ${reopened}")
+    endif()
+endif()
 if(TEST_NAME STREQUAL "dispatch-invalid")
     if(NOT output MATCHES "unsigned 32-bit integer dispatch dimensions" OR
        NOT output MATCHES "No item named 'missing' in scope" OR

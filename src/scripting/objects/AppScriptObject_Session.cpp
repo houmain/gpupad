@@ -156,17 +156,22 @@ QJSValue AppScriptObject::insertItemAt(const Item *parent, int row,
         throwJsError("Session is read-only during rendering");
         return {};
     }
-    auto id = object.property("id").toInt();
-    if (!id) {
-        // update ID inplace
-        id = threadSessionModel().getNextItemId();
-        object.setProperty("id", id);
-    }
-
-    const auto update = toJsonObject(object);
-    if (update.empty()) {
+    if (!object.isObject() || object.isArray()) {
         throwJsError("Invalid object");
-        return QJSValue::UndefinedValue;
+        return {};
+    }
+    auto update = toJsonObject(object);
+    auto &session = threadSessionModel();
+    const auto error = session.validateInsertion(*parent, update);
+    if (!error.isEmpty()) {
+        throwJsError(error);
+        return {};
+    }
+    auto id = jsonValue<ItemId>(update, "id");
+    if (!id) {
+        id = session.getNextItemId();
+        update["id"] = id;
+        object.setProperty("id", id);
     }
 
     withSessionModel(
@@ -219,83 +224,64 @@ QJSValue AppScriptObject::insertAfterItem(QJSValue siblingIdent,
 
 void AppScriptObject::replaceItems(QJSValue parentIdent, QJSValue array)
 {
-    const auto count = array.property("length").toInt();
-    auto update = JsonArray();
-    for (auto i = 0; i < count; ++i)
-        if (!array.property(i).isUndefined()) {
-            const auto object = toJsonObject(array.property(i));
-            if (object.empty()) {
-                throwJsError("Invalid object");
-                return;
-            }
-            update.push_back(object);
-        }
-
     const auto parent = findSessionItem(parentIdent);
     if (!parent)
         return;
 
-    // collect Items in current list
-    struct ItemInfo
-    {
-        ItemId id;
-        Item::Type type;
-        bool hasItems;
-    };
-    auto unusedItems = std::vector<ItemInfo>();
-    for (const auto &item : parent->items)
-        unusedItems.push_back(
-            ItemInfo{ item->id, item->type, !item->items.empty() });
-
-    // remove Items contained in new list
-    for (auto i = 0u; i < update.size(); ++i) {
-        const auto &object = update[i].get_ref<const JsonObject &>();
-        if (const auto id = jsonValue<int>(object, "id")) {
-            const auto it = std::find_if(unusedItems.begin(), unusedItems.end(),
-                [&](const ItemInfo &item) { return item.id == id; });
-            if (it != unusedItems.end())
-                unusedItems.erase(it);
+    auto update = JsonArray();
+    auto inputs = QList<QJSValue>();
+    for (auto i = 0, count = array.property("length").toInt(); i < count; ++i) {
+        const auto input = array.property(i);
+        if (input.isUndefined())
+            continue;
+        auto object = JsonObject();
+        if (qobject_cast<ItemScriptObject *>(input.toQObject()))
+            object["id"] = input.property("id").toInt();
+        else
+            object = toJsonObject(input);
+        if (object.empty()) {
+            throwJsError("Invalid object");
+            return;
         }
+        inputs.append(input);
+        update.emplace_back(std::move(object));
     }
 
-    // reuse Items with same type and no sub items
-    for (auto i = 0u; i < update.size(); ++i) {
-        auto object = update[i].get_ref<const JsonObject &>();
-        if (!jsonValue<int>(object, "id")) {
-            const auto type =
-                getItemTypeByName(jsonValue<QString>(object, "type"));
-            const auto it = std::find_if(unusedItems.begin(), unusedItems.end(),
-                [&](const ItemInfo &item) {
-                    return item.type == type && !item.hasItems;
-                });
-            if (it != unusedItems.end()) {
-                object["id"] = it->id;
-                update[i] = object;
-                unusedItems.erase(it);
-            }
-        }
+    auto &session = threadSessionModel();
+    const auto error = session.prepareReplacement(*parent, update);
+    if (!error.isEmpty()) {
+        throwJsError(error);
+        return;
     }
-
-    const auto applied = withSessionModel(
-        [parentId = parent->id, update, unusedItems](SessionModel &session) {
-            for (const auto &item : unusedItems)
-                session.deleteItem(session.getIndex(session.findItem(item.id)));
-            const auto parent = session.getIndex(session.findItem(parentId));
-            session.dropJson(update, session.rowCount(parent), parent);
+    const auto applied =
+        withSessionModel([parentId = parent->id, update](SessionModel &model) {
+            if (const auto *parent = model.findItem(parentId))
+                model.replaceChildren(model.getIndex(parent), update);
         });
     if (!applied)
         return;
 
-    // A reused item can gain children during deserialization. Refresh its
-    // cached script object before returning it in the parent's items array.
-    for (const auto *item : parent->items)
-        updateItemProperties(item);
-    updateItemProperties(parent);
-
-    // update id in place
-    Q_ASSERT(parent->items.size() == static_cast<int>(update.size()));
-    for (auto i = 0; i < parent->items.size(); ++i)
-        array.property(i).setProperty("id", parent->items[i]->id);
+    // Update the caller's definitions as well as cached script objects.
+    const auto writeBack = [&](auto &self, QJSValue input,
+                               const JsonValue &value) -> void {
+        if (input.isQObject())
+            return;
+        input.setProperty("id", value.at("id").get<ItemId>());
+        for (auto it = value.begin(); it != value.end(); ++it)
+            if (it.key().ends_with("Id") && it->is_number())
+                input.setProperty(QString::fromStdString(it.key()),
+                    it->get<ItemId>());
+        if (value.contains("items")) {
+            const auto children = input.property("items");
+            auto i = 0;
+            for (const auto &child : value["items"])
+                self(self, children.property(i++), child);
+        }
+    };
+    for (auto i = 0; i < inputs.size(); ++i)
+        writeBack(writeBack, inputs[i], update[i]);
+    session.forEachItem(session.getIndex(parent),
+        [&](const Item &item) { updateItemProperties(&item); });
 }
 
 QModelIndex AppScriptObject::getOriginIndex(QJSValue originIdent)

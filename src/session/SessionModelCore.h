@@ -197,6 +197,7 @@ public:
     void endUndoMacro();
 
     bool canContainType(const QModelIndex &index, Item::Type type) const;
+    static bool canContainType(Item::Type parent, Item::Type type);
     static Item::Type getDefaultChildType(Item::Type parentType);
     QModelIndex insertItem(Item::Type type, QModelIndex parent, int row = -1,
         ItemId id = 0, bool isDynamicGroup = false);
@@ -235,6 +236,7 @@ protected:
 
     bool isDynamicGroup(const Item &item) const;
     bool inDynamicGroup(const QModelIndex &index) const;
+    void moveChild(const QModelIndex &parent, int from, int to);
 
 private:
     Item &getItemRef(const QModelIndex &index);

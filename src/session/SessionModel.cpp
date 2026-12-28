@@ -9,6 +9,38 @@
 #include <QUrl>
 
 namespace {
+    // Only descend through item lists. Custom JSON may itself contain keys
+    // called "items" and "textureId".
+    template <typename F>
+    void visitDefinitions(JsonArray &items, const F &visit)
+    {
+        for (auto &value : items) {
+            if (!value.is_object())
+                continue;
+            visit(value.get_ref<JsonObject &>());
+            if (value.contains("items") && value["items"].is_array())
+                visitDefinitions(value["items"].get_ref<JsonArray &>(), visit);
+        }
+    }
+
+    JsonArray referencedChildren(const Item &parent, const QSet<ItemId> &ids)
+    {
+        auto result = JsonArray();
+        for (const auto *item : parent.items) {
+            auto children = referencedChildren(*item, ids);
+            if (children.empty() && !ids.contains(item->id))
+                continue;
+            auto object = JsonObject();
+            object["type"] = getItemTypeName(item->type);
+            object["id"] = item->id;
+            object["name"] = item->name;
+            if (!children.empty())
+                object["items"] = std::move(children);
+            result.emplace_back(std::move(object));
+        }
+        return result;
+    }
+
     using PropertyNameColumnTypeMap =
         std::map<std::pair<Item::Type, QString>, SessionModel::ColumnType>;
 
@@ -34,97 +66,76 @@ namespace {
         }
     }
 
-    bool validChildType(Item::Type parent, Item::Type type)
+    QString validateItem(const JsonObject &object, Item::Type parentType,
+        const QString &path, bool strict, const SessionModel *updates = nullptr)
     {
-        switch (parent) {
-        case Item::Type::CallGroup: return type == Item::Type::Call;
-        case Item::Type::BindingSet:
-        case Item::Type::Call:      return type == Item::Type::Binding;
-        default:                    return true;
-        }
-    }
-
-    bool hasValidProperties(const JsonObject &object, Item::Type parentType,
-        const QString &path, QString *errorMessage)
-    {
+        const auto id = jsonValue<ItemId>(object, "id");
+        const auto existing = updates && id ? updates->findItem(id) : nullptr;
         auto ok = true;
-        const auto explicitType = jsonValue<QString>(object, "type");
-        const auto type = (object.count("type")
-                ? getItemTypeByName(explicitType, &ok)
-                : SessionModelCore::getDefaultChildType(parentType));
-        if (!ok) {
-            *errorMessage =
-                QString("Unknown item type '%1' at %2").arg(explicitType, path);
-            return false;
-        }
+        const auto type = object.count("type")
+            ? getItemTypeByName(jsonValue<QString>(object, "type"), &ok)
+            : existing ? existing->type
+                       : SessionModelCore::getDefaultChildType(parentType);
+        if (!ok)
+            return QString("Unknown item type '%1' at %2")
+                .arg(jsonValue<QString>(object, "type"), path);
+        if (existing && existing->type != type)
+            return QString("Item %1 has a different type at %2").arg(id).arg(path);
+        if (!SessionModelCore::canContainType(parentType, type))
+            return QString("%1 cannot contain %2 at %3")
+                .arg(getItemTypeName(parentType), getItemTypeName(type), path);
 
-        if (!validChildType(parentType, type)) {
-            const auto expected = SessionModelCore::getDefaultChildType(parentType);
-            *errorMessage = QString("Expected a %1 in %2 at %3")
-                                .arg(getItemTypeName(expected),
-                                    getItemTypeName(parentType), path);
-            return false;
-        }
-
-        static const auto commonProperties = QSet<QString>{
-            "id",
-            "type",
-            "name",
-            "custom",
-            "items",
-        };
-        const auto &propertyMap = propertyNameColumnTypeMap();
-        for (const auto &[key, value] : object) {
-            Q_UNUSED(value);
-            const auto property = QString::fromUtf8(key.data(),
-                static_cast<qsizetype>(key.size()));
-            if (commonProperties.contains(property)
-                || (property == "fileName" && isFileItemType(type))
-                || propertyMap.contains({ type, property })) {
-                continue;
-            }
-            *errorMessage = QString("Property '%1' is not valid for %2 at %3")
-                                .arg(property, getItemTypeName(type), path);
-            return false;
-        }
-
-        if (const auto items = jsonArray(object, "items")) {
-            auto index = size_t{ };
-            for (const auto &value : *items) {
-                const auto childPath = path + ".items["
-                    + QString::number(index++) + "]";
-                const auto child = jsonObject(value);
-                if (!child) {
-                    *errorMessage = "Expected an Item object at " + childPath;
-                    return false;
-                }
-                if (!hasValidProperties(*child, type, childPath, errorMessage)) {
-                    return false;
-                }
+        if (strict) {
+            static const auto commonProperties = QSet<QString>{
+                "id", "type", "name", "custom", "items",
+            };
+            const auto &propertyMap = propertyNameColumnTypeMap();
+            for (const auto &[key, value] : object) {
+                const auto property = QString::fromStdString(key);
+                if (commonProperties.contains(property)
+                    || (property == "fileName" && isFileItemType(type))
+                    || propertyMap.contains({ type, property }))
+                    continue;
+                return QString("Property '%1' is not valid for %2 at %3")
+                    .arg(property, getItemTypeName(type), path);
             }
         }
-        return true;
+
+        const auto items = jsonArray(object, "items");
+        if (!items) {
+            if (object.count("items"))
+                return "Expected an array at " + path + ".items";
+            return {};
+        }
+        for (auto i = size_t{}; i < items->size(); ++i) {
+            const auto childPath = path + ".items[" + QString::number(i) + "]";
+            const auto child = jsonObject(items->at(i));
+            if (!child)
+                return "Expected an Item object at " + childPath;
+            const auto error = validateItem(*child, type, childPath, strict, updates);
+            if (!error.isEmpty())
+                return error;
+        }
+        return {};
     }
 
-    bool hasValidProperties(const JsonArray &items, Item::Type parentType,
-        QString *errorMessage)
+    QString validateItems(const JsonArray &items, Item::Type parentType, bool strict)
     {
-        auto index = size_t{ };
-        for (const auto &value : items) {
-            const auto path = (items.size() == 1
-                    ? QString("$")
-                    : "$[" + QString::number(index) + "]");
-            ++index;
-            const auto object = jsonObject(value);
-            if (!object) {
-                *errorMessage = "Expected an Item object at " + path;
-                return false;
-            }
-            if (!hasValidProperties(*object, parentType, path, errorMessage)) {
-                return false;
-            }
+        if (items.empty())
+            return "Invalid or empty JSON";
+        for (auto i = size_t{}; i < items.size(); ++i) {
+            const auto path = items.size() == 1 ? QString("$")
+                                                : "$[" + QString::number(i) + "]";
+            const auto object = jsonObject(items.at(i));
+            if (!object)
+                return "Expected an Item object at " + path;
+            if (!object->count("type"))
+                return "Missing item type at " + path;
+            const auto error = validateItem(*object, parentType, path, strict);
+            if (!error.isEmpty())
+                return error;
         }
-        return true;
+        return {};
     }
 
     template <typename T>
@@ -525,41 +536,26 @@ bool SessionModel::load(const QString &fileName, bool strict,
     if (!file.open(QIODevice::ReadOnly))
         return false;
 
-    QDir::setCurrent(QFileInfo(fileName).path());
     QMimeData data;
     data.setText(file.readAll());
 
-    // try to drop items in session
     auto target = sessionItemIndex();
-    if (!canDropMimeData(&data, Qt::CopyAction, rowCount(), 0, target)) {
-        // try to replace session with dropped session
-        if (!canDropMimeData(&data, Qt::CopyAction, rowCount(), 0, { })) {
-            if (strict) {
-                auto validationTarget = QModelIndex();
-                const auto items = parseDraggedJson(validationTarget, &data);
-                if (items.empty()) {
-                    *errorMessage = "Invalid or empty JSON";
-                } else if (
-                    hasValidProperties(items, Item::Type::Root, errorMessage)) {
-                    *errorMessage = "Invalid item hierarchy";
-                }
-            }
-            return false;
-        }
-        deleteItem(QModelIndex());
-        target = { };
-    }
-
-    if (strict
-        && !hasValidProperties(parseDraggedJson(target, &data),
-            getItem(target).type, errorMessage)) {
+    const auto items = parseDraggedJson(target, &data);
+    if (items.size() == 1 && items.front().is_object()
+        && jsonValue<QString>(*jsonObject(items.front()), "type") == "Session")
+        target = {};
+    *errorMessage = validateItems(items, getItemType(target), strict);
+    if (!errorMessage->isEmpty())
         return false;
-    }
+
+    QDir::setCurrent(QFileInfo(fileName).path());
+    if (!target.isValid())
+        deleteItem(QModelIndex());
 
     undoStack().clear();
     undoStack().setUndoLimit(1);
 
-    dropMimeData(&data, Qt::CopyAction, 0, 0, target);
+    dropJson(items, 0, target, DropMode::Insert);
 
     undoStack().clear();
     undoStack().setUndoLimit(0);
@@ -645,8 +641,8 @@ bool SessionModel::dropMimeData(const QMimeData *data, Qt::DropAction action,
         return false;
 
     auto target = parent;
-    auto jsonArray = parseDraggedJson(target, data);
-    if (jsonArray.empty())
+    const auto jsonArray = parseDraggedJson(target, data);
+    if (!validateItems(jsonArray, getItemType(target), false).isEmpty())
         return false;
 
     if (row < 0)
@@ -714,7 +710,138 @@ JsonArray SessionModel::getJson(const QModelIndexList &indexes,
             itemArray.push_back(object);
         }
     }
+    if (!serializingScriptItem) {
+        // Only references actually written to disk keep a generated item.
+        auto ids = QSet<ItemId>();
+        auto groups = QList<JsonObject *>();
+        visitDefinitions(itemArray, [&](JsonObject &object) {
+            if (jsonValue<bool>(object, "dynamic"))
+                groups.append(&object);
+            for (const auto &[key, value] : object)
+                if (key.ends_with("Id") && value.is_number())
+                    ids.insert(value.get<ItemId>());
+        });
+        for (auto *object : groups) {
+            const auto group =
+                findItem<Group>(jsonValue<ItemId>(*object, "id"));
+            if (!group)
+                continue;
+            auto children = referencedChildren(*group, ids);
+            if (!children.empty())
+                (*object)["items"] = std::move(children);
+        }
+    }
     return itemArray;
+}
+
+QString SessionModel::validateInsertion(const Item &parent,
+    const JsonObject &object) const
+{
+    return validateItem(object, parent.type, "$", false, this);
+}
+
+QString SessionModel::prepareReplacement(const Item &parent, JsonArray &items)
+{
+    // Match before changing either the script's model or the editor model.
+    // Reserve explicitly requested IDs first, irrespective of sibling order.
+    auto requested = QSet<ItemId>();
+    auto error = QString();
+    visitDefinitions(items, [&](const JsonObject &object) {
+        if (const auto id = jsonValue<ItemId>(object, "id")) {
+            if (requested.contains(id))
+                error = tr("Duplicate replacement item ID %1").arg(id);
+            requested.insert(id);
+        }
+    });
+    if (!error.isEmpty())
+        return error;
+
+    auto remap = QHash<ItemId, ItemId>();
+    const auto match = [&](auto &self, JsonArray &list, Item::Type parentType,
+                           const Item *previous) -> void {
+        for (auto &value : list) {
+            if (!value.is_object()
+                || (value.contains("items") && !value["items"].is_array())) {
+                error = tr("Invalid replacement item");
+                return;
+            }
+            auto &object = value.get_ref<JsonObject &>();
+            const auto id = jsonValue<ItemId>(object, "id");
+            const auto existing = id > 0 ? findItem(id) : nullptr;
+            auto ok = true;
+            const auto type = object.count("type")
+                ? getItemTypeByName(jsonValue<QString>(object, "type"), &ok)
+                : existing ? existing->type
+                           : getDefaultChildType(parentType);
+            if (!ok || !canContainType(parentType, type)) {
+                error = tr("Invalid replacement item type");
+                return;
+            }
+            if (existing
+                && (existing->parent != previous || existing->type != type)) {
+                error = tr("Replacement item ID %1 belongs to another item")
+                            .arg(id);
+                return;
+            }
+            const auto name = jsonValue<QString>(object, "name");
+            const Item *item = existing;
+            if (!item && previous && !name.isEmpty())
+                for (const auto *candidate : previous->items)
+                    if (candidate->type == type && candidate->name == name
+                        && !requested.contains(candidate->id)) {
+                        item = candidate;
+                        requested.insert(item->id);
+                        break;
+                    }
+
+            auto assigned = item ? item->id : id;
+            if (assigned <= 0)
+                do {
+                    assigned = getNextItemId();
+                } while (requested.contains(assigned));
+            if (id && id != assigned)
+                remap.insert(id, assigned);
+            object["id"] = assigned;
+            if (value.contains("items")) {
+                self(self, value["items"].get_ref<JsonArray &>(), type, item);
+                if (!error.isEmpty())
+                    return;
+            }
+        }
+    };
+    match(match, items, parent.type, &parent);
+    if (!error.isEmpty())
+        return error;
+
+    visitDefinitions(items, [&](JsonObject &object) {
+        for (auto &[key, value] : object) {
+            if (!key.ends_with("Id") || !value.is_number())
+                continue;
+            const auto id = value.get<ItemId>();
+            if (id < 0 && !remap.contains(id))
+                error = tr("Unknown temporary item ID %1").arg(id);
+            else if (remap.contains(id))
+                value = remap.value(id);
+        }
+    });
+    return error;
+}
+
+void SessionModel::replaceChildren(const QModelIndex &parent,
+    const JsonArray &items)
+{
+    auto keep = QSet<ItemId>();
+    for (const auto &value : items)
+        keep.insert(value.at("id").get<ItemId>());
+    for (auto row = rowCount(parent) - 1; row >= 0; --row) {
+        const auto child = index(row, 0, parent);
+        if (!keep.contains(getItemId(child)))
+            deleteItem(child);
+    }
+    auto row = 0;
+    for (const auto &value : items)
+        deserialize(value.get_ref<const JsonObject &>(), parent, row++,
+            DropMode::Replace);
 }
 
 void SessionModel::dropJson(const JsonArray &json, int row,
@@ -743,14 +870,13 @@ void SessionModel::dropJson(const JsonArray &jsonArray, int row,
 void SessionModel::deserialize(const JsonObject &object,
     const QModelIndex &parent, int row, DropMode mode)
 {
-    const auto updateExisting = (mode == DropMode::Update);
     auto id = jsonValue<ItemId>(object, "id");
     if (!id)
         id = getNextItemId();
 
     auto existingItem = findItem(id);
     auto untitledFileName = QString();
-    if (existingItem && !updateExisting) {
+    if (existingItem && mode == DropMode::Insert) {
         // generate new id when it collides with an existing item
         const auto prevId = std::exchange(id, getNextItemId());
         mDroppedIdsReplaced.insert(prevId, id);
@@ -767,16 +893,37 @@ void SessionModel::deserialize(const JsonObject &object,
             : object.count("type")
             ? getItemTypeByName(jsonValue<QString>(object, "type"), &ok)
             : getDefaultChildType(getItemType(parent)));
-    if (!ok || !validChildType(getItemType(parent), type))
+    if (!ok || !canContainType(parent, type))
         return;
 
-    const auto isDynamicGroup =
+    const auto dynamic =
         (type == Item::Type::Group && jsonValue<bool>(object, "dynamic"));
 
-    const auto index = (existingItem
-            ? getIndex(existingItem)
-            : insertItem(type, parent, row, id, isDynamicGroup));
+    auto index = (existingItem ? getIndex(existingItem)
+                               : insertItem(type, parent, row, id, dynamic));
 
+    if (mode == DropMode::Replace && existingItem) {
+        moveChild(parent, index.row(), row);
+        index = getIndex(existingItem);
+        if (object.size() == 1 && object.count("id"))
+            return; // A live Item passed back unchanged.
+
+        // A definition replaces all properties, including ones no longer
+        // present (for example a previously enabled shader preamble).
+        if (!object.count("custom") && !existingItem->custom.isEmpty())
+            setField(index, Custom, QVariantMap());
+        if (!object.count("fileName") && isFileItemType(type))
+            setField(index, FileName, QString());
+#define ADD(COLUMN_TYPE, ITEM_TYPE, PROPERTY)                                  \
+    if (type == Item::Type::ITEM_TYPE && !object.count(#PROPERTY)) {           \
+        static const auto initial = ITEM_TYPE().PROPERTY;                      \
+        if (static_cast<const ITEM_TYPE *>(existingItem)->PROPERTY != initial) \
+            setField(index, COLUMN_TYPE,                                       \
+                variantFromJson(toJsonValue(initial)));                        \
+    }
+        ADD_EACH_COLUMN_TYPE()
+#undef ADD
+    }
     // preserve untitled filenames when dragging/copying
     if (!untitledFileName.isEmpty())
         setField(index, FileName, untitledFileName);
@@ -784,7 +931,7 @@ void SessionModel::deserialize(const JsonObject &object,
     const auto dropColumn =
         [&](const QString &property, const QModelIndex &index,
             SessionModel::ColumnType column, const QVariant &value) {
-            if (property.endsWith("Id")) {
+            if (mode != DropMode::Replace && property.endsWith("Id")) {
                 // reference to an already patched id?
                 auto it = mDroppedIdsReplaced.find(value.toInt());
                 if (it != mDroppedIdsReplaced.end()) {
@@ -824,10 +971,16 @@ void SessionModel::deserialize(const JsonObject &object,
         }
     }
 
-    if (const auto items = jsonArray(object, "items"))
-        for (const JsonValue &value : *items)
+    const auto children = jsonArray(object, "items");
+    if (mode == DropMode::Replace) {
+        static const auto empty = JsonArray();
+        if (children || rowCount(index))
+            replaceChildren(index, children ? *children : empty);
+    } else if (children) {
+        for (const JsonValue &value : *children)
             if (const auto child = jsonObject(value))
                 deserialize(*child, index, -1, mode);
+    }
 }
 
 void SessionModel::serialize(JsonObject &object, const Item &item,

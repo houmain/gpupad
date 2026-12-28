@@ -230,7 +230,12 @@ void SessionModelCore::clear()
 bool SessionModelCore::canContainType(const QModelIndex &index,
     Item::Type type) const
 {
-    switch (getItemType(index)) {
+    return canContainType(getItemType(index), type);
+}
+
+bool SessionModelCore::canContainType(Item::Type parent, Item::Type type)
+{
+    switch (parent) {
     case Item::Type::Root: return (type == Item::Type::Session);
     case Item::Type::Session:
     case Item::Type::Group:
@@ -516,6 +521,24 @@ QModelIndex SessionModelCore::insertItem(Item::Type type, QModelIndex parent,
     return getIndex(item);
 }
 
+void SessionModelCore::moveChild(const QModelIndex &parent, int from, int to)
+{
+    if (from == to)
+        return;
+    const auto move = [this, parent](int source, int destination) {
+        beginMoveRows(parent, source, source, parent,
+            destination + (source < destination));
+        getItemRef(parent).items.move(source, destination);
+        endMoveRows();
+    };
+    if (inDynamicGroup(parent))
+        move(from, to);
+    else
+        pushUndoCommand(makeUndoCommand(
+            "Move", [=]() { move(from, to); }, [=]() { move(to, from); },
+            []() { }));
+}
+
 void SessionModelCore::deleteItem(const QModelIndex &index)
 {
     for (auto i = rowCount(index) - 1; i >= 0; --i)
@@ -650,6 +673,7 @@ void SessionModelCore::undoableRemoveItem(QList<Item *> *list, Item *item,
     // do not add undo command, when inside dynamic Group
     if (inDynamicGroup(index) || mUndoStack.undoLimit() == 1) {
         removeItem(list, index.parent(), index.row());
+        delete item;
         return;
     }
 

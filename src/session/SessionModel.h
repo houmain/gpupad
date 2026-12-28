@@ -45,6 +45,9 @@ public:
     JsonArray getJson(const QModelIndexList &indexes,
         bool serializingScriptItem = false) const;
     void dropJson(const JsonArray &json, int row, const QModelIndex &parent);
+    QString validateInsertion(const Item &parent, const JsonObject &object) const;
+    QString prepareReplacement(const Item &parent, JsonArray &items);
+    void replaceChildren(const QModelIndex &parent, const JsonArray &items);
     bool save(const QString &fileName);
     bool load(const QString &fileName, bool strictProperties = false,
         QString *errorMessage = nullptr);
@@ -131,6 +134,7 @@ private:
     enum class DropMode {
         Insert,
         Update,
+        Replace,
     };
 
     bool shouldSerializeColumn(const Item &item, ColumnType column) const;
