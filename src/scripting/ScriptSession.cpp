@@ -31,11 +31,11 @@ void ScriptSession::resetEngine()
     mScriptEngine.reset();
 }
 
-void ScriptSession::beginSessionUpdate()
+void ScriptSession::beginSessionUpdate(const QSet<ItemId> &modifiedItems)
 {
     Q_ASSERT(!onMainThread());
     mScriptEngine->appScriptObject()
-        .beginBackgroundUpdate(&mRenderSession);
+        .beginBackgroundUpdate(&mRenderSession, modifiedItems);
 }
 
 void ScriptSession::endSessionUpdate()

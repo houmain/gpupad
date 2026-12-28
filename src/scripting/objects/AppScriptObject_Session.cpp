@@ -84,12 +84,18 @@ bool AppScriptObject::withSessionModel(UpdateSessionFunction &&updateFunction)
     return true;
 }
 
-void AppScriptObject::beginBackgroundUpdate(IScriptRenderSession *renderSession)
+void AppScriptObject::beginBackgroundUpdate(IScriptRenderSession *renderSession,
+    const QSet<ItemId> &modifiedItems)
 {
     Q_ASSERT(!onMainThread());
     // Expressions still read the snapshot after script updates have finished.
     mSessionModel = &renderSession->sessionModelCopy();
     mRenderSession = renderSession;
+
+    // Scripts can retain Item objects across snapshots. Their authored
+    // properties live in the property map, unlike the evaluated getters.
+    for (const auto id : modifiedItems)
+        updateItemProperties(id);
 }
 
 void AppScriptObject::endBackgroundUpdate()
@@ -179,7 +185,7 @@ QJSValue AppScriptObject::insertItemAt(const Item *parent, int row,
             const auto parent = session.getIndex(session.findItem(parentId));
             session.dropJson({ update }, row, parent);
         });
-    updateItemProperties(parent);
+    updateItemProperties(parent->id);
 
     return makeItemObject(id);
 }
@@ -281,7 +287,7 @@ void AppScriptObject::replaceItems(QJSValue parentIdent, QJSValue array)
     for (auto i = 0; i < inputs.size(); ++i)
         writeBack(writeBack, inputs[i], update[i]);
     session.forEachItem(session.getIndex(parent),
-        [&](const Item &item) { updateItemProperties(&item); });
+        [&](const Item &item) { updateItemProperties(item.id); });
 }
 
 QModelIndex AppScriptObject::getOriginIndex(QJSValue originIdent)
@@ -416,7 +422,7 @@ void AppScriptObject::handleItemAdded(const Item *item)
 void AppScriptObject::handleItemModified(const Item *item)
 {
     if (isSessionAvailable())
-        updateItemProperties(item);
+        updateItemProperties(item->id);
 
     updateItemTracking(item, false);
 }
@@ -473,12 +479,9 @@ void AppScriptObject::updateItemTracking(const Item *item, bool removed)
     }
 }
 
-void AppScriptObject::updateItemProperties(const Item *item)
+void AppScriptObject::updateItemProperties(ItemId id)
 {
-    if (!item)
-        return;
-
-    const auto it = mItemObjects.find(item->id);
+    const auto it = mItemObjects.find(id);
     if (it != mItemObjects.end())
         if (!it->second.object->updateProperties())
             mItemObjects.erase(it);
@@ -646,7 +649,7 @@ void AppScriptObject::clearItems(QJSValue parentIdent)
         if (index.isValid())
             session.removeRows(0, session.rowCount(index), index);
     });
-    updateItemProperties(parent);
+    updateItemProperties(parent->id);
 }
 
 void AppScriptObject::deleteItem(QJSValue itemIdent)
@@ -661,7 +664,8 @@ void AppScriptObject::deleteItem(QJSValue itemIdent)
         if (index.isValid())
             session.deleteItem(index);
     });
-    updateItemProperties(parent);
+    if (parent)
+        updateItemProperties(parent->id);
 }
 
 QJSValue AppScriptObject::openEditor(QString fileName)

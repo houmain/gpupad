@@ -32,6 +32,7 @@ class SessionModel;
 class TextureEditor;
 class BinaryEditor;
 class RenderSessionBase;
+class ScriptSession;
 class ProcessSource;
 class TextureData;
 
@@ -49,6 +50,11 @@ public:
     {
         return QScopedValueRollback(mApplyingEvaluation, true);
     }
+    auto captureOutputs(QSet<ItemId> items)
+    {
+        return QScopedValueRollback(mOutputItems, std::move(items));
+    }
+    bool applySessionUpdates(ScriptSession &scripts, SessionModel &renderModel);
 
     void resetRenderSession();
 
@@ -59,7 +65,6 @@ public:
     void finishEvaluation();
     std::optional<double> soundGenerationTime() const;
     void invalidateRenderSession();
-    bool resetRenderSessionInvalidationState();
     void updateEditor(ItemId itemId, bool activated);
 
     void setValidateSource(bool validate);
@@ -138,12 +143,14 @@ private:
 
     QTimer *mUpdateEditorsTimer{};
     QSet<ItemId> mEditorItemsModified;
+    QSet<ItemId> mOutputItems;
 
     QTimer *mEvaluationTimer{};
     EvaluationType mPendingEvaluationType{};
     bool mWaitingForAudioSources{};
     EvaluationMode mEvaluationMode{};
     bool mRenderSessionInvalidated{};
+    QSet<ItemId> mModifiedItems;
     EvaluationType mEvaluationType{};
     bool mValidateSource{};
     QString mCurrentEditorFileName{};

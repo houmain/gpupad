@@ -155,7 +155,7 @@ public:
     bool usesMouseState() const;
     bool usesKeyboardState() const;
     bool usesViewportSize(const QString &fileName) const;
-    void setBindingValues(ItemId bindingId, QStringList values);
+    void setModifiedItems(QSet<ItemId> items) { mModifiedItems = std::move(items); }
 
     void setInspector(std::shared_ptr<InspectorSnapshot> inspector)
     {
@@ -173,13 +173,12 @@ public:
     MediaFrameWriter &mediaFrameWriter() { return *mMediaFrameWriter; }
 
     int getBufferSize(const Buffer &buffer);
-    void evaluateBlockProperties(const Block &block, int *offset, int *rowCount,
-        bool cached = true);
+    void evaluateBlockProperties(const Block &block, int *offset, int *rowCount);
     int evaluateLevels(const Texture &texture);
     void evaluateTextureProperties(const Texture &texture, int *width,
-        int *height, int *depth, int *layers, bool cached = true);
+        int *height, int *depth, int *layers);
     void evaluateTargetProperties(const Target &target, int *width, int *height,
-        int *layers, bool cached = true);
+        int *layers);
 
 protected:
     void addMessage(MessagePtr message) { mMessages += message; }
@@ -233,9 +232,6 @@ private:
     void executeLeafCall(CommandQueue &queue, typename CommandQueue::Call &call,
         const Invocation &invocation, Call::ExecuteOn executeOn,
         const BindingState &state);
-    void invalidateCachedProperties();
-    QList<int> getCachedProperties(ItemId itemId);
-    void updateCachedProperties(ItemId itemId, QList<int> values);
     UniformBinding uniformBinding(ItemId id);
 
     Bindings prepareBindings(const BindingState &state,
@@ -266,6 +262,7 @@ private:
 
     std::shared_ptr<InspectorSnapshot> mInspector;
     QSet<ItemId> mUsedItems;
+    QSet<ItemId> mModifiedItems;
     bool mItemsChanged{ };
     EvaluationType mEvaluationType{ };
     SessionModel mSessionModelCopy;
@@ -274,12 +271,8 @@ private:
     MessageList mLastResetMessages;
     mutable QMutex mUsedItemsCopyMutex;
     QSet<ItemId> mUsedItemsCopy;
-    mutable QMutex mPropertyCacheMutex;
-    QMap<ItemId, QList<int>> mPropertyCache;
     QHash<ItemId, const CallGroup *> mCallGroups;
     QHash<ItemId, ResolvedBindingSet> mBindingSets;
-    QMap<ItemId, QStringList> mPendingBindingValues;
-    QStringList mEditedExpressions;
     std::unique_ptr<MediaFrameWriter> mMediaFrameWriter;
     std::unique_ptr<SoundOutput> mSoundOutput;
     std::vector<QMap<ItemId, TextureData>> mAudioTextureFrames;

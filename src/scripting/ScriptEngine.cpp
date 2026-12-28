@@ -283,6 +283,7 @@ void ScriptEngine::beginEvaluation()
 {
     Q_ASSERT(QThread::currentThread() == thread());
     mUniformScopes.clear();
+    mReferencedItems.clear();
     // Keep the entire working set. A fixed-size LRU can miss on every
     // expression when a session visits more entries than fit in the cache.
     ++mEvaluation;
@@ -363,9 +364,13 @@ QJSValue ScriptEngine::item(const QString &name, int scriptId)
     }
     const auto &model = app.threadSessionModel();
     const auto origin = model.findItem(scriptId ? scriptId : app.mCurrentItemId);
+    const auto reference = [&](ItemId id) {
+        mReferencedItems.insert(id);
+        return app.makeItemObject(id);
+    };
     if (mDispatchBindings && castItem<Call>(origin))
         if (const auto id = mDispatchBindings->findBindingId(name))
-            return app.makeItemObject(id);
+            return reference(id);
 
     // Search backwards from the current item, descending only into inline Groups.
     const auto find = [&](auto &self, const Item &parent, qsizetype end) -> ItemId {
@@ -382,7 +387,7 @@ QJSValue ScriptEngine::item(const QString &name, int scriptId)
     for (auto pos = origin; pos && pos->parent; pos = pos->parent) {
         const auto &parent = *pos->parent;
         if (const auto id = find(find, parent, parent.items.indexOf(pos)))
-            return app.makeItemObject(id);
+            return reference(id);
     }
     app.throwJsError(QStringLiteral("No item named '%1' in scope").arg(name));
     return {};

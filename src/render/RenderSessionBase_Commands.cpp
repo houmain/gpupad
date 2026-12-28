@@ -67,7 +67,6 @@ struct RenderSessionBase::CommandBuilder::CallContext
 UniformBinding RenderSessionBase::uniformBinding(ItemId id)
 {
     const auto &binding = *mSessionModelCopy.findItem<Binding>(id);
-    mUsedItems += id;
     return { id, mScriptSession->engine().evaluateUniform(binding) };
 }
 
@@ -232,6 +231,7 @@ void RenderSessionBase::executeCommands(const Commands &commands) noexcept
         command(state);
     Q_ASSERT(state.scopes.size() == 1);
     Q_ASSERT(!mInspector || (mInspector->parents.empty() && mInspector->iterations.isEmpty()));
+    mUsedItems += mScriptSession->engine().referencedItems();
     mMessages += mScriptSession->resetMessages();
 }
 

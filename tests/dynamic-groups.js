@@ -23,6 +23,7 @@ check(color.id > 0 && binding.textureId === color.id && material.items[0].textur
       "Forward reference to a temporary ID")
 app.session.insert({ type: "Stream", name: "Stream", items: [{ fieldId: field.id }] })
 app.session.insert({ type: "Call", callType: "ClearTexture", textureId: color.id })
+app.session.insert({ type: "Call", callType: "ClearBuffer", bufferId: mesh.id })
 
 // Keep a live Item, reorder two siblings and remove a nested field.
 scene.replaceItems([
@@ -72,7 +73,12 @@ for (const apply of [() => scene.insert(invalidMesh), () => scene.replaceItems([
 }
 
 // A script edits a snapshot first. The same IDs must reach the editor model.
+const output = app.session.insert({ type: "Texture", name: "Output" })
+app.session.insert({ type: "Call", callType: "ClearTexture", textureId: output.id })
 check(app.writeTextFile("generate.js", `
+  const output = app.session.getItem("Output")
+  output.width = "13"
+  output.height = "7"
   const scene = app.session.getItem("Scene")
   scene.replaceItems([
     { type: "Texture", name: "Color", width: "16", height: "16" },

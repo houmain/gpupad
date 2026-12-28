@@ -24,7 +24,7 @@ public:
     MessageList resetMessages();
 
     // 2. called in render thread
-    void beginSessionUpdate();
+    void beginSessionUpdate(const QSet<ItemId> &modifiedItems);
     void endSessionUpdate();
     ScriptEngine &engine();
 

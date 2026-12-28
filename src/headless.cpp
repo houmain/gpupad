@@ -11,6 +11,7 @@
 #include "editors/EditorManager.h"
 #include "editors/IEditor.h"
 #include <QApplication>
+#include <QMap>
 
 void outputMessagesToStdout(const SessionModel &sessionModel, bool verbose)
 {
@@ -56,7 +57,7 @@ int runHeadless(QApplication &app, const QString &instanceId)
     auto &editorManager = singletons.editorManager();
     auto &sessionModel = singletons.sessionModel();
     auto &synchronizeLogic = singletons.synchronizeLogic();
-    auto editorsToSave = std::map<QString, IEditor *>();
+    auto outputs = QMap<QString, ItemId>();
     auto messages = MessageList{ };
     auto verbose = false;
     auto strict = false;
@@ -82,16 +83,22 @@ int runHeadless(QApplication &app, const QString &instanceId)
     };
 
     const auto evaluateSession = [&]() {
+        // Reset scripts may replace an item's definition, including its file name.
+        const auto capture = synchronizeLogic.captureOutputs(
+            { outputs.cbegin(), outputs.cend() });
         synchronizeLogic.resetEvaluation();
         synchronizeLogic.finishEvaluation();
         if (hasErrorMessages())
             return false;
-        for (const auto& [fileName, editor] : std::exchange(editorsToSave, { })) {
-            if (!editor->exportTo(fileName)) {
+        for (const auto &[fileName, id] : outputs.asKeyValueRange()) {
+            const auto item = sessionModel.findItem<FileItem>(id);
+            const auto editor = item ? editorManager.openEditor(*item) : nullptr;
+            if (!editor || !editor->exportTo(fileName)) {
                 invalidArgument("exporting to '" + fileName + "' failed");
                 return false;
             }
         }
+        outputs.clear();
         return true;
     };
 
@@ -155,25 +162,9 @@ int runHeadless(QApplication &app, const QString &instanceId)
                     return invalidArgument(
                         "item '" + itemIdent + "' not found");
 
-                if (const auto texture = castItem<Texture>(item)) {
-                    sessionModel.ensureFileName(*texture);
-                    if (auto editor = editorManager.openEditor(*texture)) {
-                        editorsToSave[fileName] = editor;
-                        continue;
-                    }
-                    return invalidArgument(
-                        "invalid texture item '" + itemIdent + "'");
-                }
-
-                const auto index = sessionModel.getIndex(item,
-                    SessionModel::ColumnType::FileName);
-                if (sessionModel.setData(index, fileName))
-                    if (const auto fileItem = castItem<FileItem>(item))
-                        if (auto editor = editorManager.openEditor(*fileItem)) {
-                            editorsToSave[fileName] = editor;
-                            continue;
-                        }
-                return invalidArgument("invalid file item '" + itemIdent + "'");
+                if (!castItem<FileItem>(item))
+                    return invalidArgument("invalid file item '" + itemIdent + "'");
+                outputs[fileName] = item->id;
             } else {
                 return invalidArgument("unknown option " + argument);
             }

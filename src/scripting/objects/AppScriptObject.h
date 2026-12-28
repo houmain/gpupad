@@ -56,7 +56,8 @@ public:
     QJSValue selection();
     QObject *inspector();
     bool hasQmlView() const { return mHasQmlView; }
-    void beginBackgroundUpdate(IScriptRenderSession *renderSession);
+    void beginBackgroundUpdate(IScriptRenderSession *renderSession,
+        const QSet<ItemId> &modifiedItems);
     void endBackgroundUpdate();
     void applyBackgroundUpdates();
 
@@ -224,7 +225,7 @@ private:
     void handleItemRemoved(const Item *item);
     bool itemMatchesFilter(const Item *item, const ItemTracking &tracking);
     void updateItemTracking(const Item *item, bool removed);
-    void updateItemProperties(const Item *item);
+    void updateItemProperties(ItemId id);
     QJSValue insertItemAt(const Item *parent, int row, QJSValue object);
     QVariant processShader(const QString &fileName, SourceType sourceType,
         QString processType);

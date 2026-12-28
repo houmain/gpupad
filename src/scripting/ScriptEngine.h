@@ -38,6 +38,7 @@ public:
     MessageList resetMessages();
     MessageList &messages() { return mMessages; }
     void beginEvaluation();
+    const QSet<ItemId> &referencedItems() const { return mReferencedItems; }
     void prepareExpressions(const QStringList &sources);
     void interrupt();
     void setGlobal(const QString &name, QObject *object);
@@ -119,6 +120,7 @@ private:
     QJSValueList mExpressionArguments;
     QList<QHash<ItemId, ScriptValueList>> mUniformScopes;
     QSet<ItemId> mEvaluatingUniforms;
+    QSet<ItemId> mReferencedItems;
     quint64 mEvaluation{};
     QHash<QString, SessionExpression> mSessionExpressions;
     ConsoleScriptObject *mConsoleScriptObject{};

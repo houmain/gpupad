@@ -83,31 +83,15 @@ void RenderSessionBase::prepare(bool itemsChanged,
     mEvaluationType = evaluationType;
     mMessages.clear();
 
-    if (itemsChanged)
-        invalidateCachedProperties();
-
     if (mScriptSession) {
         mScriptSession->update();
     } else {
         mEvaluationType = EvaluationType::Reset;
     }
-    const auto sessionReset =
-        (mItemsChanged || mEvaluationType == EvaluationType::Reset);
-    // Take pending edits on the main thread. The render thread uses this
-    // snapshot for both compilation and evaluation.
-    mEditedExpressions.clear();
-    if (sessionReset) {
+    if (mItemsChanged || mEvaluationType == EvaluationType::Reset) {
         mUsedItems.clear();
         mSessionModelCopy = Singletons::sessionModel();
-    } else {
-        for (auto it = mPendingBindingValues.cbegin();
-            it != mPendingBindingValues.cend(); ++it) {
-            if (auto binding = mSessionModelCopy.findItem<Binding>(it.key()))
-                mSessionModelCopy.setField(binding, SessionModel::BindingValues, it.value());
-            mEditedExpressions.append(it.value());
-        }
     }
-    mPendingBindingValues.clear();
     if (!recording()) {
         mSoundOutput->setBufferDuration(session().audioBufferSize);
         mSoundOutput->setFormat(session().audioSampleRate,
@@ -116,12 +100,6 @@ void RenderSessionBase::prepare(bool itemsChanged,
             mEvaluationType == EvaluationType::Reset);
     }
     prepareAudioGeneration();
-}
-
-void RenderSessionBase::setBindingValues(ItemId bindingId, QStringList values)
-{
-    Q_ASSERT(onMainThread());
-    mPendingBindingValues[bindingId] = std::move(values);
 }
 
 void RenderSessionBase::setSoundPlaying(bool playing)
@@ -340,7 +318,7 @@ void RenderSessionBase::configure()
         mScriptSession->resetMessages();
     }
 
-    mScriptSession->beginSessionUpdate();
+    mScriptSession->beginSessionUpdate(mModifiedItems);
     const auto endSessionUpdate = qScopeGuard(
         [this]() { mScriptSession->endSessionUpdate(); });
     auto &scriptEngine = mScriptSession->engine();
@@ -365,27 +343,22 @@ void RenderSessionBase::configure()
     mCallGroups = std::move(plan.groups);
     mBindingSets = std::move(plan.bindingSets);
 
-    auto expressions = std::move(mEditedExpressions);
-    if (mItemsChanged || mEvaluationType == EvaluationType::Reset)
+    if (mItemsChanged || mEvaluationType == EvaluationType::Reset) {
+        auto expressions = QStringList();
         mSessionModelCopy.forEachItem<Binding>([&](const Binding &binding) {
             if (binding.bindingType == Binding::BindingType::Uniform)
                 expressions.append(binding.values);
         });
-    if (!expressions.isEmpty())
         scriptEngine.prepareExpressions(expressions);
+    }
     scriptEngine.pushUniformScope();
 }
 
 void RenderSessionBase::configured()
 {
     Q_ASSERT(onMainThread());
-    if (mScriptSession) {
-        const auto guard = Singletons::synchronizeLogic().applyingEvaluation();
-        mScriptSession->applySessionUpdates();
-    }
-
-    if (!recording() && mEvaluationType != EvaluationType::Steady
-        && Singletons::synchronizeLogic().resetRenderSessionInvalidationState())
+    if (mScriptSession && Singletons::synchronizeLogic().applySessionUpdates(
+            *mScriptSession, mSessionModelCopy))
         mItemsChanged = true;
 }
 
@@ -449,24 +422,6 @@ int RenderSessionBase::getBufferSize(const Buffer &buffer)
     return size;
 }
 
-void RenderSessionBase::invalidateCachedProperties()
-{
-    auto lock = QMutexLocker(&mPropertyCacheMutex);
-    mPropertyCache.clear();
-}
-
-QList<int> RenderSessionBase::getCachedProperties(ItemId itemId)
-{
-    auto lock = QMutexLocker(&mPropertyCacheMutex);
-    return mPropertyCache[itemId];
-}
-
-void RenderSessionBase::updateCachedProperties(ItemId itemId, QList<int> values)
-{
-    auto lock = QMutexLocker(&mPropertyCacheMutex);
-    mPropertyCache[itemId] = values;
-}
-
 size_t RenderSessionBase::timeQueryCount() const
 {
     return mInspector ? mInspector->queries.size() : 0;
@@ -479,27 +434,18 @@ void RenderSessionBase::setTimeQueryResult(size_t index, double seconds)
 }
 
 void RenderSessionBase::evaluateBlockProperties(const Block &block, int *offset,
-    int *rowCount, bool cached)
+    int *rowCount)
 {
-    if (auto values = getCachedProperties(block.id);
-        cached && values.size() == 2) {
-        *offset = values[0];
-        *rowCount = values[1];
-        return;
-    }
-
     const auto evaluate = [&](ScriptEngine &engine) {
         Q_ASSERT(offset && rowCount);
         const auto guard = engine.beginSettingFirstError(block.id);
         *offset = engine.evaluateInt(block.offset, block.id);
         *rowCount = engine.evaluateInt(block.rowCount, block.id);
     };
-    if (mScriptSession) {
+    if (mScriptSession)
         dispatchToRenderThread([&]() { evaluate(mScriptSession->engine()); });
-        updateCachedProperties(block.id, { *offset, *rowCount });
-    } else {
+    else
         evaluate(Singletons::defaultScriptEngine());
-    }
 }
 
 int RenderSessionBase::evaluateLevels(const Texture &texture)
@@ -510,17 +456,8 @@ int RenderSessionBase::evaluateLevels(const Texture &texture)
 }
 
 void RenderSessionBase::evaluateTextureProperties(const Texture &texture,
-    int *width, int *height, int *depth, int *layers, bool cached)
+    int *width, int *height, int *depth, int *layers)
 {
-    if (auto values = getCachedProperties(texture.id);
-        cached && values.size() == 4) {
-        *width = values[0];
-        *height = values[1];
-        *depth = values[2];
-        *layers = values[3];
-        return;
-    }
-
     const auto evaluate = [&](ScriptEngine &engine) {
         Q_ASSERT(width && height && depth && layers);
         const auto guard = engine.beginSettingFirstError(texture.id);
@@ -529,26 +466,15 @@ void RenderSessionBase::evaluateTextureProperties(const Texture &texture,
         *depth = engine.evaluateInt(texture.depth, texture.id);
         *layers = engine.evaluateInt(texture.layers, texture.id);
     };
-    if (mScriptSession) {
+    if (mScriptSession)
         dispatchToRenderThread([&]() { evaluate(mScriptSession->engine()); });
-        updateCachedProperties(texture.id,
-            { *width, *height, *depth, *layers });
-    } else {
+    else
         evaluate(Singletons::defaultScriptEngine());
-    }
 }
 
 void RenderSessionBase::evaluateTargetProperties(const Target &target,
-    int *width, int *height, int *layers, bool cached)
+    int *width, int *height, int *layers)
 {
-    if (auto values = getCachedProperties(target.id);
-        cached && values.size() == 3) {
-        *width = values[0];
-        *height = values[1];
-        *layers = values[2];
-        return;
-    }
-
     const auto evaluate = [&](ScriptEngine &engine) {
         Q_ASSERT(width && height && layers);
         const auto guard = engine.beginSettingFirstError(target.id);
@@ -556,10 +482,8 @@ void RenderSessionBase::evaluateTargetProperties(const Target &target,
         *height = engine.evaluateInt(target.defaultHeight, target.id);
         *layers = engine.evaluateInt(target.defaultLayers, target.id);
     };
-    if (mScriptSession) {
+    if (mScriptSession)
         dispatchToRenderThread([&]() { evaluate(mScriptSession->engine()); });
-        updateCachedProperties(target.id, { *width, *height, *layers });
-    } else {
+    else
         evaluate(Singletons::defaultScriptEngine());
-    }
 }

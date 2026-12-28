@@ -15,6 +15,7 @@
 #include "session/properties/PropertiesEditor.h"
 #include "scripting/ScriptTimeout.h"
 #include "scripting/ScriptEngine.h"
+#include "scripting/ScriptSession.h"
 #include <QTimer>
 #include <QItemSelectionModel>
 #include <QEventLoop>
@@ -66,10 +67,13 @@ SynchronizeLogic::SynchronizeLogic(QObject *parent)
     , mEvaluationTimer(new QTimer(this))
     , mProcessSourceTimer(new QTimer(this))
 {
-    const auto invalidate = [this]() {
+    const auto invalidate = [this](const Item *item) {
         // Session scripts and output downloads are part of this evaluation.
         if (mApplyingEvaluation)
             return;
+        mModifiedItems.insert(item->id);
+        if (item->parent)
+            mModifiedItems.insert(item->parent->id);
         ++mRevision;
         if (auto inspector = mInspector.lock())
             inspector->invalidate();
@@ -103,6 +107,10 @@ SynchronizeLogic::SynchronizeLogic(QObject *parent)
         &SynchronizeLogic::handleItemAdded);
     connect(&mModel, &SessionModel::rowsAboutToBeRemoved, this,
         &SynchronizeLogic::handleItemRemoved);
+    connect(&mModel, &SessionModel::rowsMoved, this, [this](const QModelIndex &parent) {
+        invalidateRenderSession();
+        Q_EMIT itemModified(&mModel.getItem(parent));
+    });
     connect(&Singletons::fileCache(), &FileCache::fileChanged, this,
         &SynchronizeLogic::handleFileChanged);
     connect(&Singletons::editorManager(), &EditorManager::editorRenamed, this,
@@ -301,16 +309,6 @@ void SynchronizeLogic::setEvaluationMode(EvaluationMode mode)
     }
 }
 
-bool SynchronizeLogic::resetRenderSessionInvalidationState()
-{
-    if (std::exchange(mRenderSessionInvalidated, false)) {
-        if (mEvaluationMode == EvaluationMode::Automatic)
-            mEvaluationTimer->stop();
-        return true;
-    }
-    return false;
-}
-
 void SynchronizeLogic::handleFileChanged(const QString &fileName)
 {
     if (fileName == mSessionFileName) {
@@ -407,27 +405,18 @@ void SynchronizeLogic::handleItemModified(const QModelIndex &index)
         mEditorItemsModified.insert(texture->id);
     }
 
-    if (index.column() == SessionModel::BindingValues) {
-        if (const auto binding = castItem<Binding>(item))
-            if (mRenderSession) {
-                mRenderSession->setBindingValues(binding->id, binding->values);
-                triggerAutomaticEvaluation();
-            }
-    } else if (mRenderSession
-        && mRenderSession->usedItems().contains(item.id)) {
-        invalidateRenderSession();
-    } else if (index.column() == SessionModel::ScriptExecuteOn) {
-        invalidateRenderSession();
-    } else if (auto call = castItem<Call>(item)) {
-        if (call->checked
+    // The next evaluation always needs a fresh snapshot. Only schedule one
+    // for a used item or a change that can make an item active.
+    mRenderSessionInvalidated = true;
+    const auto call = castItem<Call>(item);
+    if ((mRenderSession && mRenderSession->usedItems().contains(item.id))
+        || index.column() == SessionModel::ScriptExecuteOn
+        || (call && call->checked
             && call->executeOn == Call::ExecuteOn::EveryEvaluation)
-            invalidateRenderSession();
-    } else if (castItem<Group>(item)) {
-        invalidateRenderSession();
-    } else if (index.column() == SessionModel::Name
-        && (castItem<Binding>(item) || castItem<Attribute>(item))) {
-        invalidateRenderSession();
-    }
+        || castItem<Group>(item)
+        || (index.column() == SessionModel::Name
+            && (castItem<Binding>(item) || castItem<Attribute>(item))))
+        triggerAutomaticEvaluation();
 
     if (castItem<Session>(item)) {
         mProcessSourceTimer->start();
@@ -556,7 +545,7 @@ void SynchronizeLogic::triggerEvaluation(EvaluationType type, int delayMs)
 
 void SynchronizeLogic::triggerAutomaticEvaluation()
 {
-    if (mEvaluationMode == EvaluationMode::Automatic)
+    if (!mApplyingEvaluation && mEvaluationMode == EvaluationMode::Automatic)
         triggerEvaluation(EvaluationType::Automatic, 10);
 }
 
@@ -624,6 +613,7 @@ void SynchronizeLogic::handlePreparingEvaluation(bool &itemsChanged,
     Q_EMIT waitingForSync();
 
     itemsChanged = mRenderSessionInvalidated;
+    mRenderSession->setModifiedItems(std::exchange(mModifiedItems, {}));
     evaluationType = mEvaluationType;
 
     auto &inputState = Singletons::inputState();
@@ -756,6 +746,29 @@ void SynchronizeLogic::updateBinaryEditor(const Buffer &buffer,
     editor.setBlocks(blocks);
 }
 
+bool SynchronizeLogic::applySessionUpdates(ScriptSession &scripts,
+    SessionModel &renderModel)
+{
+    // Script edits are already in this snapshot. Preserve any user edits
+    // that arrived during configuration for the next evaluation.
+    const auto guard = applyingEvaluation();
+    const auto pending = QScopedValueRollback(mRenderSessionInvalidated, false);
+    scripts.applySessionUpdates();
+
+    // Unnamed outputs need the same temporary file in both models so that
+    // GPU readback reaches the editor without using the export path as input.
+    for (const auto id : std::as_const(mOutputItems)) {
+        const auto item = mModel.findItem<FileItem>(id);
+        const auto resource = renderModel.findItem<FileItem>(id);
+        if (item && resource && item->fileName.isEmpty()) {
+            const auto name = FileDialog::generateNextUntitledFileName(item->name);
+            mModel.ensureFileName(*item, name);
+            renderModel.ensureFileName(*resource, name);
+        }
+    }
+    return mRenderSessionInvalidated;
+}
+
 void SynchronizeLogic::handleTextureDeviceDataChanged(ItemId itemId,
     const TextureData &data, const ShareHandle &shareHandle, int samples)
 {
@@ -878,7 +891,7 @@ void SynchronizeLogic::evaluateBlockProperties(const Block &block, int *offset,
     int *rowCount)
 {
     if (initializeRenderSession())
-        mRenderSession->evaluateBlockProperties(block, offset, rowCount, false);
+        mRenderSession->evaluateBlockProperties(block, offset, rowCount);
 }
 
 void SynchronizeLogic::evaluateTextureProperties(const Texture &texture,
@@ -886,13 +899,12 @@ void SynchronizeLogic::evaluateTextureProperties(const Texture &texture,
 {
     if (initializeRenderSession())
         mRenderSession->evaluateTextureProperties(texture, width, height, depth,
-            layers, false);
+            layers);
 }
 
 void SynchronizeLogic::evaluateTargetProperties(const Target &target,
     int *width, int *height, int *layers)
 {
     if (initializeRenderSession())
-        mRenderSession->evaluateTargetProperties(target, width, height, layers,
-            false);
+        mRenderSession->evaluateTargetProperties(target, width, height, layers);
 }

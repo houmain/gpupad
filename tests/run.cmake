@@ -56,13 +56,27 @@ if(TEST_NAME STREQUAL "dynamic-groups")
     if(NOT invalid_exit STREQUAL "1" OR NOT invalid_output MATCHES "Buffer cannot contain Texture")
         message(FATAL_ERROR "Expected an invalid Buffer child diagnostic: ${invalid_output}")
     endif()
+    # An open editor must not seed the renderer with the pre-reset dimensions.
+    file(WRITE open-output.js "app.session.getItem('Output').openEditor()\n")
     execute_process(
-        COMMAND "${GPUPAD}" --headless --strict --verbose generated.gpjs
+        COMMAND "${GPUPAD}" --headless --strict --verbose generated.gpjs open-output.js
+            --output Output resized.png --output Scene/Color generated.png
+            --output Scene/Mesh vertices.bin
         RESULT_VARIABLE reopened_exit
         OUTPUT_VARIABLE reopened
         ERROR_VARIABLE reopened)
     if(NOT reopened_exit STREQUAL "0" OR NOT reopened MATCHES "Generated IDs restored")
         message(FATAL_ERROR "Failed to regenerate saved references: ${reopened}")
+    endif()
+    # PNG stores the width and height as two big-endian integers in IHDR.
+    file(READ resized.png resized OFFSET 16 LIMIT 8 HEX)
+    file(READ generated.png generated OFFSET 16 LIMIT 8 HEX)
+    if(NOT resized STREQUAL "0000000d00000007" OR NOT generated STREQUAL "0000001000000010")
+        message(FATAL_ERROR "Expected 13x7 and 16x16 outputs, got ${resized} and ${generated}")
+    endif()
+    file(READ vertices.bin vertices HEX)
+    if(NOT vertices STREQUAL "000000000000000000000000")
+        message(FATAL_ERROR "Expected one cleared float3 in the regenerated Buffer")
     endif()
 endif()
 if(TEST_NAME STREQUAL "dispatch-invalid")
