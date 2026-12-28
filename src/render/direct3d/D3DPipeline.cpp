@@ -275,8 +275,6 @@ bool D3DPipeline::createGraphics(D3DContext &context,
     if (!createRootSignature(context))
         return false;
 
-    createDescriptorHeap(context);
-
     state.pRootSignature = mRootSignature.Get();
 
     const auto result = context.device.CreateGraphicsPipelineState(&state,
@@ -300,8 +298,6 @@ bool D3DPipeline::createMesh(D3DContext &context,
 
     if (!createRootSignature(context))
         return false;
-
-    createDescriptorHeap(context);
 
     auto meshState = D3DX12_MESH_SHADER_PIPELINE_STATE_DESC{
         .pRootSignature = mRootSignature.Get(),
@@ -363,8 +359,6 @@ bool D3DPipeline::createCompute(D3DContext &context)
 
     if (!createRootSignature(context))
         return false;
-
-    createDescriptorHeap(context);
 
     state.pRootSignature = mRootSignature.Get();
 
@@ -557,83 +551,50 @@ bool D3DPipeline::createRootSignatureFromTables(D3DContext &context,
     return true;
 }
 
-void D3DPipeline::createDescriptorHeap(D3DContext &context)
-{
-    const auto create = [&](D3D12_DESCRIPTOR_HEAP_TYPE type, UINT count,
-                            ComPtr<ID3D12DescriptorHeap> &heap) {
-        if (!count)
-            return;
-        const auto desc = D3D12_DESCRIPTOR_HEAP_DESC{
-            .Type = type,
-            .NumDescriptors = count,
-            .Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,
-        };
-        AssertIfFailed(context.device.CreateDescriptorHeap(&desc,
-            IID_PPV_ARGS(&heap)));
-    };
-    create(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
-        std::accumulate(mDescriptorTableEntries.begin(),
-            mDescriptorTableEntries.end(), UINT{}), mDescriptorHeap);
-    if (!mSamplerHeap)
-        create(D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER,
-            static_cast<UINT>(mSamplerSlots.size()), mSamplerHeap);
-}
-
 void D3DPipeline::bindDescriptorTables(D3DContext &context, bool graphics)
 {
     auto &list = *context.graphicsCommandList.Get();
     ID3D12DescriptorHeap *heaps[2];
     auto count = UINT{};
-    if (mDescriptorHeap)
-        heaps[count++] = mDescriptorHeap.Get();
-    if (mSamplerHeap)
-        heaps[count++] = mSamplerHeap.Get();
+    if (mViews.heap)
+        heaps[count++] = mViews.heap;
+    if (mSamplers.heap)
+        heaps[count++] = mSamplers.heap;
     if (count)
         list.SetDescriptorHeaps(count, heaps);
 
     auto index = UINT{};
-    const auto bind = [&](ID3D12DescriptorHeap *heap,
-                          const std::vector<UINT> &tables, UINT stride) {
-        if (!heap)
-            return;
-        auto handle = CD3DX12_GPU_DESCRIPTOR_HANDLE(
-            heap->GetGPUDescriptorHandleForHeapStart());
+    const auto bind = [&](const D3DFrameResources::Descriptors &range,
+                          const std::vector<UINT> &tables) {
+        auto handle = CD3DX12_GPU_DESCRIPTOR_HANDLE(range.gpu);
         for (auto size : tables) {
             if (graphics)
                 list.SetGraphicsRootDescriptorTable(index++, handle);
             else
                 list.SetComputeRootDescriptorTable(index++, handle);
-            handle.Offset(size, stride);
+            handle.Offset(size, range.stride);
         }
     };
-    bind(mDescriptorHeap.Get(), mDescriptorTableEntries, context.descriptorSize);
-    bind(mSamplerHeap.Get(), mSamplerTableEntries,
-        context.device.GetDescriptorHandleIncrementSize(
-            D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER));
-}
-
-UINT D3DPipeline::getDescriptorHeapOffset(D3D12_SHADER_VISIBILITY visibility,
-    D3D_SHADER_INPUT_TYPE inputType, UINT space, UINT bindPoint) const
-{
-    const auto rangeType = getRangeType(inputType);
-    const auto it = std::find_if(mDescriptorHeapEntries.begin(),
-        mDescriptorHeapEntries.end(), [&](const DescriptorHeapEntry &entry) {
-            return (entry.visibility == visibility
-                && entry.rangeType == rangeType && entry.space == space
-                && entry.bindPoint == bindPoint);
-        });
-    Q_ASSERT(it != mDescriptorHeapEntries.end());
-    return it->offset;
+    bind(mViews, mDescriptorTableEntries);
+    bind(mSamplers, mSamplerTableEntries);
 }
 
 bool D3DPipeline::setDescriptors(D3DContext &context,
     ScriptEngine &scriptEngine)
 {
-    if (mSamplerHeap) {
-        const auto stride = context.device.GetDescriptorHandleIncrementSize(
-            D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER);
-        auto handle = CD3DX12_CPU_DESCRIPTOR_HANDLE(
-            mSamplerHeap->GetCPUDescriptorHandleForHeapStart());
+    const auto viewCount = std::accumulate(mDescriptorTableEntries.begin(),
+        mDescriptorTableEntries.end(), UINT{});
+    mViews = context.frameResources.allocateDescriptors(
+        D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, viewCount);
+    mSamplers = context.frameResources.allocateDescriptors(
+        D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER, static_cast<UINT>(mSamplerSlots.size()));
+    if ((viewCount && !mViews.heap) || (!mSamplerSlots.empty() && !mSamplers.heap)) {
+        mMessages.insert(mItemId, MessageType::CallFailed, "Descriptor allocation");
+        return false;
+    }
+
+    if (mSamplers.heap) {
+        auto handle = CD3DX12_CPU_DESCRIPTOR_HANDLE(mSamplers.cpu);
         for (const auto &slot : mSamplerSlots) {
             const auto bind = [&](const auto &bindings) {
                 const auto binding = find(bindings, slot.name);
@@ -652,29 +613,11 @@ bool D3DPipeline::setDescriptors(D3DContext &context,
                 mMessages.insert(mItemId, type, slot.name);
                 return false;
             }
-            handle.Offset(1, stride);
+            handle.Offset(1, mSamplers.stride);
         }
     }
-    if (!mDescriptorHeap)
+    if (!mViews.heap)
         return true;
-
-    // A recorded dispatch keeps its GPU descriptor handles until submission.
-    // Reuse a separate heap for each invocation of this Call within a frame.
-    if (mDescriptorFrame != context.frameIndex) {
-        mDescriptorFrame = context.frameIndex;
-        mDescriptorIndex = 0;
-    }
-    if (mDescriptorIndex == mIterationHeaps.size()) {
-        if (mDescriptorIndex) {
-            mDescriptorHeap.Reset();
-            createDescriptorHeap(context);
-        }
-        mIterationHeaps.push_back(mDescriptorHeap);
-    }
-    mDescriptorHeap = mIterationHeaps[mDescriptorIndex++];
-    const auto heapStart = CD3DX12_CPU_DESCRIPTOR_HANDLE{
-        mDescriptorHeap->GetCPUDescriptorHandleForHeapStart()
-    };
 
     auto canRender = true;
     for (const auto &shader : mProgram.shaders()) {
@@ -699,61 +642,66 @@ bool D3DPipeline::setDescriptors(D3DContext &context,
                 continue;
 
             const auto name = QString(bindDesc.Name);
-            const auto spirvDescriptorBinding = &binding;
-            const auto bindingName =
-                (spirvDescriptorBinding && !isRayTracingShaderType(stage)
-                        ? spirvDescriptorBinding->type_description->type_name
-                        : name);
-
-            auto descriptor = CD3DX12_CPU_DESCRIPTOR_HANDLE(heapStart,
-                getDescriptorHeapOffset(visibility, bindDesc.Type,
-                    bindDesc.Space, bindDesc.BindPoint),
-                context.descriptorSize);
+            const auto bindingName = isRayTracingShaderType(stage)
+                ? name : QString::fromUtf8(binding.type_description->type_name);
+            const auto rangeType = getRangeType(bindDesc.Type);
+            const auto entry = std::find_if(mDescriptorHeapEntries.begin(),
+                mDescriptorHeapEntries.end(), [&](const DescriptorHeapEntry &e) {
+                    return e.visibility == visibility && e.rangeType == rangeType
+                        && e.space == bindDesc.Space && e.bindPoint == bindDesc.BindPoint;
+                });
+            // An unbounded array is sized when the root signature is created.
+            // Never write beyond its range into another invocation's descriptors.
+            if (entry == mDescriptorHeapEntries.end() || entry->count != bindDesc.BindCount) {
+                mMessages.insert(mItemId, MessageType::CallFailed,
+                    "Descriptor count mismatch for " + name);
+                return false;
+            }
+            auto descriptor = CD3DX12_CPU_DESCRIPTOR_HANDLE(mViews.cpu,
+                entry->offset, mViews.stride);
 
             switch (bindDesc.Type) {
             case D3D_SIT_CBUFFER: {
-                auto buffer = std::add_pointer_t<D3DBuffer>{ };
-                if (auto bufferBinding = find(mBindings.buffers, bindingName)) {
-                    buffer = static_cast<D3DBuffer *>(bufferBinding->buffer);
-                    useBinding(bufferBinding->bindingItemId);
-                    mUsedItems += bufferBinding->blockItemId;
-                } else {
-                    // TODO:
-                    const auto arrayElement = 0;
-                    auto &dynamic = getDynamicConstantBuffer(visibility,
-                        bindDesc.Space, bindDesc.BindPoint, arrayElement);
-
-                    const auto cbufferSize = binding.block.padded_size;
-                    if (cbufferSize) {
-                        if (!dynamic.buffer)
-                            dynamic.buffer.emplace(cbufferSize);
-                        Q_ASSERT(dynamic.buffer->size() == cbufferSize);
-                        if (dynamic.buffer->size() == cbufferSize) {
-                            // TODO: check if data changed before upload
-                            auto &data = dynamic.buffer->writableData();
-                            auto bufferData = std::span<std::byte>(
-                                reinterpret_cast<std::byte *>(data.data()),
-                                data.size());
-
-                            if (spirvDescriptorBinding
-                                && applyBufferMemberBindings(bufferData,
-                                    spirvDescriptorBinding->block, arrayElement,
-                                    shader.reflection(), scriptEngine))
-                                buffer = &dynamic.buffer.value();
-                        }
-                    }
-                }
-                if (!buffer) {
-                    mMessages.insert(mItemId, MessageType::BufferNotSet,
-                        bindingName);
-                    canRender = false;
-                    continue;
-                }
-
-                // TODO:
                 for (auto i = 0u; i < bindDesc.BindCount; ++i) {
-                    buffer->prepareConstantBufferView(context, descriptor);
-                    descriptor.Offset(1, context.descriptorSize);
+                    const auto key = elementName(bindingName, bindDesc.BindCount, i);
+                    if (const auto source = find(mBindings.buffers, key)) {
+                        if (!source->buffer) {
+                            mMessages.insert(mItemId, MessageType::BufferNotSet, key);
+                            return false;
+                        }
+                        const auto [offset, size] = getBufferBindingOffsetSize(*source);
+                        if (offset % D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT
+                            || !size || size > D3D12_REQ_CONSTANT_BUFFER_ELEMENT_COUNT * 16) {
+                            mMessages.insert(source->bindingItemId, MessageType::CallFailed,
+                                "Constant buffers require a 256-byte aligned offset and a size of 1 to 65536 bytes");
+                            return false;
+                        }
+                        useBinding(source->bindingItemId);
+                        mUsedItems += source->blockItemId;
+                        mUsedItems += source->buffer->usedItems();
+                        static_cast<D3DBuffer *>(source->buffer)
+                            ->prepareConstantBufferView(context, descriptor, offset, size);
+                    } else {
+                        const auto size = binding.block.padded_size;
+                        auto data = std::vector<std::byte>(size);
+                        if (!size || !applyBufferMemberBindings(data, binding.block,
+                                i, shader.reflection(), scriptEngine)) {
+                            mMessages.insert(mItemId, MessageType::BufferNotSet, key);
+                            return false;
+                        }
+                        const auto upload = context.frameResources.upload(data);
+                        if (!upload.resource) {
+                            mMessages.insert(mItemId, MessageType::CallFailed,
+                                "Constant buffer allocation");
+                            return false;
+                        }
+                        const auto view = D3D12_CONSTANT_BUFFER_VIEW_DESC{
+                            .BufferLocation = upload.address(),
+                            .SizeInBytes = static_cast<UINT>(upload.size),
+                        };
+                        context.device.CreateConstantBufferView(&view, descriptor);
+                    }
+                    descriptor.Offset(1, mViews.stride);
                 }
                 break;
             }
@@ -795,7 +743,7 @@ bool D3DPipeline::setDescriptors(D3DContext &context,
                         mMessages.insert(mItemId, MessageType::BufferNotSet,
                             elementName);
                         canRender = false;
-                        descriptor.Offset(1, context.descriptorSize);
+                        descriptor.Offset(1, mViews.stride);
                         continue;
                     }
                     if (isUav)
@@ -811,7 +759,7 @@ bool D3DPipeline::setDescriptors(D3DContext &context,
                         buffer->prepareShaderResourceView(context, descriptor,
                             structureByteStride, bufferOffset, bufferSize);
                     }
-                    descriptor.Offset(1, context.descriptorSize);
+                    descriptor.Offset(1, mViews.stride);
                 }
                 break;
             }
@@ -835,7 +783,7 @@ bool D3DPipeline::setDescriptors(D3DContext &context,
                         else
                             canRender = false;
                     }
-                    descriptor.Offset(1, context.descriptorSize);
+                    descriptor.Offset(1, mViews.stride);
                 }
                 break;
             }
@@ -851,7 +799,7 @@ bool D3DPipeline::setDescriptors(D3DContext &context,
                         mMessages.insert(mItemId, MessageType::ImageNotSet,
                             elementName);
                         canRender = false;
-                        descriptor.Offset(1, context.descriptorSize);
+                        descriptor.Offset(1, mViews.stride);
                         continue;
                     }
 
@@ -866,7 +814,7 @@ bool D3DPipeline::setDescriptors(D3DContext &context,
                         texture->prepareUnorderedAccessView(context, descriptor, view);
                     else
                         canRender = false;
-                    descriptor.Offset(1, context.descriptorSize);
+                    descriptor.Offset(1, mViews.stride);
                 }
                 break;
             }
@@ -889,7 +837,7 @@ bool D3DPipeline::setDescriptors(D3DContext &context,
                             MessageType::AccelerationStructureNotAssigned,
                             elementName);
                         canRender = false;
-                        descriptor.Offset(1, context.descriptorSize);
+                        descriptor.Offset(1, mViews.stride);
                         continue;
                     }
                     useBinding(binding->bindingItemId);
@@ -906,7 +854,7 @@ bool D3DPipeline::setDescriptors(D3DContext &context,
                     };
                     context.device.CreateShaderResourceView(nullptr, &srvDesc,
                         descriptor);
-                    descriptor.Offset(1, context.descriptorSize);
+                    descriptor.Offset(1, mViews.stride);
                 }
                 break;
             }
@@ -940,25 +888,4 @@ bool D3DPipeline::bindCompute(D3DContext &context, ScriptEngine &scriptEngine)
 
     bindDescriptorTables(context, false);
     return true;
-}
-
-auto D3DPipeline::getDynamicConstantBuffer(D3D12_SHADER_VISIBILITY visibility,
-    UINT space, UINT bindPoint, UINT arrayElement) -> DynamicConstantBuffer &
-{
-    auto it = std::find_if(mDynamicConstantBuffers.begin(),
-        mDynamicConstantBuffers.end(), [&](const auto &block) {
-            return (block->visibility == visibility && block->space == space
-                && block->bindPoint == bindPoint
-                && block->arrayElement == arrayElement);
-        });
-    if (it == mDynamicConstantBuffers.end()) {
-        it = mDynamicConstantBuffers.emplace(mDynamicConstantBuffers.end(),
-            new DynamicConstantBuffer{
-                .visibility = visibility,
-                .space = space,
-                .bindPoint = bindPoint,
-                .arrayElement = arrayElement,
-            });
-    }
-    return **it;
 }

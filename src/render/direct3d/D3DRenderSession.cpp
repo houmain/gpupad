@@ -59,6 +59,8 @@ void D3DRenderSession::createCommandQueue()
     Q_ASSERT(!mPrevCommandQueue);
     mPrevCommandQueue.swap(mCommandQueue);
     auto &device = d3dDevice();
+    if (!mFrameResources)
+        mFrameResources = std::make_unique<D3DFrameResources>(device.device());
 
     mCommandQueue.reset(new CommandQueue{
         .context =
@@ -66,9 +68,7 @@ void D3DRenderSession::createCommandQueue()
                 .device = device.device(),
                 .queue = device.queue(),
                 .renderTargetHelper = device.renderTargetHelper(),
-                .descriptorSize =
-                    device.device().GetDescriptorHandleIncrementSize(
-                        D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV),
+                .frameResources = *mFrameResources,
             },
     });
 
@@ -136,14 +136,11 @@ void D3DRenderSession::render()
         mPrevCommandQueue.reset();
     }
 
-    // The allocator retains the memory used to record command lists until it
-    // is reset. render() waits for the previous frame's fence below, so it is
-    // safe to reclaim that memory before recording the next frame.
-    if (context.frameIndex)
-        AssertIfFailed(mCommandAllocator->Reset());
+    // The fence wait below guarantees that the previous frame is finished.
+    mFrameResources->beginFrame();
+    AssertIfFailed(mCommandAllocator->Reset());
     AssertIfFailed(
         context.graphicsCommandList->Reset(mCommandAllocator.Get(), nullptr));
-    ++context.frameIndex;
 
     executeCommands(mCommandQueue->commands);
 
@@ -220,6 +217,7 @@ void D3DRenderSession::release()
     }
     mCommandQueue.reset();
     mPrevCommandQueue.reset();
+    mFrameResources.reset();
 
     RenderSessionBase::release();
 }

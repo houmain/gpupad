@@ -2,6 +2,7 @@
 #if defined(D3D_ENABLED)
 
 #  include "../PipelineBase.h"
+#  include "D3DFrameResources.h"
 #  include "D3DShader.h"
 #  include "D3DStream.h"
 #  include <map>
@@ -50,15 +51,6 @@ private:
         UINT count;
     };
 
-    struct DynamicConstantBuffer
-    {
-        D3D12_SHADER_VISIBILITY visibility;
-        UINT space;
-        UINT bindPoint;
-        UINT arrayElement;
-        std::optional<D3DBuffer> buffer;
-    };
-
     struct LocalBinding
     {
         const Binding *binding{};
@@ -103,17 +95,11 @@ private:
         std::initializer_list<const D3DShader *> shaders);
     bool createLocalRootSignatures(D3DContext &context,
         CD3DX12_STATE_OBJECT_DESC &stateObject);
-    bool updateShaderTable(ScriptEngine &scriptEngine);
+    bool updateShaderTable(D3DContext &context, ScriptEngine &scriptEngine);
     bool createRootSignatureFromTables(D3DContext &context,
         std::vector<DescriptorTableDesc> descriptorTableDescs);
     void bindDescriptorTables(D3DContext &context, bool graphics);
-    void createDescriptorHeap(D3DContext &context);
-    UINT getDescriptorHeapOffset(D3D12_SHADER_VISIBILITY visibility,
-        D3D_SHADER_INPUT_TYPE inputType, UINT space, UINT bindPoint) const;
     bool setDescriptors(D3DContext &context, ScriptEngine &scriptEngine);
-    DynamicConstantBuffer &getDynamicConstantBuffer(
-        D3D12_SHADER_VISIBILITY visibility, UINT space, UINT bindPoint,
-        UINT arrayElement);
 
     D3DProgram &mProgram;
     const ShaderTable *mShaderTable{ };
@@ -122,11 +108,10 @@ private:
     bool mCreated{ };
     ComPtr<ID3D12PipelineState> mPipelineState;
     ComPtr<ID3D12StateObject> mRayTracingStateObject;
-    ComPtr<ID3D12Resource> mShaderBindingTable;
+    std::vector<std::byte> mShaderBindingTable;
     D3D12_GPU_VIRTUAL_ADDRESS_RANGE mRayGenerationShaderRecord{ };
     D3D12_GPU_VIRTUAL_ADDRESS_RANGE_AND_STRIDE mMissShaderTable{ };
     D3D12_GPU_VIRTUAL_ADDRESS_RANGE_AND_STRIDE mHitGroupTable{ };
-    ComPtr<ID3D12GraphicsCommandList> mGraphicsCommandList;
     ComPtr<ID3D12RootSignature> mRootSignature;
     struct SamplerSlot
     {
@@ -135,14 +120,10 @@ private:
     };
     std::vector<SamplerSlot> mSamplerSlots;
     std::vector<UINT> mSamplerTableEntries;
-    ComPtr<ID3D12DescriptorHeap> mSamplerHeap;
-    ComPtr<ID3D12DescriptorHeap> mDescriptorHeap;
-    std::vector<ComPtr<ID3D12DescriptorHeap>> mIterationHeaps;
-    uint64_t mDescriptorFrame{};
-    size_t mDescriptorIndex{};
     std::vector<DescriptorHeapEntry> mDescriptorHeapEntries;
     std::vector<UINT> mDescriptorTableEntries;
-    std::vector<std::unique_ptr<DynamicConstantBuffer>> mDynamicConstantBuffers;
+    D3DFrameResources::Descriptors mViews;
+    D3DFrameResources::Descriptors mSamplers;
     RayTracingRecord mRayGenerationRecordData;
     std::vector<RayTracingRecord> mMissRecordData;
     std::vector<RayTracingRecord> mHitRecordData;

@@ -6,6 +6,7 @@
 #include "d3dx12.h"
 #include "d3d12/RenderTargetHelper.hpp"
 
+#include "D3DFrameResources.h"
 #include "D3DRenderSession.h"
 #include "D3DEnums.h"
 #include "FileCache.h"
@@ -21,9 +22,8 @@ struct D3DContext
     RenderTargetHelper &renderTargetHelper;
     ComPtr<ID3D12GraphicsCommandList> graphicsCommandList;
     std::vector<ComPtr<ID3D12Resource>> stagingBuffers;
-    const UINT descriptorSize;
+    D3DFrameResources &frameResources;
     uint32_t soundWorkGroupCount{ };
-    uint64_t frameIndex{};
 };
 
 #endif // D3D_ENABLED

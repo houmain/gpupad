@@ -117,23 +117,24 @@ bool D3DTexture::generateLevels(D3DContext &context)
 
     resourceBarrier(context, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
 
-    auto descriptorHeap = mMipmapDescriptorHeap.Get();
-    context.graphicsCommandList->SetDescriptorHeaps(1, &descriptorHeap);
+    const auto views = context.frameResources.allocateDescriptors(
+        D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 2 * (mipLevels - 1));
+    if (!views.heap)
+        return false;
+    context.graphicsCommandList->SetDescriptorHeaps(1, &views.heap);
     context.graphicsCommandList->SetComputeRootSignature(
         mMipmapRootSignature.Get());
     context.graphicsCommandList->SetPipelineState(mMipmapPipelineState.Get());
 
     for (auto level = 1u; level < mipLevels; ++level) {
         auto sourceCpuDescriptor = CD3DX12_CPU_DESCRIPTOR_HANDLE(
-            mMipmapDescriptorHeap->GetCPUDescriptorHandleForHeapStart(),
-            2 * (level - 1), context.descriptorSize);
+            views.cpu, 2 * (level - 1), views.stride);
         auto sourceGpuDescriptor = CD3DX12_GPU_DESCRIPTOR_HANDLE(
-            mMipmapDescriptorHeap->GetGPUDescriptorHandleForHeapStart(),
-            2 * (level - 1), context.descriptorSize);
+            views.gpu, 2 * (level - 1), views.stride);
         auto destinationCpuDescriptor = sourceCpuDescriptor;
         auto destinationGpuDescriptor = sourceGpuDescriptor;
-        destinationCpuDescriptor.Offset(1, context.descriptorSize);
-        destinationGpuDescriptor.Offset(1, context.descriptorSize);
+        destinationCpuDescriptor.Offset(1, views.stride);
+        destinationGpuDescriptor.Offset(1, views.stride);
 
         auto srvDesc = D3D12_SHADER_RESOURCE_VIEW_DESC{
             .Format = srvFormat,
@@ -324,15 +325,5 @@ bool D3DTexture::createMipmapPipeline(D3DContext &context)
         return false;
     }
 
-    const auto heapDesc = D3D12_DESCRIPTOR_HEAP_DESC{
-        .Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
-        .NumDescriptors = 2 * static_cast<UINT>(levels() - 1),
-        .Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,
-    };
-    if (FAILED(context.device.CreateDescriptorHeap(&heapDesc,
-            IID_PPV_ARGS(&mMipmapDescriptorHeap)))) {
-        mMessages.insert(mItemId, MessageType::CreatingPipelineFailed);
-        return false;
-    }
     return true;
 }

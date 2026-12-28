@@ -48,6 +48,12 @@ app.session.insert({ type: "Call", callType: "CopyTexture", fromTextureId: textu
 check(copy, [0, 1, 0, 3])
 app.session.insert({ type: "Call", callType: "GenerateMipmaps", textureId })
 check(textureId, [1, 0, 0, 3])
+// The two mipmap passes on the same item must target different resources.
+app.session.insert({ type: "Call", callType: "SwapTextures", textureId, fromTextureId: copy })
+app.session.insert({ type: "Call", callType: "ClearTexture", textureId, clearColor: "#ff0000ff" })
+app.session.insert({ type: "Call", callType: "GenerateMipmaps", textureId })
+check(textureId, [0, 0, 1, 3])
+check(copy, [1, 0, 0, 3])
 const single = texture()
 app.session.insert({ type: "Call", callType: "ClearTexture", textureId: single, clearColor: "#ff000000" })
 app.session.insert({ type: "Call", callType: "GenerateMipmaps", textureId: single })

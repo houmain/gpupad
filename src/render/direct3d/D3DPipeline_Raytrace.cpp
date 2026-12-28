@@ -15,11 +15,15 @@ bool D3DPipeline::hasSameLocalBindingLayout(
 bool D3DPipeline::createRayTracing(D3DContext &context)
 {
     if (std::exchange(mCreated, true))
-        return (mRayTracingStateObject && mRootSignature);
+        return !mShaderBindingTable.empty();
 
     auto device = ComPtr<ID3D12Device5>();
-    if (FAILED(context.device.QueryInterface(IID_PPV_ARGS(&device)))) {
-        mMessages.insert(mItemId, MessageType::CreatingPipelineFailed);
+    auto options = D3D12_FEATURE_DATA_D3D12_OPTIONS5{};
+    if (FAILED(context.device.QueryInterface(IID_PPV_ARGS(&device)))
+        || FAILED(context.device.CheckFeatureSupport(
+            D3D12_FEATURE_D3D12_OPTIONS5, &options, sizeof(options)))
+        || options.RaytracingTier == D3D12_RAYTRACING_TIER_NOT_SUPPORTED) {
+        mMessages.insert(mItemId, MessageType::RayTracingNotAvailable);
         return false;
     }
 
@@ -146,7 +150,6 @@ bool D3DPipeline::createRayTracing(D3DContext &context)
 
     if (!createRootSignatureRayTracing(context))
         return false;
-    createDescriptorHeap(context);
 
     auto stateObject =
         CD3DX12_STATE_OBJECT_DESC(D3D12_STATE_OBJECT_TYPE_RAYTRACING_PIPELINE);
@@ -250,25 +253,10 @@ bool D3DPipeline::createRayTracing(D3DContext &context)
     const auto bufferSize =
         alignTable(hitGroupOffset + hitRecords.size() * hitStride);
 
-    const auto heapProperties = CD3DX12_HEAP_PROPERTIES(D3D12_HEAP_TYPE_UPLOAD);
-    const auto bufferDesc = CD3DX12_RESOURCE_DESC::Buffer(bufferSize);
-    if (FAILED(context.device.CreateCommittedResource(&heapProperties,
-            D3D12_HEAP_FLAG_NONE, &bufferDesc,
-            D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
-            IID_PPV_ARGS(&mShaderBindingTable)))) {
-        mMessages.insert(mItemId, MessageType::CreatingPipelineFailed);
-        return false;
-    }
-
-    auto mappedData = std::add_pointer_t<void>{ };
-    if (FAILED(mShaderBindingTable->Map(0, nullptr, &mappedData))) {
-        mMessages.insert(mItemId, MessageType::CreatingPipelineFailed);
-        return false;
-    }
-    std::memset(mappedData, 0, static_cast<size_t>(bufferSize));
+    mShaderBindingTable.resize(static_cast<size_t>(bufferSize));
     const auto copyIdentifier = [&](UINT64 offset, const wchar_t *name) {
         if (const auto identifier = properties->GetShaderIdentifier(name)) {
-            std::memcpy(static_cast<std::byte *>(mappedData) + offset,
+            std::memcpy(mShaderBindingTable.data() + offset,
                 identifier, identifierSize);
             return true;
         }
@@ -287,26 +275,22 @@ bool D3DPipeline::createRayTracing(D3DContext &context)
         identifiersValid &= copyIdentifier(mHitRecordData[i].offset,
             mHitRecordData[i].exportName.c_str());
     }
-    mShaderBindingTable->Unmap(0, nullptr);
     if (!identifiersValid) {
+        mShaderBindingTable.clear();
         mMessages.insert(mItemId, MessageType::CreatingPipelineFailed);
         return false;
     }
 
-    const auto address = mShaderBindingTable->GetGPUVirtualAddress();
     mRayGenerationShaderRecord = {
-        .StartAddress = address + rayGenerationOffset,
         .SizeInBytes = rayGenerationSize,
     };
     if (!missRecords.empty())
         mMissShaderTable = {
-            .StartAddress = address + missOffset,
             .SizeInBytes = missRecords.size() * missStride,
             .StrideInBytes = missStride,
         };
     if (!hitRecords.empty())
         mHitGroupTable = {
-            .StartAddress = address + hitGroupOffset,
             .SizeInBytes = hitRecords.size() * hitStride,
             .StrideInBytes = hitStride,
         };
@@ -458,15 +442,11 @@ bool D3DPipeline::createLocalRootSignatures(D3DContext &context,
     return true;
 }
 
-bool D3DPipeline::updateShaderTable(ScriptEngine &scriptEngine)
+bool D3DPipeline::updateShaderTable(D3DContext &context,
+    ScriptEngine &scriptEngine)
 {
-    auto mappedData = std::add_pointer_t<void>{ };
-    if (FAILED(mShaderBindingTable->Map(0, nullptr, &mappedData))) {
-        mMessages.insert(mItemId, MessageType::CreatingPipelineFailed);
-        return false;
-    }
     const auto write = [&](const RayTracingRecord &record) {
-        auto destination = static_cast<std::byte *>(mappedData) + record.offset
+        auto destination = mShaderBindingTable.data() + record.offset
             + D3D12_SHADER_IDENTIFIER_SIZE_IN_BYTES;
         for (const auto &binding : record.localBindings) {
             const auto values = scriptEngine.evaluateUniform(*binding.binding);
@@ -485,7 +465,17 @@ bool D3DPipeline::updateShaderTable(ScriptEngine &scriptEngine)
         write(record);
     for (const auto &record : mHitRecordData)
         write(record);
-    mShaderBindingTable->Unmap(0, nullptr);
+
+    const auto upload = context.frameResources.upload(mShaderBindingTable);
+    if (!upload.resource) {
+        mMessages.insert(mItemId, MessageType::CallFailed, "Shader table allocation");
+        return false;
+    }
+    mRayGenerationShaderRecord.StartAddress = upload.address();
+    if (!mMissRecordData.empty())
+        mMissShaderTable.StartAddress = upload.address() + mMissRecordData.front().offset;
+    if (!mHitRecordData.empty())
+        mHitGroupTable.StartAddress = upload.address() + mHitRecordData.front().offset;
     return true;
 }
 
@@ -557,7 +547,7 @@ bool D3DPipeline::bindRayTracing(D3DContext &context,
         return false;
     }
 
-    if (!updateShaderTable(scriptEngine)
+    if (!updateShaderTable(context, scriptEngine)
         || !setDescriptors(context, scriptEngine))
         return false;
 

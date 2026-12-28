@@ -16,7 +16,7 @@ public:
 
     void reload();
     void initialize(D3DContext &context);
-    void clear(D3DContext &context);
+    bool clear(D3DContext &context);
     void copy(D3DContext &context, D3DBuffer &source);
     bool swap(D3DBuffer &other);
     void upload(D3DContext &context);
@@ -28,7 +28,7 @@ public:
     void prepareIndirectBuffer(D3DContext &context);
     void prepareAccelerationStructureGeometry(D3DContext &context);
     void prepareConstantBufferView(D3DContext &context,
-        D3D12_CPU_DESCRIPTOR_HANDLE descriptor);
+        D3D12_CPU_DESCRIPTOR_HANDLE descriptor, UINT offset, UINT size);
     void prepareUnorderedAccessView(D3DContext &context,
         D3D12_CPU_DESCRIPTOR_HANDLE descriptor, int structureByteStride,
         bool isReadonly, uint32_t offset = 0, uint32_t size = 0);
@@ -45,20 +45,14 @@ public:
 
 private:
     void createBuffer(D3DContext &context);
-    ComPtr<ID3D12Resource> createStagingBuffer(D3DContext &context,
-        D3D12_HEAP_TYPE type);
     void updateReadOnlyBuffer(D3DContext &context);
     void updateReadWriteBuffer(D3DContext &context);
     void resourceBarrier(D3DContext &context, D3D12_RESOURCE_STATES state);
 
     ComPtr<ID3D12Resource> mResource;
     ComPtr<ID3D12Resource> mDownloadBuffer;
-    ComPtr<ID3D12DescriptorHeap> mShaderVisibleDescHeap;
     ComPtr<ID3D12DescriptorHeap> mNonShaderVisibleDescHeap;
-    std::vector<ComPtr<ID3D12Resource>> mUploadBuffers;
     D3D12_RESOURCE_STATES mCurrentState{ };
-    uint64_t mUploadFrameIndex{ };
-    size_t mNextUploadBuffer{ };
     bool mCheckModification{ };
 };
 

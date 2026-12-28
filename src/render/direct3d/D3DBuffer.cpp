@@ -26,43 +26,33 @@ D3DBuffer::D3DBuffer(const Buffer &buffer, D3DRenderSession &renderSession)
 
 D3DBuffer::D3DBuffer(int size) : BufferBase(size) { }
 
-void D3DBuffer::clear(D3DContext &context)
+bool D3DBuffer::clear(D3DContext &context)
 {
-    // see https://asawicki.info/news_1795_secrets_of_direct3d_12_the_behavior_of_clearunorderedaccessviewuintfloat
-    if (!mShaderVisibleDescHeap) {
-        auto descriptorHeapDesc = D3D12_DESCRIPTOR_HEAP_DESC{
+    const auto view = context.frameResources.allocateDescriptors(
+        D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 1);
+    if (!view.heap)
+        return false;
+
+    // ClearUnorderedAccessViewUint also needs a CPU-only copy of the view.
+    if (!mNonShaderVisibleDescHeap) {
+        const auto desc = D3D12_DESCRIPTOR_HEAP_DESC{
             .Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
             .NumDescriptors = 1,
-            .Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,
-            .NodeMask = 0,
         };
-        AssertIfFailed(context.device.CreateDescriptorHeap(&descriptorHeapDesc,
-            IID_PPV_ARGS(&mShaderVisibleDescHeap)));
-
-        descriptorHeapDesc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
-        AssertIfFailed(context.device.CreateDescriptorHeap(&descriptorHeapDesc,
-            IID_PPV_ARGS(&mNonShaderVisibleDescHeap)));
+        if (FAILED(context.device.CreateDescriptorHeap(&desc,
+                IID_PPV_ARGS(&mNonShaderVisibleDescHeap))))
+            return false;
     }
-
-    auto shaderVisibleGpuDescHandle = CD3DX12_GPU_DESCRIPTOR_HANDLE(
-        mShaderVisibleDescHeap->GetGPUDescriptorHandleForHeapStart());
-    auto shaderVisibleCpuDescHandle = CD3DX12_CPU_DESCRIPTOR_HANDLE(
-        mShaderVisibleDescHeap->GetCPUDescriptorHandleForHeapStart());
-    auto nonShaderVisibleCpuDescHandle = CD3DX12_CPU_DESCRIPTOR_HANDLE(
-        mNonShaderVisibleDescHeap->GetCPUDescriptorHandleForHeapStart());
-
-    prepareUnorderedAccessView(context, shaderVisibleCpuDescHandle, 0, false);
-    prepareUnorderedAccessView(context, nonShaderVisibleCpuDescHandle, 0,
-        false);
-
-    auto descriptorHeaps = mShaderVisibleDescHeap.Get();
-    context.graphicsCommandList->SetDescriptorHeaps(1, &descriptorHeaps);
-
-    UINT values[4] = { 0, 0, 0, 0 };
-    context.graphicsCommandList->ClearUnorderedAccessViewUint(
-        shaderVisibleGpuDescHandle, nonShaderVisibleCpuDescHandle,
+    const auto cpu = mNonShaderVisibleDescHeap->GetCPUDescriptorHandleForHeapStart();
+    prepareUnorderedAccessView(context, cpu, 0, false);
+    context.device.CopyDescriptorsSimple(1, view.cpu, cpu,
+        D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+    context.graphicsCommandList->SetDescriptorHeaps(1, &view.heap);
+    UINT values[4] = {};
+    context.graphicsCommandList->ClearUnorderedAccessViewUint(view.gpu, cpu,
         mResource.Get(), values, 0, nullptr);
     markDeviceWrite();
+    return true;
 }
 
 void D3DBuffer::copy(D3DContext &context, D3DBuffer &source)
@@ -140,46 +130,20 @@ void D3DBuffer::createBuffer(D3DContext &context)
         nullptr, IID_PPV_ARGS(&mResource)));
 }
 
-ComPtr<ID3D12Resource> D3DBuffer::createStagingBuffer(D3DContext &context,
-    D3D12_HEAP_TYPE type)
-{
-    const auto stagingHeapProperties = CD3DX12_HEAP_PROPERTIES(type);
-    const auto stagingBufferDesc =
-        CD3DX12_RESOURCE_DESC::Buffer(static_cast<UINT64>(mSize));
-    const auto initialState = (type == D3D12_HEAP_TYPE_UPLOAD
-            ? D3D12_RESOURCE_STATE_COPY_SOURCE
-            : D3D12_RESOURCE_STATE_COPY_DEST);
-    auto stagingBuffer = ComPtr<ID3D12Resource>();
-    AssertIfFailed(context.device.CreateCommittedResource(
-        &stagingHeapProperties, D3D12_HEAP_FLAG_NONE, &stagingBufferDesc,
-        initialState, nullptr, IID_PPV_ARGS(&stagingBuffer)));
-
-    context.stagingBuffers.push_back(stagingBuffer);
-    return stagingBuffer;
-}
-
 void D3DBuffer::upload(D3DContext &context)
 {
-    if (!mSystemCopyModified)
+    if (!mSystemCopyModified || !mSize)
         return;
 
-    if (mUploadFrameIndex != context.frameIndex) {
-        mUploadFrameIndex = context.frameIndex;
-        mNextUploadBuffer = 0;
+    const auto upload = context.frameResources.upload(
+        std::as_bytes(std::span(mData.constData(), static_cast<size_t>(mSize))));
+    if (!upload.resource) {
+        mMessages.insert(mItemId, MessageType::CallFailed, "Buffer upload");
+        return;
     }
-    if (mNextUploadBuffer == mUploadBuffers.size())
-        mUploadBuffers.emplace_back(
-            createStagingBuffer(context, D3D12_HEAP_TYPE_UPLOAD));
-    auto &stagingBuffer = mUploadBuffers[mNextUploadBuffer++];
-
-    auto mappedData = std::add_pointer_t<void>{ };
-    AssertIfFailed(stagingBuffer->Map(0, nullptr, &mappedData));
-    std::memcpy(mappedData, mData.constData(), mSize);
-    stagingBuffer->Unmap(0, nullptr);
-
     resourceBarrier(context, D3D12_RESOURCE_STATE_COPY_DEST);
     context.graphicsCommandList->CopyBufferRegion(mResource.Get(), 0,
-        stagingBuffer.Get(), 0, static_cast<UINT64>(mSize));
+        upload.resource, upload.offset, static_cast<UINT64>(mSize));
     ++mContentRevision;
 
     mSystemCopyModified = mDeviceCopyModified = false;
@@ -191,7 +155,12 @@ void D3DBuffer::beginDownload(D3DContext &context, bool checkModification)
         return;
 
     Q_ASSERT(!mDownloadBuffer);
-    mDownloadBuffer = createStagingBuffer(context, D3D12_HEAP_TYPE_READBACK);
+    mDownloadBuffer = ::createBuffer(context.device, mSize,
+        D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST);
+    if (!mDownloadBuffer) {
+        mMessages.insert(mItemId, MessageType::CallFailed, "Buffer download");
+        return;
+    }
 
     resourceBarrier(context, D3D12_RESOURCE_STATE_COPY_SOURCE);
     context.graphicsCommandList->CopyBufferRegion(mDownloadBuffer.Get(), 0,
@@ -266,14 +235,14 @@ void D3DBuffer::prepareAccelerationStructureGeometry(D3DContext &context)
 }
 
 void D3DBuffer::prepareConstantBufferView(D3DContext &context,
-    D3D12_CPU_DESCRIPTOR_HANDLE descriptor)
+    D3D12_CPU_DESCRIPTOR_HANDLE descriptor, UINT offset, UINT size)
 {
     updateReadOnlyBuffer(context);
     resourceBarrier(context, D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER);
 
     const auto cbvDesc = D3D12_CONSTANT_BUFFER_VIEW_DESC{
-        .BufferLocation = getDeviceAddress(),
-        .SizeInBytes = alignedSize(),
+        .BufferLocation = getDeviceAddress() + offset,
+        .SizeInBytes = (size + 255u) & ~255u,
     };
     context.device.CreateConstantBufferView(&cbvDesc, descriptor);
 }

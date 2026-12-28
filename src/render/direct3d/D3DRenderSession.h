@@ -28,6 +28,7 @@ private:
     D3DDevice &d3dDevice();
     void createCommandQueue();
 
+    std::unique_ptr<D3DFrameResources> mFrameResources;
     std::unique_ptr<CommandQueue> mCommandQueue;
     std::unique_ptr<CommandQueue> mPrevCommandQueue;
     ComPtr<ID3D12CommandAllocator> mCommandAllocator;

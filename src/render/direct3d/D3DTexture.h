@@ -70,7 +70,6 @@ private:
     ComPtr<ID3D12Resource> mResource;
     ComPtr<ID3D12Resource> mDownloadBuffer;
     std::vector<DownloadSubresource> mDownloadSubresources;
-    ComPtr<ID3D12DescriptorHeap> mMipmapDescriptorHeap;
     ComPtr<ID3D12RootSignature> mMipmapRootSignature;
     ComPtr<ID3D12PipelineState> mMipmapPipelineState;
     D3D12_RESOURCE_STATES mCurrentState{};

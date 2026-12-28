@@ -479,16 +479,12 @@ void D3DCall::executeTraceRaysIndirect(D3DContext &context)
         mIndirectRayArguments = createBuffer(context.device, sizeof(desc),
             D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT);
     }
-    auto upload = createBuffer(context.device, sizeof(desc),
-        D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ);
-    auto mappedData = std::add_pointer_t<void>{};
-    if (!mIndirectRayArguments || !upload
-        || FAILED(upload->Map(0, nullptr, &mappedData))) {
+    const auto upload = context.frameResources.upload(
+        std::as_bytes(std::span(&desc, 1)));
+    if (!mIndirectRayArguments || !upload.resource) {
         mMessages.insert(mCall.id, MessageType::CallFailed);
         return;
     }
-    std::memcpy(mappedData, &desc, sizeof(desc));
-    upload->Unmap(0, nullptr);
 
     mIndirectBuffer->prepareCopySource(context);
     auto transition = CD3DX12_RESOURCE_BARRIER::Transition(
@@ -496,7 +492,7 @@ void D3DCall::executeTraceRaysIndirect(D3DContext &context)
         D3D12_RESOURCE_STATE_COPY_DEST);
     context.graphicsCommandList->ResourceBarrier(1, &transition);
     context.graphicsCommandList->CopyBufferRegion(mIndirectRayArguments.Get(),
-        0, upload.Get(), 0, sizeof(desc));
+        0, upload.resource, upload.offset, sizeof(desc));
     // keep the host-owned shader table fields and copy only GPU dimensions
     context.graphicsCommandList->CopyBufferRegion(mIndirectRayArguments.Get(),
         offsetof(D3D12_DISPATCH_RAYS_DESC, Width), mIndirectBuffer->resource(),
@@ -508,7 +504,6 @@ void D3DCall::executeTraceRaysIndirect(D3DContext &context)
     context.graphicsCommandList->ExecuteIndirect(
         mIndirectCommandSignature.Get(), 1, mIndirectRayArguments.Get(), 0,
         nullptr, 0);
-    context.stagingBuffers.push_back(std::move(upload));
 }
 
 void D3DCall::executeClearTexture(D3DContext &context, MessageList &messages)
@@ -559,7 +554,8 @@ void D3DCall::executeClearBuffer(D3DContext &context, MessageList &messages)
         messages.insert(mCall.id, MessageType::BufferNotAssigned);
         return;
     }
-    mBuffer->clear(context);
+    if (!mBuffer->clear(context))
+        messages.insert(mCall.id, MessageType::CallFailed, "Buffer clear");
     mUsedItems += mBuffer->usedItems();
 }
 
