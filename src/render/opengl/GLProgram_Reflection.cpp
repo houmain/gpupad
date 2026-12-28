@@ -20,15 +20,8 @@ namespace {
 
     std::string removeInstanceName(std::string bufferName)
     {
-        if (auto index = bufferName.find('.'); index != std::string::npos) {
-            if (auto bracket = bufferName.find('[');
-                bracket != std::string::npos) {
-                auto copy = bufferName;
-                copy.erase(index, bracket - index);
-                return copy;
-            }
-            return bufferName.substr(0, index);
-        }
+        if (const auto dot = bufferName.find('.'); dot != std::string::npos)
+            bufferName.erase(dot, bufferName.find('[', dot) - dot);
         return bufferName;
     }
 
@@ -726,7 +719,7 @@ void GLProgram::generateReflectionFromProgram(GLContext &gl, GLuint program,
                             GL_BUFFER_DATA_SIZE,
                         }));
 
-                auto [baseName, array] = splitArrayNameDims(bufferName);
+                const auto memberPrefix = bufferName.substr(0, bufferName.find('['));
 
                 auto descriptorType = SpvReflectDescriptorType{};
                 auto memberProgramInterface = GLenum{};
@@ -756,26 +749,26 @@ void GLProgram::generateReflectionFromProgram(GLContext &gl, GLuint program,
                                 }));
 
                         members.push_back(createBlockVariable(
-                            removePrefix(name, baseName), type, arraySize,
+                            removePrefix(name, memberPrefix), type, arraySize,
                             offset, arrayStride, matrixStride, isRowMajor));
                     });
 
                 // glslang generates block_name.instance_name[N] instead of block_name[N]
-                baseName = removeInstanceName(std::move(baseName));
-
+                const auto blockName = removeInstanceName(bufferName);
+                auto [baseName, array] = splitArrayNameDims(blockName);
+                auto &point =
+                    mDescriptorBindingPoints[QString::fromStdString(blockName)];
                 auto bindingPoint = 0u;
                 if (programInterface == GL_UNIFORM_BLOCK) {
                     bindingPoint = nextUniformBlockBindingPoint++;
                     gl.glUniformBlockBinding(mProgramObject, index,
                         bindingPoint);
-                    mDescriptorBindingPoints[QString::fromStdString(
-                        baseName)] = { GL_UNIFORM_BUFFER, bindingPoint };
+                    point = { GL_UNIFORM_BUFFER, bindingPoint };
                 } else {
                     bindingPoint = nextShaderStorageBindingPoint++;
                     gl.glShaderStorageBlockBinding(mProgramObject, index,
                         bindingPoint);
-                    mDescriptorBindingPoints[QString::fromStdString(
-                        baseName)] = { GL_SHADER_STORAGE_BUFFER, bindingPoint };
+                    point = { GL_SHADER_STORAGE_BUFFER, bindingPoint };
                     // TODO: GL_TOP_LEVEL_ARRAY_SIZE, GL_TOP_LEVEL_ARRAY_STRIDE
                 }
 
@@ -892,17 +885,17 @@ auto GLProgram::getDescriptorBindingPoint(
 {
     Q_ASSERT(desc.name && desc.type_description
         && desc.type_description->type_name);
-    auto name = QString::fromUtf8(
-        *desc.name ? desc.name : desc.type_description->type_name);
-    auto it = mDescriptorBindingPoints.find(name);
-    if (it == mDescriptorBindingPoints.end())
-        if (const auto bracket = name.indexOf('['); bracket >= 0) {
-            name.truncate(bracket);
-            it = mDescriptorBindingPoints.find(name);
-        }
-    if (it != mDescriptorBindingPoints.end()) {
-        auto [target, bindingPoint] = it->second;
-        return { target, bindingPoint + arrayIndex };
+    // OpenGL reflects each block separately, but only the first location
+    // of a sampler or image array.
+    auto name = QString::fromUtf8(isBufferBinding(desc.descriptor_type)
+            ? desc.type_description->type_name
+            : desc.name);
+    if (const auto point = find(mDescriptorBindingPoints, name))
+        return *point;
+    if (const auto bracket = name.lastIndexOf('['); bracket >= 0) {
+        name.truncate(bracket);
+        if (const auto point = find(mDescriptorBindingPoints, name))
+            return { point->target, point->index + arrayIndex };
     }
     Q_ASSERT(!"binding without assigned binding point");
     return { GL_NONE, 0 };

@@ -7,7 +7,7 @@ const inspector = app.inspector
 const output = app.session.insert({
   type: "Buffer", name: "Output", items: [{ type: "Block", items: [{ type: "Field" }] }],
 })
-output.setData(new Float32Array(36))
+output.setData(new Float32Array(40))
 const program = app.session.insert({
   type: "Program", items: [{ shaderType: "Compute" }],
 })
@@ -23,8 +23,10 @@ layout(std140,binding=0) uniform Params {
   Settings settings;
   float grid[2][3];
 };
-layout(std430,binding=1) buffer Result { vec4 result[9]; };
+layout(std430,binding=1) buffer Result { vec4 result[10]; };
+layout(std140,binding=2) uniform Part { float data[2]; } parts[2];
 void main() {
+  result[9] = vec4(parts[0].data[0], parts[0].data[1], parts[1].data[0], parts[1].data[1]);
   result[3*slot] = vec4(weights[0], weights[1], weights[2], weightsExtra);
   result[3*slot+1] = vec4(transform[1][2], other[2][1], settings.scale, settings.mode);
   result[3*slot+2] = vec4(grid[0][2], grid[1][0], grid[1][1], grid[1][2]);
@@ -34,7 +36,10 @@ app.session.insert({ type: "Binding", name: "Result", bindingType: "Buffer", buf
 function uniform(name, ...values) {
   return { type: "Binding", name: "Params." + name, values: values.map(String) }
 }
+const part = app.session.renderer === "Direct3D" ? "parts" : "Part"
 for (const binding of [
+  { type: "Binding", name: part + "[0].data", values: ["31", "32"] },
+  { type: "Binding", name: part + "[1].data", values: ["33", "34"] },
   uniform("weights", 1, 2, 3), uniform("weightsExtra", 4),
   uniform("weights[3]", 99), // outside the reflected array
   uniform("transform", 1, 2, 3, 4, 5, 6, 7, 8, 9),
@@ -86,6 +91,7 @@ inspector.updated.connect(() => {
       1, 21, 3, 4, 6, 8, 10, -11, 14, 18, 19, 23,
       1, 22, 3, 4, 6, 8, 10, -11, 14, 18, 19, 24,
       1, 26, 3, 4, 6, 8, 10, -11, 14, 27, 28, 24,
+      31, 32, 33, 34,
     ]
     check(values.join() === expected.join(), "Unexpected result " + values.join())
     console.log("Uniform blocks passed")
