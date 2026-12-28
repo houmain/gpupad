@@ -1,4 +1,5 @@
 #include "GLCall.h"
+#include "render/EvaluatedProperties.h"
 #include "render/Inspector.h"
 #include "GLBuffer.h"
 #include "GLDevice.h"
@@ -103,7 +104,8 @@ void GLCall::setVextexStream(GLStream *stream)
     mVertexStream = stream;
 }
 
-void GLCall::setIndexBuffer(GLBuffer *indices, const Block &block)
+void GLCall::setIndexBuffer(GLBuffer *indices, const Block &block,
+    BlockLayout layout)
 {
     if (!mKind.indexed)
         return;
@@ -123,9 +125,9 @@ void GLCall::setIndexBuffer(GLBuffer *indices, const Block &block)
     }
 
     mIndexBuffer = indices;
-    mIndicesOffset = block.offset;
+    mIndicesOffset = std::max(0, layout.offset);
     mIndicesPerRow = getBlockStride(block) / mIndexSize;
-    mIndicesRowCount = block.rowCount;
+    mIndicesRowCount = std::max(0, layout.rowCount);
 }
 
 GLenum GLCall::getIndexType() const
@@ -138,17 +140,17 @@ GLenum GLCall::getIndexType() const
     }
 }
 
-int GLCall::getMaxElementCount(ScriptEngine &scriptEngine)
+int GLCall::getMaxElementCount() const
 {
     if (mKind.indexed)
-        return scriptEngine.evaluateInt(mIndicesRowCount, mCall.id)
-            * mIndicesPerRow;
+        return mIndicesRowCount * mIndicesPerRow;
     if (mVertexStream)
         return mVertexStream->maxElementCount();
     return -1;
 }
 
-void GLCall::setIndirectBuffer(GLBuffer *commands, const Block &block)
+void GLCall::setIndirectBuffer(GLBuffer *commands, const Block &block,
+    int offset)
 {
     if (!mKind.indirect)
         return;
@@ -169,7 +171,7 @@ void GLCall::setIndirectBuffer(GLBuffer *commands, const Block &block)
     }
 
     mIndirectBuffer = commands;
-    mIndirectOffset = block.offset;
+    mIndirectOffset = std::max(0, offset);
 }
 
 void GLCall::setBuffers(GLBuffer *buffer, GLBuffer *fromBuffer)
@@ -294,7 +296,7 @@ void GLCall::executeDraw(GLContext &gl, MessageList &messages,
     ScriptEngine &scriptEngine)
 {
     const auto first = scriptEngine.evaluateUInt(mCall.first, mCall.id);
-    const auto maxElementCount = getMaxElementCount(scriptEngine);
+    const auto maxElementCount = getMaxElementCount();
     const auto count = (mKind.indirect || mKind.mesh ? 1
             : !mCall.count.isEmpty()
             ? scriptEngine.evaluateUInt(mCall.count, mCall.id)
@@ -310,9 +312,6 @@ void GLCall::executeDraw(GLContext &gl, MessageList &messages,
         inspected->setDrawParameters(first, count, instanceCount, baseVertex,
             baseInstance, drawCount);
     const auto indexType = getIndexType();
-    const auto indirectOffset = (mKind.indirect
-            ? scriptEngine.evaluateUInt(mIndirectOffset, mCall.id)
-            : 0);
 
     if (!count)
         return;
@@ -360,8 +359,7 @@ void GLCall::executeDraw(GLContext &gl, MessageList &messages,
     } else if (mCall.callType == Call::CallType::DrawIndexed && indexType) {
         // DrawElements(InstancedBaseVertexBaseInstance)
         const auto offset = reinterpret_cast<void *>(static_cast<intptr_t>(
-            scriptEngine.evaluateUInt(mIndicesOffset, mCall.id)
-            + first * mIndexSize));
+            mIndicesOffset + first * mIndexSize));
         if (!baseVertex && !baseInstance) {
             gl.glDrawElementsInstanced(mCall.primitiveType, count, indexType,
                 offset, instanceCount);
@@ -373,7 +371,7 @@ void GLCall::executeDraw(GLContext &gl, MessageList &messages,
     } else if (mCall.callType == Call::CallType::DrawIndirect) {
         // (Multi)DrawArraysIndirect
         const auto offset =
-            reinterpret_cast<void *>(static_cast<intptr_t>(indirectOffset));
+            reinterpret_cast<void *>(static_cast<intptr_t>(mIndirectOffset));
         if (drawCount == 1) {
             gl.glDrawArraysIndirect(mCall.primitiveType, offset);
         } else {
@@ -384,7 +382,7 @@ void GLCall::executeDraw(GLContext &gl, MessageList &messages,
         && indexType) {
         // (Multi)DrawElementsIndirect
         const auto offset =
-            reinterpret_cast<void *>(static_cast<intptr_t>(indirectOffset));
+            reinterpret_cast<void *>(static_cast<intptr_t>(mIndirectOffset));
         if (drawCount == 1) {
             gl.glDrawElementsIndirect(mCall.primitiveType, indexType, offset);
         } else {
@@ -431,9 +429,7 @@ void GLCall::executeCompute(GLContext &gl, MessageList &messages,
             evaluateDispatch(mCall, scriptEngine, mProgram->localSize());
         gl.glDispatchCompute(x, y, z);
     } else if (mCall.callType == Call::CallType::ComputeIndirect) {
-        const auto offset = static_cast<GLintptr>(
-            scriptEngine.evaluateInt(mIndirectOffset, mCall.id));
-        gl.glDispatchComputeIndirect(offset);
+        gl.glDispatchComputeIndirect(mIndirectOffset);
     }
 
     if (mIndirectBuffer)
@@ -603,7 +599,7 @@ MessageType GLCall::applyBinding(const SpvReflectDescriptorBinding &desc,
             mUsedItems += buffer.usedItems();
 
             const auto [offset, size] =
-                getBufferBindingOffsetSize(*bufferBinding, scriptEngine);
+                getBufferBindingOffsetSize(*bufferBinding);
 
             const auto [target, bindingPoint] =
                 mProgram->getDescriptorBindingPoint(desc, arrayElement);
@@ -641,7 +637,7 @@ MessageType GLCall::applyBinding(const SpvReflectDescriptorBinding &desc,
         } else if (const auto bufferBinding = find(mBindings.buffers, name)) {
             buffer = static_cast<GLBuffer *>(bufferBinding->buffer);
             std::tie(offset, size) =
-                getBufferBindingOffsetSize(*bufferBinding, scriptEngine);
+                getBufferBindingOffsetSize(*bufferBinding);
             useBinding(bufferBinding->bindingItemId);
             mUsedItems += buffer->usedItems();
         }

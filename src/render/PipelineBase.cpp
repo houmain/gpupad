@@ -204,18 +204,12 @@ void PipelineBase::markBufferWrites()
 }
 
 std::pair<uint32_t, uint32_t> PipelineBase::getBufferBindingOffsetSize(
-    const BufferBinding &binding, ScriptEngine &scriptEngine) const
+    const BufferBinding &binding) const
 {
-    const auto &buffer = *binding.buffer;
-    const auto offset =
-        scriptEngine.evaluateUInt(binding.offset, buffer.itemId());
-    const auto rowCount =
-        scriptEngine.evaluateUInt(binding.rowCount, buffer.itemId());
-    const auto size =
-        (binding.stride ? rowCount * binding.stride : buffer.size() - offset);
-    Q_ASSERT(size >= 0 && offset + size <= static_cast<size_t>(buffer.size()));
-    return std::pair(offset, size);
-};
+    const auto size = binding.blockItemId ? binding.size : binding.buffer->size();
+    Q_ASSERT(binding.offset + size <= static_cast<size_t>(binding.buffer->size()));
+    return { binding.offset, size };
+}
 
 bool PipelineBase::applyBufferMemberBindings(std::span<std::byte> bufferData,
     const SpvReflectBlockVariable &block, uint32_t arrayElement,

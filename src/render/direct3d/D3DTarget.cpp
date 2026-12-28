@@ -64,8 +64,10 @@ D3DTarget::D3DTarget(const Target &target, D3DRenderSession &renderSession)
                 ? Target::FrontFace::CCW
                 : Target::FrontFace::CW);
 
-    renderSession.evaluateTargetProperties(target, &mDefaultWidth,
-        &mDefaultHeight, &mDefaultLayers);
+    const auto layout = renderSession.targetLayout(target);
+    mDefaultWidth = layout.width;
+    mDefaultHeight = layout.height;
+    mDefaultLayers = layout.layers;
 
     auto attachmentIndex = 0;
     for (const auto &item : target.items) {

@@ -21,14 +21,16 @@ const SessionModel &ItemScriptObject::model() const
     return mAppScriptObject.threadSessionModel();
 }
 
-int ItemScriptObject::evaluateInt(const QString &expression, ItemId id) const
+int ItemScriptObject::evaluateInt(const QString &expression, ItemId id,
+    bool layout) const
 {
     if (mEvaluating) {
         mAppScriptObject.throwJsError("Circular item property dependency");
         return 0;
     }
     const auto guard = QScopedValueRollback(mEvaluating, true);
-    return mAppScriptObject.engine().evaluateInt(expression, id);
+    return layout ? mAppScriptObject.engine().evaluateLayoutValue(expression, id)
+                  : mAppScriptObject.engine().evaluateInt(expression, id);
 }
 
 qint64 BufferScriptObject::size() const
@@ -36,14 +38,10 @@ qint64 BufferScriptObject::size() const
     const auto buffer = model().findItem<Buffer>(mItemId);
     if (!buffer)
         return 0;
-    qint64 bytes = 1;
-    for (const auto item : buffer->items) {
-        const auto &block = *static_cast<const Block *>(item);
-        const auto offset = evaluateInt(block.offset, block.id);
-        const auto rows = evaluateInt(block.rowCount, block.id);
-        bytes = std::max(bytes, offset + qint64(rows) * getBlockStride(block));
-    }
-    return bytes;
+    return bufferSize(*buffer, [this](const Block &block) {
+        return BlockLayout{ evaluateInt(block.offset, block.id),
+            evaluateInt(block.rowCount, block.id) };
+    });
 }
 
 int BlockScriptObject::offset() const
@@ -67,7 +65,8 @@ int BlockScriptObject::stride() const
 int GroupScriptObject::iterations() const
 {
     const auto group = model().findItem<Group>(mItemId);
-    return group ? std::clamp(evaluateInt(group->iterations, mItemId), 0, 1000) : 0;
+    return group ? std::clamp(evaluateInt(group->iterations, mItemId, false), 0, 1000)
+                 : 0;
 }
 
 int TextureScriptObject::layers() const
@@ -88,27 +87,14 @@ std::array<int, 3> TextureScriptObject::dimensions(int *levelCount, int axis) co
     }
     const auto guard = QScopedValueRollback(mEvaluating, true);
     auto &engine = mAppScriptObject.engine();
-    const auto kind = getKind(*texture);
-    const auto width = axis < 0 || axis == 0 || (axis == 1 && kind.cubeMap)
-        ? engine.evaluateInt(texture->width, mItemId) : 1;
-    const auto height = (axis < 0 || axis == 1) && kind.dimensions >= 2 && !kind.cubeMap
-        ? engine.evaluateInt(texture->height, mItemId) : 1;
-    const auto depth = (axis < 0 || axis == 2) && kind.dimensions >= 3
-        ? engine.evaluateInt(texture->depth, mItemId) : 1;
-    const auto [w, h, d] = TextureData::extent(texture->target, width, height, depth);
+    const auto [w, h, d] = TextureLayout::evaluateSize(*texture, engine, axis);
     if (!levelCount)
         return { w, h, d };
 
     const auto maximum = TextureData::maximumLevels(texture->target,
         texture->samples, w, h, d);
-    auto count = 1;
-    if (!texture->levels.trimmed().isEmpty()) {
-        count = engine.evaluateInt(texture->levels, mItemId);
-        if (!count)
-            count = maximum;
-        if (count < 1 || count > maximum)
-            count = 1;
-    } else if (texture->sourceType == Texture::SourceType::NoSource
+    auto count = TextureLayout::evaluateLevels(*texture, engine, maximum);
+    if (count < 0 && texture->sourceType == Texture::SourceType::NoSource
         && !texture->fileName.isEmpty()
         && mAppScriptObject.verifyPathAccess(texture->fileName)) {
         auto data = TextureData{};
@@ -116,7 +102,7 @@ std::array<int, 3> TextureScriptObject::dimensions(int *levelCount, int axis) co
             texture->sourceType, texture->target, QSize(w, h) }, &data);
         count = data.automaticLevels(texture->target, texture->format, maximum);
     }
-    *levelCount = count;
+    *levelCount = std::max(1, count);
     return { w, h, d };
 }
 
@@ -239,7 +225,7 @@ QJSValue BindingScriptObject::imageSize(int axis) const
         kind = getKind(*texture);
         const auto layer = engine.evaluateInt(binding->layer, mItemId);
         if (kind.array)
-            layers = engine.evaluateInt(texture->layers, texture->id);
+            layers = source->layers();
         if (layer < -1 || layer >= layers || layers < 1)
             return invalid();
         if (layer >= 0)

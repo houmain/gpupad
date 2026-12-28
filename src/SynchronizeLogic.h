@@ -3,6 +3,7 @@
 #include "SourceType.h"
 #include "session/Item.h"
 #include "render/ShareHandle.h"
+#include "render/EvaluatedProperties.h"
 #include <QObject>
 #include <QSet>
 #include <QScopedValueRollback>
@@ -83,12 +84,8 @@ public:
     void handleBufferDataChanged(ItemId itemId, const QByteArray &data);
     void handleSessionFileNameChanged(const QString &fileName);
 
-    void evaluateBlockProperties(const Block &block, int *offset,
-        int *rowCount);
-    void evaluateTextureProperties(const Texture &texture, int *width,
-        int *height, int *depth, int *layers);
-    void evaluateTargetProperties(const Target &target, int *width, int *height,
-        int *layers);
+    BlockLayout evaluateBlockProperties(const Block &block);
+    TextureLayout evaluateTextureProperties(const Texture &texture);
 
 Q_SIGNALS:
     void itemSelected(ItemId id, bool activate);
@@ -159,4 +156,5 @@ private:
     QTimer *mProcessSourceTimer{};
     std::unique_ptr<ProcessSource> mProcessSource;
     std::unique_ptr<RenderSessionBase> mRenderSession;
+    EvaluatedProperties mEvaluatedProperties;
 };

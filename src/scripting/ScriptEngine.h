@@ -57,6 +57,12 @@ public:
         ItemId itemId);
     ScriptValue evaluateValue(const QString &valueExpression, ItemId itemId);
     int32_t evaluateInt(const QString &valueExpression, ItemId itemId);
+
+    void beginResourceLayout() { mResolvingLayout = true; }
+    void freezeResourceLayout() { mResolvingLayout = false; }
+    void clearResourceLayout() { mLayoutValues.clear(); }
+    int evaluateLayoutValue(const QString &property, ItemId itemId);
+
     uint32_t evaluateUInt(const QString &valueExpression, ItemId itemId);
     std::optional<uint32_t> evaluateUInt(const QString &valueExpression,
         ItemId itemId, uint32_t minimum, uint32_t maximum,
@@ -120,6 +126,8 @@ private:
     QJSValueList mExpressionArguments;
     QList<QHash<ItemId, ScriptValueList>> mUniformScopes;
     QSet<ItemId> mEvaluatingUniforms;
+    QHash<const QString *, int> mLayoutValues;
+    bool mResolvingLayout{};
     QSet<ItemId> mReferencedItems;
     quint64 mEvaluation{};
     QHash<QString, SessionExpression> mSessionExpressions;

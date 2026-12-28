@@ -67,7 +67,7 @@ void GLRenderSession::endTimeQuery(size_t index)
 
 void GLRenderSession::render()
 {
-    if (itemsChanged() || evaluationType() == EvaluationType::Reset) {
+    if (prepareCommandQueue()) {
         createCommandQueue();
         buildCommandQueue<GLRenderSession>(*mCommandQueue);
     }

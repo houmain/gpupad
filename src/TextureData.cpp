@@ -1055,16 +1055,6 @@ bool TextureData::canGenerateMipmaps(Texture::Target target, Texture::Format for
     return supportsMipGeneration(target, format);
 }
 
-std::array<int, 3> TextureData::extent(Texture::Target target,
-    int width, int height, int depth)
-{
-    const auto kind = getKind(target, Texture::Format::NoFormat);
-    width = std::max(width, 1);
-    height = kind.dimensions < 2 ? 1 : std::max(height, 1);
-    depth = kind.dimensions < 3 ? 1 : std::max(depth, 1);
-    return { width, kind.cubeMap ? width : height, depth };
-}
-
 int TextureData::maximumLevels(Texture::Target target, int samples,
     int width, int height, int depth)
 {

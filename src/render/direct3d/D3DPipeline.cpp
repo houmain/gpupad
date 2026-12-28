@@ -787,8 +787,7 @@ bool D3DPipeline::setDescriptors(D3DContext &context,
                         buffer =
                             static_cast<D3DBuffer *>(bufferBinding->buffer);
                         std::tie(bufferOffset, bufferSize) =
-                            getBufferBindingOffsetSize(*bufferBinding,
-                                scriptEngine);
+                            getBufferBindingOffsetSize(*bufferBinding);
                         useBinding(bufferBinding->bindingItemId);
                         mUsedItems += bufferBinding->blockItemId;
                     }

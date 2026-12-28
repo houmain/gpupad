@@ -54,9 +54,7 @@ void VKGeometrySet::setVertexBuffer(int geometryIndex, VKBuffer *buffer,
         }
     }
 
-    auto offset = 0;
-    auto rowCount = 0;
-    renderSession.evaluateBlockProperties(block, &offset, &rowCount);
+    const auto [offset, rowCount] = renderSession.blockLayout(block);
     geometry.vertexBuffer = buffer;
     geometry.vertexBufferOffset = static_cast<size_t>(offset);
     geometry.vertexCount = static_cast<uint32_t>(rowCount);
@@ -73,9 +71,7 @@ void VKGeometrySet::setIndexBuffer(int geometryIndex, VKBuffer *buffer,
         KDGpu::BufferUsageFlagBits::AccelerationStructureBuildInputReadOnlyBit
         | KDGpu::BufferUsageFlagBits::ShaderDeviceAddressBit);
 
-    auto offset = 0;
-    auto rowCount = 0;
-    renderSession.evaluateBlockProperties(block, &offset, &rowCount);
+    const auto [offset, rowCount] = renderSession.blockLayout(block);
     auto indexSize = 0;
     for (auto item : block.items)
         if (auto field = castItem<Field>(item)) {
@@ -108,9 +104,7 @@ void VKGeometrySet::setTransformBuffer(int geometryIndex, VKBuffer *buffer,
         KDGpu::BufferUsageFlagBits::AccelerationStructureBuildInputReadOnlyBit
         | KDGpu::BufferUsageFlagBits::ShaderDeviceAddressBit);
 
-    auto offset = 0;
-    auto rowCount = 0;
-    renderSession.evaluateBlockProperties(block, &offset, &rowCount);
+    const auto [offset, rowCount] = renderSession.blockLayout(block);
     auto &geometry = getGeometry(geometryIndex);
     geometry.transformBuffer = buffer;
     geometry.transformBufferOffset = static_cast<size_t>(offset);

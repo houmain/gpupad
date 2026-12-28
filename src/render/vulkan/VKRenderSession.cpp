@@ -112,7 +112,7 @@ void VKRenderSession::endTimeQuery(size_t index)
 void VKRenderSession::render()
 {
     auto deviceLock = vkDevice().lock();
-    if (itemsChanged() || evaluationType() == EvaluationType::Reset) {
+    if (prepareCommandQueue()) {
         createCommandQueue();
         buildCommandQueue<VKRenderSession>(*mCommandQueue);
     }

@@ -7,6 +7,8 @@
 class VKBuffer;
 class VKTexture;
 
+struct BlockLayout;
+
 class VKCall
 {
 public:
@@ -26,8 +28,10 @@ public:
     void setShaderTable(const ShaderTable *shaderTable);
     void setTarget(VKTarget *target);
     void setVextexStream(VKStream *vertexStream);
-    void setIndexBuffer(VKBuffer *indices, const Block &block);
-    void setIndirectBuffer(VKBuffer *commands, const Block &block);
+    void setIndexBuffer(VKBuffer *indices, const Block &block,
+        BlockLayout layout);
+    void setIndirectBuffer(VKBuffer *commands, const Block &block,
+        int offset);
     void setBuffers(VKBuffer *buffer, VKBuffer *fromBuffer);
     void setTextures(VKTexture *texture, VKTexture *fromTexture);
     void execute(VKContext &context, Bindings &&bindings,
@@ -35,7 +39,7 @@ public:
 
 private:
     bool validateShaderTypes();
-    int getMaxElementCount(ScriptEngine &scriptEngine);
+    int getMaxElementCount() const;
     void executeDraw(VKContext &context, MessageList &messages,
         ScriptEngine &scriptEngine);
     void executeCompute(VKContext &context, MessageList &messages,
@@ -62,10 +66,10 @@ private:
     VKTexture *mTexture{ };
     VKTexture *mFromTexture{ };
     VKBuffer *mIndexBuffer{ };
-    QString mIndirectOffset;
+    uint32_t mIndirectOffset{};
     KDGpu::IndexType mIndexType{ };
-    QString mIndicesOffset;
-    QString mIndicesRowCount;
+    uint32_t mIndicesOffset{};
+    int mIndicesRowCount{};
     int mIndicesPerRow{ };
 
     VKBuffer *mIndirectBuffer{ };

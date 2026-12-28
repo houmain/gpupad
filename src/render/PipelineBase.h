@@ -40,7 +40,7 @@ protected:
     explicit PipelineBase(ItemId itemId);
 
     std::pair<uint32_t, uint32_t> getBufferBindingOffsetSize(
-        const BufferBinding &binding, ScriptEngine &scriptEngine) const;
+        const BufferBinding &binding) const;
     bool applyBufferMemberBindings(std::span<std::byte> bufferData,
         const SpvReflectBlockVariable &block, uint32_t arrayElement,
         const Reflection &reflection, ScriptEngine &scriptEngine);

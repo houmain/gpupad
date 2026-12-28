@@ -16,12 +16,14 @@ struct GLAttribute
     int offset{};
 };
 
+struct BlockLayout;
+
 class GLStream
 {
 public:
     explicit GLStream(const Stream &stream);
     void setAttribute(int attributeIndex, const Field &column, GLBuffer *buffer,
-        ScriptEngine &scriptEngine);
+        BlockLayout layout);
 
     ItemId itemId() const { return mItemId; }
     const GLAttribute *findAttribute(const QString &name) const;

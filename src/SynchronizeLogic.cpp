@@ -71,6 +71,8 @@ SynchronizeLogic::SynchronizeLogic(QObject *parent)
         // Session scripts and output downloads are part of this evaluation.
         if (mApplyingEvaluation)
             return;
+        mEvaluatedProperties.blocks.remove(item->id);
+        mEvaluatedProperties.textures.remove(item->id);
         mModifiedItems.insert(item->id);
         if (item->parent)
             mModifiedItems.insert(item->parent->id);
@@ -265,6 +267,7 @@ void SynchronizeLogic::resetRenderSession()
     finishEvaluation();
     mProcessSource.reset();
     mRenderSession.reset();
+    mEvaluatedProperties = {};
     if (auto inspector = mInspector.lock())
         inspector->clear();
 }
@@ -652,6 +655,20 @@ void SynchronizeLogic::handlePreparingEvaluation(bool &itemsChanged,
 
 void SynchronizeLogic::handleEvaluated()
 {
+    // Publish only completed evaluations. Edits made while rendering need a
+    // fresh preview until the next evaluation incorporates them.
+    if (mRenderSession && !mRenderSessionInvalidated) {
+        const auto &properties = mRenderSession->evaluatedProperties();
+        for (const auto [id, layout] : properties.textures.asKeyValueRange())
+            if (layout != mEvaluatedProperties.textures.value(id))
+                mEditorItemsModified.insert(id);
+        for (const auto [id, layout] : properties.blocks.asKeyValueRange())
+            if (layout != mEvaluatedProperties.blocks.value(id))
+                if (auto block = mModel.findItem<Block>(id))
+                    mEditorItemsModified.insert(block->parent->id);
+        mEvaluatedProperties = properties;
+    }
+
     {
         const auto guard = applyingEvaluation();
         Singletons::fileCache().synchronizeEditors();
@@ -698,15 +715,14 @@ void SynchronizeLogic::updateEditor(ItemId itemId, bool activated)
 void SynchronizeLogic::updateTextureEditor(const Texture &texture,
     TextureEditor &editor)
 {
-    auto width = 0, height = 0, depth = 0, layers = 0;
-    evaluateTextureProperties(texture, &width, &height, &depth, &layers);
+    const auto layout = evaluateTextureProperties(texture);
     editor.setRawFormat({
         texture.target,
         texture.format,
-        width,
-        height,
-        depth,
-        layers,
+        layout.width,
+        layout.height,
+        layout.depth,
+        layout.layers,
         texture.samples,
     });
 }
@@ -739,8 +755,7 @@ void SynchronizeLogic::updateBinaryEditor(const Buffer &buffer,
             fields.append({ field.name, getDataType(field.dataType),
                 field.count, field.padding });
         }
-        auto offset = 0, rowCount = 0;
-        evaluateBlockProperties(block, &offset, &rowCount);
+        const auto [offset, rowCount] = evaluateBlockProperties(block);
         blocks.append({ block.name, offset, rowCount, fields });
     }
     editor.setBlocks(blocks);
@@ -887,24 +902,20 @@ void SynchronizeLogic::handleViewportSizeChanged(const QString &fileName)
         invalidateRenderSession();
 }
 
-void SynchronizeLogic::evaluateBlockProperties(const Block &block, int *offset,
-    int *rowCount)
+BlockLayout SynchronizeLogic::evaluateBlockProperties(const Block &block)
 {
-    if (initializeRenderSession())
-        mRenderSession->evaluateBlockProperties(block, offset, rowCount);
+    const auto &blocks = mEvaluatedProperties.blocks;
+    if (const auto it = blocks.constFind(block.id); it != blocks.cend())
+        return it.value();
+    return initializeRenderSession() ? mRenderSession->previewBlock(block)
+                                     : BlockLayout{};
 }
 
-void SynchronizeLogic::evaluateTextureProperties(const Texture &texture,
-    int *width, int *height, int *depth, int *layers)
+TextureLayout SynchronizeLogic::evaluateTextureProperties(const Texture &texture)
 {
-    if (initializeRenderSession())
-        mRenderSession->evaluateTextureProperties(texture, width, height, depth,
-            layers);
-}
-
-void SynchronizeLogic::evaluateTargetProperties(const Target &target,
-    int *width, int *height, int *layers)
-{
-    if (initializeRenderSession())
-        mRenderSession->evaluateTargetProperties(target, width, height, layers);
+    const auto &textures = mEvaluatedProperties.textures;
+    if (const auto it = textures.constFind(texture.id); it != textures.cend())
+        return it.value();
+    return initializeRenderSession() ? mRenderSession->previewTexture(texture)
+                                     : TextureLayout{};
 }

@@ -194,9 +194,7 @@ void RenderSessionBase::prepareAudioTextureFrames()
             if (!isAudioSource(texture.sourceType))
                 return;
 
-            auto width = 0, height = 0, depth = 0, layers = 0;
-            evaluateTextureProperties(texture, &width, &height, &depth,
-                &layers);
+            const auto width = previewTexture(texture).width;
             auto data = TextureData{ };
             const auto source = MediaSource{ texture.fileName,
                 texture.sourceType, texture.target, QSize(width, 1) };
@@ -265,7 +263,7 @@ void RenderSessionBase::prepareSoundBuffer(Bindings &bindings,
 
     const auto name = QString::fromLatin1(SoundBufferBindingName);
     bindings.buffers[name] =
-        BufferBinding{ callItemId, name, &buffer, 0, "", "", 0 };
+        BufferBinding{ callItemId, name, &buffer, 0 };
 }
 
 QByteArray RenderSessionBase::getSoundBufferData(const BufferBase &buffer) const
@@ -291,9 +289,7 @@ void RenderSessionBase::writeAudioBuffers(
             if (!isAudioSource(texture.sourceType))
                 return;
 
-            auto width = 0, height = 0, depth = 0, layers = 0;
-            evaluateTextureProperties(texture, &width, &height, &depth,
-                &layers);
+            const auto width = previewTexture(texture).width;
             const auto source = MediaSource{ texture.fileName,
                 texture.sourceType, texture.target, QSize(width, 1) };
             auto samples = Singletons::mediaManager().audioSamples(source,
@@ -412,14 +408,42 @@ bool RenderSessionBase::usesViewportSize(const QString &fileName) const
 
 int RenderSessionBase::getBufferSize(const Buffer &buffer)
 {
-    auto size = 1;
-    for (const Item *item : buffer.items) {
-        const auto &block = *static_cast<const Block *>(item);
-        auto offset = 0, rowCount = 0;
-        evaluateBlockProperties(block, &offset, &rowCount);
-        size = std::max(size, offset + rowCount * getBlockStride(block));
+    const auto size = bufferSize(buffer,
+        [this](const Block &block) { return blockLayout(block); });
+    if (size > std::numeric_limits<int>::max()) {
+        mMessages.insert(buffer.id, MessageType::RenderingFailed,
+            QStringLiteral("Buffer size exceeds the supported range"));
+        return 1;
     }
-    return size;
+    return static_cast<int>(size);
+}
+
+std::array<int, 3> TextureLayout::evaluateSize(const Texture &texture,
+    ScriptEngine &engine, int axis)
+{
+    const auto kind = getKind(texture);
+    const auto dimension = [&](const QString &expression) {
+        return std::max(1, engine.evaluateLayoutValue(expression, texture.id));
+    };
+    const auto width = axis < 0 || axis == 0 || (axis == 1 && kind.cubeMap)
+        ? dimension(texture.width) : 1;
+    const auto height = kind.cubeMap ? width
+        : (axis < 0 || axis == 1) && kind.dimensions >= 2
+        ? dimension(texture.height) : 1;
+    const auto depth = (axis < 0 || axis == 2) && kind.dimensions >= 3
+        ? dimension(texture.depth) : 1;
+    return { width, height, depth };
+}
+
+int TextureLayout::evaluateLevels(const Texture &texture, ScriptEngine &engine,
+    int maximum)
+{
+    if (texture.levels.trimmed().isEmpty())
+        return -1; // Resolve automatic levels from the source image.
+    const auto count = engine.evaluateLayoutValue(texture.levels, texture.id);
+    if (count < 0 || count > maximum)
+        return 0; // Report the invalid request when creating the texture.
+    return count ? count : maximum;
 }
 
 size_t RenderSessionBase::timeQueryCount() const
@@ -433,57 +457,97 @@ void RenderSessionBase::setTimeQueryResult(size_t index, double seconds)
     mInspector->calls[id - 1].duration = seconds;
 }
 
-void RenderSessionBase::evaluateBlockProperties(const Block &block, int *offset,
-    int *rowCount)
-{
-    const auto evaluate = [&](ScriptEngine &engine) {
-        Q_ASSERT(offset && rowCount);
+namespace {
+    BlockLayout evaluate(const Block &block, ScriptEngine &engine)
+    {
         const auto guard = engine.beginSettingFirstError(block.id);
-        *offset = engine.evaluateInt(block.offset, block.id);
-        *rowCount = engine.evaluateInt(block.rowCount, block.id);
-    };
-    if (mScriptSession)
-        dispatchToRenderThread([&]() { evaluate(mScriptSession->engine()); });
-    else
-        evaluate(Singletons::defaultScriptEngine());
-}
+        return { engine.evaluateLayoutValue(block.offset, block.id),
+            engine.evaluateLayoutValue(block.rowCount, block.id) };
+    }
 
-int RenderSessionBase::evaluateLevels(const Texture &texture)
-{
-    if (texture.levels.trimmed().isEmpty())
-        return -1;
-    return mScriptSession->engine().evaluateInt(texture.levels, texture.id);
-}
-
-void RenderSessionBase::evaluateTextureProperties(const Texture &texture,
-    int *width, int *height, int *depth, int *layers)
-{
-    const auto evaluate = [&](ScriptEngine &engine) {
-        Q_ASSERT(width && height && depth && layers);
+    TextureLayout evaluate(const Texture &texture, ScriptEngine &engine)
+    {
         const auto guard = engine.beginSettingFirstError(texture.id);
-        *width = engine.evaluateInt(texture.width, texture.id);
-        *height = engine.evaluateInt(texture.height, texture.id);
-        *depth = engine.evaluateInt(texture.depth, texture.id);
-        *layers = engine.evaluateInt(texture.layers, texture.id);
-    };
-    if (mScriptSession)
-        dispatchToRenderThread([&]() { evaluate(mScriptSession->engine()); });
-    else
-        evaluate(Singletons::defaultScriptEngine());
+        const auto [w, h, d] = TextureLayout::evaluateSize(texture, engine);
+        const auto layers = getKind(texture).array
+            ? std::max(1, engine.evaluateLayoutValue(texture.layers, texture.id)) : 1;
+        const auto maximum = TextureData::maximumLevels(texture.target,
+            texture.samples, w, h, d);
+        return { w, h, d, layers,
+            TextureLayout::evaluateLevels(texture, engine, maximum) };
+    }
+
+    TargetLayout evaluate(const Target &target, ScriptEngine &engine)
+    {
+        const auto guard = engine.beginSettingFirstError(target.id);
+        return { engine.evaluateInt(target.defaultWidth, target.id),
+            engine.evaluateInt(target.defaultHeight, target.id),
+            engine.evaluateInt(target.defaultLayers, target.id) };
+    }
+
+    template <typename T, typename Layout>
+    Layout resolve(const T &item, ScriptEngine &engine,
+        QHash<ItemId, Layout> &layouts)
+    {
+        const auto it = layouts.constFind(item.id);
+        if (it != layouts.cend())
+            return it.value();
+        return *layouts.insert(item.id, evaluate(item, engine));
+    }
+} // namespace
+
+bool RenderSessionBase::prepareCommandQueue()
+{
+    // Building the queue discovers the resources it needs. On subsequent
+    // evaluations only revisit those resources, after all Scripts have run.
+    mScriptSession->engine().beginResourceLayout();
+    const auto previous = std::exchange(mProperties, {});
+    if (mItemsChanged || mEvaluationType == EvaluationType::Reset)
+        return true;
+
+    for (const auto [id, layout] : previous.blocks.asKeyValueRange())
+        if (const auto block = mSessionModelCopy.findItem<Block>(id))
+            blockLayout(*block);
+    for (const auto [id, layout] : previous.textures.asKeyValueRange())
+        if (const auto texture = mSessionModelCopy.findItem<Texture>(id))
+            textureLayout(*texture);
+    for (const auto [id, layout] : previous.targets.asKeyValueRange())
+        if (const auto target = mSessionModelCopy.findItem<Target>(id))
+            targetLayout(*target);
+    return mProperties != previous;
 }
 
-void RenderSessionBase::evaluateTargetProperties(const Target &target,
-    int *width, int *height, int *layers)
+BlockLayout RenderSessionBase::blockLayout(const Block &block)
 {
-    const auto evaluate = [&](ScriptEngine &engine) {
-        Q_ASSERT(width && height && layers);
-        const auto guard = engine.beginSettingFirstError(target.id);
-        *width = engine.evaluateInt(target.defaultWidth, target.id);
-        *height = engine.evaluateInt(target.defaultHeight, target.id);
-        *layers = engine.evaluateInt(target.defaultLayers, target.id);
-    };
-    if (mScriptSession)
-        dispatchToRenderThread([&]() { evaluate(mScriptSession->engine()); });
-    else
-        evaluate(Singletons::defaultScriptEngine());
+    return resolve(block, mScriptSession->engine(), mProperties.blocks);
+}
+
+TextureLayout RenderSessionBase::textureLayout(const Texture &texture)
+{
+    return resolve(texture, mScriptSession->engine(), mProperties.textures);
+}
+
+TargetLayout RenderSessionBase::targetLayout(const Target &target)
+{
+    return resolve(target, mScriptSession->engine(), mProperties.targets);
+}
+
+BlockLayout RenderSessionBase::previewBlock(const Block &block)
+{
+    if (!mScriptSession)
+        return evaluate(block, Singletons::defaultScriptEngine());
+    auto result = BlockLayout{};
+    dispatchToRenderThread(
+        [&]() { result = evaluate(block, mScriptSession->engine()); });
+    return result;
+}
+
+TextureLayout RenderSessionBase::previewTexture(const Texture &texture)
+{
+    if (!mScriptSession)
+        return evaluate(texture, Singletons::defaultScriptEngine());
+    auto result = TextureLayout{};
+    dispatchToRenderThread(
+        [&]() { result = evaluate(texture, mScriptSession->engine()); });
+    return result;
 }

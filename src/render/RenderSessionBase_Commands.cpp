@@ -225,12 +225,14 @@ Commands RenderSessionBase::CommandBuilder::buildScope(const ScopeItem &scope) c
 
 void RenderSessionBase::executeCommands(const Commands &commands) noexcept
 {
+    mScriptSession->engine().freezeResourceLayout();
     auto state = BindingState{ };
     state.scopes.push({ });
     for (const auto &command : commands)
         command(state);
     Q_ASSERT(state.scopes.size() == 1);
     Q_ASSERT(!mInspector || (mInspector->parents.empty() && mInspector->iterations.isEmpty()));
+    mScriptSession->engine().clearResourceLayout();
     mUsedItems += mScriptSession->engine().referencedItems();
     mMessages += mScriptSession->resetMessages();
 }

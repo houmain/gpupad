@@ -69,28 +69,19 @@ TextureBase::TextureBase(const Texture &texture,
     , mSamples(texture.samples)
     , mKind(getKind(texture))
 {
-    renderSession.evaluateTextureProperties(texture, &mWidth, &mHeight, &mDepth,
-        &mLayers);
-
-    const auto size = TextureData::extent(mTarget, mWidth, mHeight, mDepth);
-    mWidth = size[0];
-    mHeight = size[1];
-    mDepth = size[2];
-    if (mLayers <= 0 || !mKind.array)
-        mLayers = 1;
-    if (mSamples <= 0)
-        mSamples = 1;
-
-    mRequestedLevels = renderSession.evaluateLevels(texture);
-    const auto maximum = TextureData::maximumLevels(mTarget, mSamples,
-        mWidth, mHeight, mDepth);
-    if (mRequestedLevels > maximum
-        || (mRequestedLevels < 0 && !texture.levels.trimmed().isEmpty())) {
+    const auto layout = renderSession.textureLayout(texture);
+    mWidth = layout.width;
+    mHeight = layout.height;
+    mDepth = layout.depth;
+    mLayers = layout.layers;
+    mSamples = std::max(1, mSamples);
+    mRequestedLevels = layout.levels;
+    if (!mRequestedLevels) {
+        const auto maximum = TextureData::maximumLevels(mTarget, mSamples,
+            mWidth, mHeight, mDepth);
         mMessages.insert(texture.id, MessageType::InvalidMipLevels,
             QString::number(maximum));
         mRequestedLevels = 1;
-    } else if (mRequestedLevels == 0) {
-        mRequestedLevels = maximum;
     }
     mUsedItems += texture.id;
 }

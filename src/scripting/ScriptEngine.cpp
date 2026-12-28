@@ -516,6 +516,20 @@ ScriptValue ScriptEngine::evaluateValue(const QString &valueExpression,
     return (values.isEmpty() ? 0.0 : values.first());
 }
 
+int ScriptEngine::evaluateLayoutValue(const QString &property, ItemId itemId)
+{
+    // The render model is read-only from layout resolution through command
+    // execution. Each member has a stable address, even when two properties
+    // have identical expressions. A nested $() read may resolve it first.
+    const auto it = mLayoutValues.constFind(&property);
+    if (it != mLayoutValues.cend())
+        return it.value();
+    const auto value = evaluateInt(property, itemId);
+    if (mResolvingLayout)
+        mLayoutValues.insert(&property, value);
+    return value;
+}
+
 int32_t ScriptEngine::evaluateInt(const QString &valueExpression, ItemId itemId)
 {
     const auto value = evaluateValue(valueExpression, itemId);

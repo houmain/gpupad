@@ -779,19 +779,19 @@ void AppScriptObject::setBlockData(QJSValue itemIdent, QJSValue data)
         return throwJsError("Data size is not a multiple of Block stride");
     const auto rowCount = bufferData.size() / stride;
 
-    withSessionModel([blockId = block->id, bufferData, rowCount,
+    // A Script writes at the current offset, before the next layout exists.
+    const auto offset = onMainThread()
+        ? Singletons::synchronizeLogic().evaluateBlockProperties(*block).offset
+        : engine().evaluateLayoutValue(block->offset, block->id);
+    withSessionModel([blockId = block->id, bufferData, rowCount, offset,
                          fileName = QString()](SessionModel &session) mutable {
         if (auto block = session.findItem<Block>(blockId))
             if (auto buffer = castItem<Buffer>(block->parent)) {
                 session.setField(block, SessionModel::BlockRowCount, rowCount);
                 fileName = session.ensureFileName(*buffer, fileName);
-                if (onMainThread()) {
-                    auto offset = 0, rowCount = 0;
-                    Singletons::synchronizeLogic().evaluateBlockProperties(
-                        *block, &offset, &rowCount);
+                if (onMainThread())
                     Singletons::fileCache().updateBinaryRange(buffer->fileName,
                         offset, bufferData);
-                }
             }
     });
 }

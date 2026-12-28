@@ -3,6 +3,7 @@
 #include "AccelerationStructureBase.h"
 #include "BufferBase.h"
 #include "CallPlan.h"
+#include "EvaluatedProperties.h"
 #include "RenderTask.h"
 #include "message/MessageList.h"
 #include "TextureBase.h"
@@ -61,9 +62,8 @@ struct BufferBinding
     QString name;
     BufferBase *buffer;
     ItemId blockItemId;
-    QString offset;
-    QString rowCount;
-    int stride;
+    uint32_t offset{};
+    uint32_t size{};
 };
 
 struct SubroutineBinding
@@ -150,7 +150,6 @@ public:
     quint64 getTextureHandle(ItemId itemId) override { return 0; }
     quint64 getBufferHandle(ItemId itemId) override { return 0; }
     const Session &session() const;
-    bool itemsChanged() const { return mItemsChanged; }
     EvaluationType evaluationType() const { return mEvaluationType; }
     bool usesMouseState() const;
     bool usesKeyboardState() const;
@@ -173,14 +172,15 @@ public:
     MediaFrameWriter &mediaFrameWriter() { return *mMediaFrameWriter; }
 
     int getBufferSize(const Buffer &buffer);
-    void evaluateBlockProperties(const Block &block, int *offset, int *rowCount);
-    int evaluateLevels(const Texture &texture);
-    void evaluateTextureProperties(const Texture &texture, int *width,
-        int *height, int *depth, int *layers);
-    void evaluateTargetProperties(const Target &target, int *width, int *height,
-        int *layers);
+    BlockLayout blockLayout(const Block &block);
+    TextureLayout textureLayout(const Texture &texture);
+    TargetLayout targetLayout(const Target &target);
+    const EvaluatedProperties &evaluatedProperties() const { return mProperties; }
+    BlockLayout previewBlock(const Block &block);
+    TextureLayout previewTexture(const Texture &texture);
 
 protected:
+    bool prepareCommandQueue();
     void addMessage(MessagePtr message) { mMessages += message; }
     void addUsedItems(const QSet<ItemId> &itemIds) { mUsedItems += itemIds; }
     size_t timeQueryCount() const;
@@ -266,6 +266,7 @@ private:
     bool mItemsChanged{ };
     EvaluationType mEvaluationType{ };
     SessionModel mSessionModelCopy;
+    EvaluatedProperties mProperties;
     std::unique_ptr<ScriptSession> mScriptSession;
     MessageList mMessages;
     MessageList mLastResetMessages;

@@ -2,12 +2,14 @@
 
 #include "VKBuffer.h"
 
+struct BlockLayout;
+
 class VKStream
 {
 public:
     explicit VKStream(const Stream &stream);
     void setAttribute(int attributeIndex, const Field &column, VKBuffer *buffer,
-        ScriptEngine &scriptEngine);
+        BlockLayout layout);
 
     const std::vector<VKBuffer *> &getBuffers();
     const std::vector<int> &getBufferOffsets();

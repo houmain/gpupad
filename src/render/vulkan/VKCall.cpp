@@ -1,5 +1,6 @@
 
 #include "VKCall.h"
+#include "render/EvaluatedProperties.h"
 #include "render/Inspector.h"
 #include "VKBuffer.h"
 #include "VKProgram.h"
@@ -39,7 +40,8 @@ void VKCall::setVextexStream(VKStream *stream)
     mVertexStream = stream;
 }
 
-void VKCall::setIndexBuffer(VKBuffer *indices, const Block &block)
+void VKCall::setIndexBuffer(VKBuffer *indices, const Block &block,
+    BlockLayout layout)
 {
     if (!mKind.indexed)
         return;
@@ -61,12 +63,13 @@ void VKCall::setIndexBuffer(VKBuffer *indices, const Block &block)
 
     mIndexType = *indexType;
     mIndexBuffer = indices;
-    mIndicesOffset = block.offset;
-    mIndicesRowCount = block.rowCount;
+    mIndicesOffset = std::max(0, layout.offset);
+    mIndicesRowCount = std::max(0, layout.rowCount);
     mIndicesPerRow = getBlockStride(block) / indexSize;
 }
 
-void VKCall::setIndirectBuffer(VKBuffer *commands, const Block &block)
+void VKCall::setIndirectBuffer(VKBuffer *commands, const Block &block,
+    int offset)
 {
     if (!mKind.indirect)
         return;
@@ -87,7 +90,7 @@ void VKCall::setIndirectBuffer(VKBuffer *commands, const Block &block)
     }
 
     mIndirectBuffer = commands;
-    mIndirectOffset = block.offset;
+    mIndirectOffset = std::max(0, offset);
 }
 
 void VKCall::setBuffers(VKBuffer *buffer, VKBuffer *fromBuffer)
@@ -231,11 +234,10 @@ void VKCall::execute(VKContext &context, Bindings &&bindings,
     }
 }
 
-int VKCall::getMaxElementCount(ScriptEngine &scriptEngine)
+int VKCall::getMaxElementCount() const
 {
     if (mKind.indexed)
-        return scriptEngine.evaluateInt(mIndicesRowCount, mCall.id)
-            * mIndicesPerRow;
+        return mIndicesRowCount * mIndicesPerRow;
     if (mVertexStream)
         return mVertexStream->maxElementCount();
     return -1;
@@ -245,7 +247,7 @@ void VKCall::executeDraw(VKContext &context, MessageList &messages,
     ScriptEngine &scriptEngine)
 {
     const auto first = scriptEngine.evaluateUInt(mCall.first, mCall.id);
-    const auto maxElementCount = getMaxElementCount(scriptEngine);
+    const auto maxElementCount = getMaxElementCount();
     const auto count = (!mCall.count.isEmpty()
             ? scriptEngine.evaluateUInt(mCall.count, mCall.id)
             : std::max(maxElementCount - static_cast<int>(first), 0));
@@ -259,9 +261,6 @@ void VKCall::executeDraw(VKContext &context, MessageList &messages,
     if (auto inspected = InspectedCall::current)
         inspected->setDrawParameters(first, count, instanceCount, baseVertex,
             firstInstance, drawCount);
-    const auto indirectOffset = (mKind.indirect
-            ? scriptEngine.evaluateUInt(mIndirectOffset, mCall.id)
-            : 0);
 
     if (!count)
         return;
@@ -310,9 +309,7 @@ void VKCall::executeDraw(VKContext &context, MessageList &messages,
         return;
 
     if (mIndexBuffer) {
-        const auto indicesOffset =
-            scriptEngine.evaluateUInt(mIndicesOffset, mCall.id);
-        renderPass.setIndexBuffer(mIndexBuffer->buffer(), indicesOffset,
+        renderPass.setIndexBuffer(mIndexBuffer->buffer(), mIndicesOffset,
             mIndexType);
     }
 
@@ -345,14 +342,14 @@ void VKCall::executeDraw(VKContext &context, MessageList &messages,
     } else if (mCall.callType == Call::CallType::DrawIndirect) {
         renderPass.drawIndirect({
             .buffer = mIndirectBuffer->buffer(),
-            .offset = indirectOffset,
+            .offset = mIndirectOffset,
             .drawCount = drawCount,
             .stride = static_cast<uint32_t>(mIndirectStride),
         });
     } else if (mCall.callType == Call::CallType::DrawIndexedIndirect) {
         renderPass.drawIndexedIndirect({
             .buffer = mIndirectBuffer->buffer(),
-            .offset = indirectOffset,
+            .offset = mIndirectOffset,
             .drawCount = drawCount,
             .stride = static_cast<uint32_t>(mIndirectStride),
         });
@@ -367,7 +364,7 @@ void VKCall::executeDraw(VKContext &context, MessageList &messages,
     } else if (mCall.callType == Call::CallType::DrawMeshTasksIndirect) {
         renderPass.drawMeshTasksIndirect({
             .buffer = mIndirectBuffer->buffer(),
-            .offset = indirectOffset,
+            .offset = mIndirectOffset,
             .drawCount = drawCount,
             .stride = static_cast<uint32_t>(mIndirectStride),
         });
@@ -389,10 +386,6 @@ void VKCall::executeCompute(VKContext &context, MessageList &messages,
         return;
     }
 
-    const auto indirectOffset =
-        (mCall.callType == Call::CallType::ComputeIndirect
-                ? scriptEngine.evaluateUInt(mIndirectOffset, mCall.id)
-                : 0);
     if (mIndirectBuffer)
         mIndirectBuffer->prepareIndirectBuffer(context);
 
@@ -406,7 +399,7 @@ void VKCall::executeCompute(VKContext &context, MessageList &messages,
     if (mCall.callType == Call::CallType::ComputeIndirect) {
         computePass.dispatchComputeIndirect({
             .buffer = mIndirectBuffer->buffer(),
-            .offset = indirectOffset,
+            .offset = mIndirectOffset,
         });
     } else if (mCall.callType == Call::CallType::ComputeSound) {
         computePass.dispatchCompute({ context.soundWorkGroupCount, 1u, 1u });

@@ -71,8 +71,6 @@ public:
     int getLevelSize(int level) const;
     bool isPlainImage() const { return mPlainImage; }
     TextureData withLevels(int count) const;
-    static std::array<int, 3> extent(Texture::Target target,
-        int width, int height, int depth);
     static int maximumLevels(Texture::Target target, int samples,
         int width, int height, int depth);
     int automaticLevels(Texture::Target target, Texture::Format format,

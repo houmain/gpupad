@@ -124,7 +124,7 @@ void D3DRenderSession::endTimeQuery(size_t index)
 
 void D3DRenderSession::render()
 {
-    if (itemsChanged() || evaluationType() == EvaluationType::Reset) {
+    if (prepareCommandQueue()) {
         createCommandQueue();
         buildCommandQueue<D3DRenderSession>(*mCommandQueue);
     }

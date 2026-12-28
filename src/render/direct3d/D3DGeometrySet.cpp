@@ -50,9 +50,7 @@ void D3DGeometrySet::setVertexBuffer(int geometryIndex, D3DBuffer *buffer,
         }
     }
 
-    auto offset = 0;
-    auto rowCount = 0;
-    renderSession.evaluateBlockProperties(block, &offset, &rowCount);
+    const auto [offset, rowCount] = renderSession.blockLayout(block);
     geometry.vertexBuffer = buffer;
     geometry.vertexBufferOffset = static_cast<size_t>(offset);
     geometry.vertexCount = static_cast<uint32_t>(rowCount);
@@ -65,9 +63,7 @@ void D3DGeometrySet::setIndexBuffer(int geometryIndex, D3DBuffer *buffer,
         return;
 
     mUsedItems += buffer->usedItems();
-    auto offset = 0;
-    auto rowCount = 0;
-    renderSession.evaluateBlockProperties(block, &offset, &rowCount);
+    const auto [offset, rowCount] = renderSession.blockLayout(block);
 
     auto indexSize = 0;
     for (auto item : block.items)
@@ -97,9 +93,7 @@ void D3DGeometrySet::setTransformBuffer(int geometryIndex, D3DBuffer *buffer,
         return;
 
     mUsedItems += buffer->usedItems();
-    auto offset = 0;
-    auto rowCount = 0;
-    renderSession.evaluateBlockProperties(block, &offset, &rowCount);
+    const auto [offset, rowCount] = renderSession.blockLayout(block);
 
     auto &geometry = getGeometry(geometryIndex);
     geometry.transformBuffer = buffer;

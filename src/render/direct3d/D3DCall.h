@@ -8,6 +8,8 @@
 class D3DBuffer;
 class D3DTexture;
 
+struct BlockLayout;
+
 class D3DCall
 {
 public:
@@ -27,8 +29,10 @@ public:
     void setShaderTable(const ShaderTable *shaderTable);
     void setTarget(D3DTarget *target);
     void setVextexStream(D3DStream *vertexStream);
-    void setIndexBuffer(D3DBuffer *indices, const Block &block);
-    void setIndirectBuffer(D3DBuffer *commands, const Block &block);
+    void setIndexBuffer(D3DBuffer *indices, const Block &block,
+        BlockLayout layout);
+    void setIndirectBuffer(D3DBuffer *commands, const Block &block,
+        int offset);
     void setBuffers(D3DBuffer *buffer, D3DBuffer *fromBuffer);
     void setTextures(D3DTexture *texture, D3DTexture *fromTexture);
     void execute(D3DContext &context, Bindings &&bindings,
@@ -36,22 +40,21 @@ public:
 
 private:
     bool validateShaderTypes();
-    int getMaxElementCount(ScriptEngine &scriptEngine);
+    int getMaxElementCount() const;
     void executeDraw(D3DContext &context, MessageList &messages,
         ScriptEngine &scriptEngine);
     void executeCompute(D3DContext &context, MessageList &messages,
         ScriptEngine &scriptEngine);
     void executeTraceRays(D3DContext &context, MessageList &messages,
         ScriptEngine &scriptEngine);
-    void executeTraceRaysIndirect(D3DContext &context,
-        ScriptEngine &scriptEngine);
+    void executeTraceRaysIndirect(D3DContext &context);
     void executeClearTexture(D3DContext &context, MessageList &messages);
     void executeCopyTexture(D3DContext &context, MessageList &messages);
     void executeClearBuffer(D3DContext &context, MessageList &messages);
     void executeCopyBuffer(D3DContext &context, MessageList &messages);
     void executeSwapTextures(D3DContext &context, MessageList &messages);
     void executeSwapBuffers(MessageList &messages);
-    void bindIndexBuffer(D3DContext &context, ScriptEngine &scriptEngine);
+    void bindIndexBuffer(D3DContext &context);
     UINT64 copyToTempBuffer(D3DContext &context, D3DBuffer &buffer, UINT offset,
         UINT size);
 
@@ -68,10 +71,10 @@ private:
     D3DTexture *mTexture{ };
     D3DTexture *mFromTexture{ };
     D3DBuffer *mIndexBuffer{ };
-    QString mIndirectOffset;
+    uint32_t mIndirectOffset{};
     int mIndexSize{ };
-    QString mIndicesOffset;
-    QString mIndicesRowCount;
+    uint32_t mIndicesOffset{};
+    int mIndicesRowCount{};
     int mIndicesPerRow{ };
     ComPtr<ID3D12Resource> mTempBuffer;
     UINT64 mTempBufferCapacity{ };

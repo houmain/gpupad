@@ -950,9 +950,8 @@ void PropertiesEditor::deduceBlockOffset()
             break;
 
         const auto &prevBlock = *static_cast<const Block *>(item);
-        auto prevOffset = 0, prevRowCount = 0;
-        Singletons::synchronizeLogic().evaluateBlockProperties(prevBlock,
-            &prevOffset, &prevRowCount);
+        const auto [prevOffset, prevRowCount] =
+            Singletons::synchronizeLogic().evaluateBlockProperties(prevBlock);
 
         offset = std::max(offset, prevOffset)
             + getBlockStride(prevBlock) * prevRowCount;
@@ -966,9 +965,8 @@ void PropertiesEditor::deduceBlockRowCount()
     const auto &buffer = *static_cast<const Buffer *>(block.parent);
     const auto stride = getBlockStride(block);
     if (stride) {
-        auto offset = 0, rowCount = 0;
-        Singletons::synchronizeLogic().evaluateBlockProperties(block, &offset,
-            &rowCount);
+        const auto offset =
+            Singletons::synchronizeLogic().evaluateBlockProperties(block).offset;
         auto binary = QByteArray();
         if (Singletons::fileCache().getBinary(buffer.fileName, &binary))
             mModel.setField(currentModelIndex(), SessionModel::BlockRowCount,

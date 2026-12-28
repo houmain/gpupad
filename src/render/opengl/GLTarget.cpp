@@ -31,8 +31,10 @@ GLTarget::GLTarget(const Target &target, GLRenderSession &renderSession)
 {
     mUsedItems += target.id;
 
-    renderSession.evaluateTargetProperties(target, &mDefaultWidth,
-        &mDefaultHeight, &mDefaultLayers);
+    const auto layout = renderSession.targetLayout(target);
+    mDefaultWidth = layout.width;
+    mDefaultHeight = layout.height;
+    mDefaultLayers = layout.layers;
 
     auto attachmentIndex = 0;
     for (const auto &item : target.items) {

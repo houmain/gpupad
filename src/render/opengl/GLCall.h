@@ -25,8 +25,10 @@ public:
     void setShaderTable(const ShaderTable *) { }
     void setTarget(GLTarget *target);
     void setVextexStream(GLStream *vertexStream);
-    void setIndexBuffer(GLBuffer *indices, const Block &block);
-    void setIndirectBuffer(GLBuffer *commands, const Block &block);
+    void setIndexBuffer(GLBuffer *indices, const Block &block,
+        BlockLayout layout);
+    void setIndirectBuffer(GLBuffer *commands, const Block &block,
+        int offset);
     void setBuffers(GLBuffer *buffer, GLBuffer *fromBuffer);
     void setTextures(GLTexture *texture, GLTexture *fromTexture);
     bool validateShaderTypes();
@@ -62,7 +64,7 @@ private:
     bool bindVertexStream(GLContext &gl);
     void unbindVertexStream(GLContext &gl);
     GLenum getIndexType() const;
-    int getMaxElementCount(ScriptEngine &scriptEngine);
+    int getMaxElementCount() const;
 
     const Call mCall;
     const CallKind mKind;
@@ -76,11 +78,11 @@ private:
     GLTexture *mFromTexture{ };
 
     GLBuffer *mIndexBuffer{ };
-    QString mIndirectOffset;
+    uint32_t mIndirectOffset{};
     int mIndexSize{ };
     int mIndicesPerRow{ };
-    QString mIndicesOffset;
-    QString mIndicesRowCount;
+    uint32_t mIndicesOffset{};
+    int mIndicesRowCount{};
 
     GLBuffer *mIndirectBuffer{ };
     GLint mIndirectStride{ };

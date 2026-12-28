@@ -129,7 +129,6 @@ template <typename RenderSession, typename CommandQueue>
 void RenderSessionBase::buildCommandQueue(CommandQueue &commandQueue) noexcept
 {
     auto &self = *static_cast<RenderSession *>(this);
-    auto &scriptEngine = mScriptSession->engine();
     const auto &sessionModel = mSessionModelCopy;
 
     const auto addProgramOnce = [&](ItemId programId) {
@@ -177,7 +176,7 @@ void RenderSessionBase::buildCommandQueue(CommandQueue &commandQueue) noexcept
                             sessionModel.findItem<Field>(attribute->fieldId))
                         vs->setAttribute(i, *field,
                             addBufferOnce(field->parent->parent->id),
-                            scriptEngine);
+                            blockLayout(*castItem<Block>(field->parent)));
         }
         return vs;
     };
@@ -300,22 +299,22 @@ void RenderSessionBase::buildCommandQueue(CommandQueue &commandQueue) noexcept
 
         case Binding::BindingType::Buffer:
             bind([binding = BufferBinding{ b.id, b.name,
-                            addBufferOnce(b.bufferId), 0, "", "",
-                            0 }](Bindings &scope) {
+                            addBufferOnce(b.bufferId), 0 }](Bindings &scope) {
                 scope.buffers[binding.name] = binding;
             });
             break;
 
         case Binding::BindingType::BufferBlock:
-            if (auto block = sessionModel.findItem<Block>(b.blockId))
-                bind(
-                    [binding = BufferBinding{ b.id, b.name,
-                         addBufferOnce(block->parent->id), block->id,
-                         block->offset, block->rowCount,
-                         getBlockStride(*block) }](Bindings &scope) {
-                        scope.buffers[binding.name] = binding;
-                    });
-            else if (sourceId)
+            if (auto block = sessionModel.findItem<Block>(b.blockId)) {
+                auto buffer = addBufferOnce(block->parent->id);
+                const auto [offset, rows] = blockLayout(*block);
+                const auto binding = BufferBinding{ b.id, b.name, buffer,
+                    block->id, static_cast<uint32_t>(std::max(0, offset)),
+                    static_cast<uint32_t>(std::max(0, rows)) * getBlockStride(*block) };
+                bind([binding](Bindings &scope) {
+                    scope.buffers[binding.name] = binding;
+                });
+            } else if (sourceId)
                 bind([](Bindings &) { });
             break;
 
@@ -351,7 +350,8 @@ void RenderSessionBase::buildCommandQueue(CommandQueue &commandQueue) noexcept
                 queueCall->setVextexStream(addVertexStreamOnce(call.vertexStreamId));
             if (kind.indexed)
                 if (auto block = sessionModel.findItem<Block>(call.indexBufferBlockId))
-                    queueCall->setIndexBuffer(addBufferOnce(block->parent->id), *block);
+                    queueCall->setIndexBuffer(addBufferOnce(block->parent->id),
+                        *block, blockLayout(*block));
         }
         if (kind.trace)
             if (auto table = sessionModel.findItem<ShaderTable>(call.shaderTableId)) {
@@ -360,7 +360,8 @@ void RenderSessionBase::buildCommandQueue(CommandQueue &commandQueue) noexcept
             }
         if (kind.indirect)
             if (auto block = sessionModel.findItem<Block>(call.indirectBufferBlockId))
-                queueCall->setIndirectBuffer(addBufferOnce(block->parent->id), *block);
+                queueCall->setIndirectBuffer(addBufferOnce(block->parent->id),
+                    *block, blockLayout(*block).offset);
 
         switch (call.callType) {
         case Call::CallType::GenerateMipmaps:

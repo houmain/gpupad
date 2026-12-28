@@ -61,7 +61,7 @@ protected:
     AppScriptObject &mAppScriptObject;
     const ItemId mItemId;
     const SessionModel &model() const;
-    int evaluateInt(const QString &expression, ItemId id) const;
+    int evaluateInt(const QString &expression, ItemId id, bool layout = true) const;
     mutable bool mEvaluating{};
 
 private:
@@ -114,6 +114,7 @@ public:
     {
     }
 
+    int layers() const;
     Q_INVOKABLE QJSValue getLevelSize(int level) const;
     std::optional<std::array<int, 3>> levelDimensions(int level) const;
 
@@ -121,7 +122,6 @@ private:
     int width() const { return dimensions(nullptr, 0)[0]; }
     int height() const { return dimensions(nullptr, 1)[1]; }
     int depth() const { return dimensions(nullptr, 2)[2]; }
-    int layers() const;
     int levels() const;
     QJSValue size() const;
     std::array<int, 3> dimensions(int *levelCount = nullptr, int axis = -1) const;

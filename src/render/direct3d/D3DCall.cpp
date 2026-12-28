@@ -1,5 +1,6 @@
 
 #include "D3DCall.h"
+#include "render/EvaluatedProperties.h"
 #include "render/Inspector.h"
 #include "D3DBuffer.h"
 #include "D3DProgram.h"
@@ -41,7 +42,8 @@ void D3DCall::setVextexStream(D3DStream *stream)
     mVertexStream = stream;
 }
 
-void D3DCall::setIndexBuffer(D3DBuffer *indices, const Block &block)
+void D3DCall::setIndexBuffer(D3DBuffer *indices, const Block &block,
+    BlockLayout layout)
 {
     if (!mKind.indexed)
         return;
@@ -57,12 +59,13 @@ void D3DCall::setIndexBuffer(D3DBuffer *indices, const Block &block)
 
     mIndexSize = indexSize;
     mIndexBuffer = indices;
-    mIndicesOffset = block.offset;
-    mIndicesRowCount = block.rowCount;
+    mIndicesOffset = std::max(0, layout.offset);
+    mIndicesRowCount = std::max(0, layout.rowCount);
     mIndicesPerRow = getBlockStride(block) / indexSize;
 }
 
-void D3DCall::setIndirectBuffer(D3DBuffer *commands, const Block &block)
+void D3DCall::setIndirectBuffer(D3DBuffer *commands, const Block &block,
+    int offset)
 {
     if (!mKind.indirect)
         return;
@@ -83,7 +86,7 @@ void D3DCall::setIndirectBuffer(D3DBuffer *commands, const Block &block)
     }
 
     mIndirectBuffer = commands;
-    mIndirectOffset = block.offset;
+    mIndirectOffset = std::max(0, offset);
 }
 
 void D3DCall::setBuffers(D3DBuffer *buffer, D3DBuffer *fromBuffer)
@@ -211,11 +214,10 @@ void D3DCall::execute(D3DContext &context, Bindings &&bindings,
     }
 }
 
-int D3DCall::getMaxElementCount(ScriptEngine &scriptEngine)
+int D3DCall::getMaxElementCount() const
 {
     if (mKind.indexed)
-        return scriptEngine.evaluateInt(mIndicesRowCount, mCall.id)
-            * mIndicesPerRow;
+        return mIndicesRowCount * mIndicesPerRow;
     if (mVertexStream)
         return mVertexStream->maxElementCount();
     return -1;
@@ -225,7 +227,7 @@ void D3DCall::executeDraw(D3DContext &context, MessageList &messages,
     ScriptEngine &scriptEngine)
 {
     const auto first = scriptEngine.evaluateUInt(mCall.first, mCall.id);
-    const auto maxElementCount = getMaxElementCount(scriptEngine);
+    const auto maxElementCount = getMaxElementCount();
     const auto count = (!mCall.count.isEmpty()
             ? scriptEngine.evaluateUInt(mCall.count, mCall.id)
             : std::max(maxElementCount - static_cast<int>(first), 0));
@@ -239,9 +241,6 @@ void D3DCall::executeDraw(D3DContext &context, MessageList &messages,
     if (auto inspected = InspectedCall::current)
         inspected->setDrawParameters(first, count, instanceCount, baseVertex,
             firstInstance, drawCount);
-    const auto indirectOffset = (mKind.indirect
-            ? scriptEngine.evaluateUInt(mIndirectOffset, mCall.id)
-            : 0);
 
     if (!count)
         return;
@@ -268,7 +267,7 @@ void D3DCall::executeDraw(D3DContext &context, MessageList &messages,
         return;
 
     if (mIndexBuffer)
-        bindIndexBuffer(context, scriptEngine);
+        bindIndexBuffer(context);
 
     if (mVertexStream) {
         mPipeline->bindVertexBuffers(context);
@@ -320,17 +319,16 @@ void D3DCall::executeDraw(D3DContext &context, MessageList &messages,
         mIndirectBuffer->prepareIndirectBuffer(context);
         context.graphicsCommandList->ExecuteIndirect(
             mIndirectCommandSignature.Get(), drawCount,
-            mIndirectBuffer->resource(), indirectOffset, nullptr, 0);
+            mIndirectBuffer->resource(), mIndirectOffset, nullptr, 0);
     }
     mPipeline->markBufferWrites();
     mUsedItems += mPipeline->usedItems();
 }
 
-void D3DCall::bindIndexBuffer(D3DContext &context, ScriptEngine &scriptEngine)
+void D3DCall::bindIndexBuffer(D3DContext &context)
 {
-    const auto offset = scriptEngine.evaluateUInt(mIndicesOffset, mCall.id);
-    const auto size = scriptEngine.evaluateUInt(mIndicesRowCount, mCall.id)
-        * mIndicesPerRow * mIndexSize;
+    const auto offset = mIndicesOffset;
+    const auto size = static_cast<UINT>(mIndicesRowCount) * mIndicesPerRow * mIndexSize;
 
     // really cannot use resource as index and vertex buffer simultaneously?
     auto deviceAddress = UINT64{ };
@@ -408,12 +406,10 @@ void D3DCall::executeCompute(D3DContext &context, MessageList &messages,
                     nullptr, IID_PPV_ARGS(&mIndirectCommandSignature))))
                 return mMessages.insert(mCall.id, MessageType::CallFailed);
         }
-        const auto indirectOffset =
-            scriptEngine.evaluateUInt(mIndirectOffset, mCall.id);
         mIndirectBuffer->prepareIndirectBuffer(context);
         context.graphicsCommandList->ExecuteIndirect(
             mIndirectCommandSignature.Get(), 1, mIndirectBuffer->resource(),
-            indirectOffset, nullptr, 0);
+            mIndirectOffset, nullptr, 0);
     }
     mPipeline->markBufferWrites();
     mUsedItems += mPipeline->usedItems();
@@ -433,7 +429,7 @@ void D3DCall::executeTraceRays(D3DContext &context, MessageList &messages,
         return;
 
     if (mKind.indirect) {
-        executeTraceRaysIndirect(context, scriptEngine);
+        executeTraceRaysIndirect(context);
     } else {
         const auto [x, y, z] = mPipeline->evaluateDispatch(mCall, scriptEngine);
         if (x && y && z)
@@ -442,10 +438,9 @@ void D3DCall::executeTraceRays(D3DContext &context, MessageList &messages,
     mPipeline->markBufferWrites();
 }
 
-void D3DCall::executeTraceRaysIndirect(D3DContext &context,
-    ScriptEngine &scriptEngine)
+void D3DCall::executeTraceRaysIndirect(D3DContext &context)
 {
-    const auto offset = scriptEngine.evaluateUInt(mIndirectOffset, mCall.id);
+    const auto offset = mIndirectOffset;
     const auto dimensionSize = 3 * sizeof(UINT);
     const auto bufferSize = static_cast<UINT>(mIndirectBuffer->size());
     if (offset > bufferSize || dimensionSize > bufferSize - offset) {

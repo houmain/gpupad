@@ -1,5 +1,5 @@
 #include "GLStream.h"
-#include "scripting/ScriptEngine.h"
+#include "render/EvaluatedProperties.h"
 
 GLStream::GLStream(const Stream &stream) : mItemId(stream.id)
 {
@@ -15,10 +15,9 @@ GLStream::GLStream(const Stream &stream) : mItemId(stream.id)
 }
 
 void GLStream::setAttribute(int attributeIndex, const Field &field,
-    GLBuffer *buffer, ScriptEngine &scriptEngine)
+    GLBuffer *buffer, BlockLayout layout)
 {
     const auto &block = *castItem<Block>(field.parent);
-    const auto blockOffset = scriptEngine.evaluateValue(block.offset, block.id);
     auto &attribute = mAttributes[attributeIndex];
     attribute.usedItems += field.id;
     attribute.usedItems += block.id;
@@ -27,14 +26,11 @@ void GLStream::setAttribute(int attributeIndex, const Field &field,
     attribute.type = field.dataType;
     attribute.count = field.count;
     attribute.stride = getBlockStride(block);
-    attribute.offset = blockOffset + getFieldRowOffset(field);
+    attribute.offset = layout.offset + getFieldRowOffset(field);
 
-    if (attribute.divisor == 0) {
-        const auto rowCount =
-            scriptEngine.evaluateValue(block.rowCount, block.id);
-        if (mMaxElementCount < 0 || rowCount < mMaxElementCount)
-            mMaxElementCount = rowCount;
-    }
+    if (attribute.divisor == 0
+        && (mMaxElementCount < 0 || layout.rowCount < mMaxElementCount))
+        mMaxElementCount = layout.rowCount;
 
     if (!validateAttribute(attribute)) {
         attribute.buffer = nullptr;

@@ -3,6 +3,8 @@
 
 #  include "D3DBuffer.h"
 
+struct BlockLayout;
+
 class D3DStream
 {
 public:
@@ -22,7 +24,7 @@ public:
     explicit D3DStream(const Stream &stream);
     ItemId itemId() const { return mItemId; }
     void setAttribute(int attributeIndex, const Field &column,
-        D3DBuffer *buffer, ScriptEngine &scriptEngine);
+        D3DBuffer *buffer, BlockLayout layout);
     bool usesBuffer(const D3DBuffer *buffer) const;
     const D3DAttribute *findAttribute(const QString &semanticName,
         int semanticIndex);
