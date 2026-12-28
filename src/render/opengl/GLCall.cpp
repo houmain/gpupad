@@ -107,32 +107,18 @@ void GLCall::setVextexStream(GLStream *stream)
 void GLCall::setIndexBuffer(GLBuffer *indices, const Block &block,
     BlockLayout layout)
 {
-    if (!mKind.indexed)
-        return;
-
-    mUsedItems += block.id;
-    mUsedItems += block.parent->id;
-    mIndexSize = 0;
-    for (auto item : block.items)
-        if (auto field = castItem<Field>(item)) {
-            mIndexSize += getFieldSize(*field);
-            mUsedItems += field->id;
-        }
+    mIndices = IndexLayout(block, layout, mUsedItems);
     if (!getIndexType()) {
         mMessages.insert(block.id, MessageType::InvalidIndexType,
-            QStringLiteral("%1 bytes").arg(mIndexSize));
+            QStringLiteral("%1 bytes").arg(mIndices.indexSize));
         return;
     }
-
     mIndexBuffer = indices;
-    mIndicesOffset = std::max(0, layout.offset);
-    mIndicesPerRow = getBlockStride(block) / mIndexSize;
-    mIndicesRowCount = std::max(0, layout.rowCount);
 }
 
 GLenum GLCall::getIndexType() const
 {
-    switch (mIndexSize) {
+    switch (mIndices.indexSize) {
     case 1:  return GL_UNSIGNED_BYTE;
     case 2:  return GL_UNSIGNED_SHORT;
     case 4:  return GL_UNSIGNED_INT;
@@ -143,7 +129,7 @@ GLenum GLCall::getIndexType() const
 int GLCall::getMaxElementCount() const
 {
     if (mKind.indexed)
-        return mIndicesRowCount * mIndicesPerRow;
+        return mIndices.count;
     if (mVertexStream)
         return mVertexStream->maxElementCount();
     return -1;
@@ -359,7 +345,7 @@ void GLCall::executeDraw(GLContext &gl, MessageList &messages,
     } else if (mCall.callType == Call::CallType::DrawIndexed && indexType) {
         // DrawElements(InstancedBaseVertexBaseInstance)
         const auto offset = reinterpret_cast<void *>(static_cast<intptr_t>(
-            mIndicesOffset + first * mIndexSize));
+            mIndices.offset + first * mIndices.indexSize));
         if (!baseVertex && !baseInstance) {
             gl.glDrawElementsInstanced(mCall.primitiveType, count, indexType,
                 offset, instanceCount);

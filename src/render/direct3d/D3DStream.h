@@ -25,7 +25,6 @@ public:
     ItemId itemId() const { return mItemId; }
     void setAttribute(int attributeIndex, const Field &column,
         D3DBuffer *buffer, BlockLayout layout);
-    bool usesBuffer(const D3DBuffer *buffer) const;
     const D3DAttribute *findAttribute(const QString &semanticName,
         int semanticIndex);
     void bind(D3DContext &context,

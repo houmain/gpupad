@@ -1,6 +1,22 @@
 
 #include "BufferBase.h"
+#include "EvaluatedProperties.h"
 #include "FileDialog.h"
+
+IndexLayout::IndexLayout(const Block &block, BlockLayout layout,
+    QSet<ItemId> &usedItems)
+    : offset(std::max(0, layout.offset))
+{
+    usedItems += block.parent->id;
+    usedItems += block.id;
+    for (auto item : block.items)
+        if (auto field = castItem<Field>(item)) {
+            indexSize += getFieldSize(*field);
+            usedItems += field->id;
+        }
+    if (indexSize > 0)
+        count = std::max(0, layout.rowCount) * (getBlockStride(block) / indexSize);
+}
 
 BufferBase::BufferBase(int size) : mSize(size)
 {

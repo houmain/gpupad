@@ -1,5 +1,7 @@
 #pragma once
 
+#include "render/BufferBase.h"
+
 #include "GLBuffer.h"
 #include "GLProgram.h"
 #include "../PipelineBase.h"
@@ -78,11 +80,8 @@ private:
     GLTexture *mFromTexture{ };
 
     GLBuffer *mIndexBuffer{ };
+    IndexLayout mIndices;
     uint32_t mIndirectOffset{};
-    int mIndexSize{ };
-    int mIndicesPerRow{ };
-    uint32_t mIndicesOffset{};
-    int mIndicesRowCount{};
 
     GLBuffer *mIndirectBuffer{ };
     GLint mIndirectStride{ };

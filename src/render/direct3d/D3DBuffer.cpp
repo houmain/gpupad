@@ -210,16 +210,12 @@ void D3DBuffer::prepareCopySource(D3DContext &context)
     resourceBarrier(context, D3D12_RESOURCE_STATE_COPY_SOURCE);
 }
 
-void D3DBuffer::prepareVertexBuffer(D3DContext &context)
+void D3DBuffer::prepareInputAssemblerBuffer(D3DContext &context)
 {
     updateReadOnlyBuffer(context);
-    resourceBarrier(context, D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER);
-}
-
-void D3DBuffer::prepareIndexBuffer(D3DContext &context)
-{
-    updateReadOnlyBuffer(context);
-    resourceBarrier(context, D3D12_RESOURCE_STATE_INDEX_BUFFER);
+    // Vertex and index views can reference different blocks of the same buffer.
+    resourceBarrier(context, D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER
+            | D3D12_RESOURCE_STATE_INDEX_BUFFER);
 }
 
 void D3DBuffer::prepareIndirectBuffer(D3DContext &context)

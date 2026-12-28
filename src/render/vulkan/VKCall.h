@@ -1,13 +1,13 @@
 #pragma once
 
+#include "render/BufferBase.h"
+
 #include "VKContext.h"
 #include "VKPipeline.h"
 #include "scripting/ScriptEngine.h"
 
 class VKBuffer;
 class VKTexture;
-
-struct BlockLayout;
 
 class VKCall
 {
@@ -66,11 +66,9 @@ private:
     VKTexture *mTexture{ };
     VKTexture *mFromTexture{ };
     VKBuffer *mIndexBuffer{ };
+    IndexLayout mIndices;
     uint32_t mIndirectOffset{};
     KDGpu::IndexType mIndexType{ };
-    uint32_t mIndicesOffset{};
-    int mIndicesRowCount{};
-    int mIndicesPerRow{ };
 
     VKBuffer *mIndirectBuffer{ };
     int mIndirectStride{ };

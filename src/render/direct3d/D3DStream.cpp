@@ -49,14 +49,6 @@ bool D3DStream::validateAttribute(const D3DAttribute &attribute) const
     }
 }
 
-bool D3DStream::usesBuffer(const D3DBuffer *buffer) const
-{
-    for (const auto &attribute : mAttributes)
-        if (attribute.buffer == buffer)
-            return true;
-    return false;
-}
-
 auto D3DStream::findAttribute(const QString &semanticName, int semanticIndex)
     -> const D3DAttribute *
 {
@@ -74,7 +66,7 @@ void D3DStream::bind(D3DContext &context,
     auto buffers = std::vector<D3D12_VERTEX_BUFFER_VIEW>();
     buffers.reserve(attributes.size());
     for (const auto *attribute : attributes) {
-        attribute->buffer->prepareVertexBuffer(context);
+        attribute->buffer->prepareInputAssemblerBuffer(context);
 
         const auto offset = static_cast<UINT64>(attribute->offset);
         const auto bufferSize = static_cast<UINT64>(attribute->buffer->size());

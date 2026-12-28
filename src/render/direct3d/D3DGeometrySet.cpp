@@ -63,27 +63,19 @@ void D3DGeometrySet::setIndexBuffer(int geometryIndex, D3DBuffer *buffer,
         return;
 
     mUsedItems += buffer->usedItems();
-    const auto [offset, rowCount] = renderSession.blockLayout(block);
-
-    auto indexSize = 0;
-    for (auto item : block.items)
-        if (auto field = castItem<Field>(item)) {
-            indexSize += getFieldSize(*field);
-            mUsedItems += field->id;
-        }
+    const auto indices = IndexLayout(block, renderSession.blockLayout(block),
+        mUsedItems);
+    if (indices.indexSize != 2 && indices.indexSize != 4) {
+        mMessages.insert(block.id, MessageType::InvalidIndexType,
+            QStringLiteral("%1 bytes").arg(indices.indexSize));
+        return;
+    }
 
     auto &geometry = getGeometry(geometryIndex);
     geometry.indexBuffer = buffer;
-    geometry.indexBufferOffset = static_cast<size_t>(offset);
-    geometry.indexSize = indexSize;
-    if (indexSize != 2 && indexSize != 4) {
-        mMessages.insert(block.id, MessageType::InvalidIndexType,
-            QStringLiteral("%1 bytes").arg(indexSize));
-        geometry.indexBuffer = nullptr;
-        return;
-    }
-    const auto indicesPerRow = getBlockStride(block) / indexSize;
-    geometry.indexCount = static_cast<uint32_t>(rowCount) * indicesPerRow;
+    geometry.indexBufferOffset = indices.offset;
+    geometry.indexCount = indices.count;
+    geometry.indexSize = indices.indexSize;
 }
 
 void D3DGeometrySet::setTransformBuffer(int geometryIndex, D3DBuffer *buffer,

@@ -43,29 +43,15 @@ void VKCall::setVextexStream(VKStream *stream)
 void VKCall::setIndexBuffer(VKBuffer *indices, const Block &block,
     BlockLayout layout)
 {
-    if (!mKind.indexed)
-        return;
-
-    mUsedItems += block.id;
-    mUsedItems += block.parent->id;
-    auto indexSize = 0;
-    for (auto item : block.items)
-        if (auto field = castItem<Field>(item)) {
-            indexSize += getFieldSize(*field);
-            mUsedItems += field->id;
-        }
-    const auto indexType = getKDIndexType(indexSize);
-    if (!indexType || !indexSize) {
+    mIndices = IndexLayout(block, layout, mUsedItems);
+    const auto indexType = getKDIndexType(mIndices.indexSize);
+    if (!indexType) {
         mMessages.insert(block.id, MessageType::InvalidIndexType,
-            QStringLiteral("%1 bytes").arg(indexSize));
+            QStringLiteral("%1 bytes").arg(mIndices.indexSize));
         return;
     }
-
     mIndexType = *indexType;
     mIndexBuffer = indices;
-    mIndicesOffset = std::max(0, layout.offset);
-    mIndicesRowCount = std::max(0, layout.rowCount);
-    mIndicesPerRow = getBlockStride(block) / indexSize;
 }
 
 void VKCall::setIndirectBuffer(VKBuffer *commands, const Block &block,
@@ -237,7 +223,7 @@ void VKCall::execute(VKContext &context, Bindings &&bindings,
 int VKCall::getMaxElementCount() const
 {
     if (mKind.indexed)
-        return mIndicesRowCount * mIndicesPerRow;
+        return mIndices.count;
     if (mVertexStream)
         return mVertexStream->maxElementCount();
     return -1;
@@ -309,7 +295,7 @@ void VKCall::executeDraw(VKContext &context, MessageList &messages,
         return;
 
     if (mIndexBuffer) {
-        renderPass.setIndexBuffer(mIndexBuffer->buffer(), mIndicesOffset,
+        renderPass.setIndexBuffer(mIndexBuffer->buffer(), mIndices.offset,
             mIndexType);
     }
 

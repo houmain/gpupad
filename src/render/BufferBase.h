@@ -4,6 +4,18 @@
 #include "session/Item.h"
 #include <cstdint>
 
+struct BlockLayout;
+
+struct IndexLayout
+{
+    IndexLayout() = default;
+    IndexLayout(const Block &block, BlockLayout layout, QSet<ItemId> &usedItems);
+
+    int indexSize{};
+    int offset{};
+    int count{};
+};
+
 class BufferBase
 {
 public:

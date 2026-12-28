@@ -23,8 +23,7 @@ public:
     void beginDownload(D3DContext &context, bool checkModification);
     bool finishDownload();
     void prepareCopySource(D3DContext &context);
-    void prepareVertexBuffer(D3DContext &context);
-    void prepareIndexBuffer(D3DContext &context);
+    void prepareInputAssemblerBuffer(D3DContext &context);
     void prepareIndirectBuffer(D3DContext &context);
     void prepareAccelerationStructureGeometry(D3DContext &context);
     void prepareConstantBufferView(D3DContext &context,

@@ -71,26 +71,20 @@ void VKGeometrySet::setIndexBuffer(int geometryIndex, VKBuffer *buffer,
         KDGpu::BufferUsageFlagBits::AccelerationStructureBuildInputReadOnlyBit
         | KDGpu::BufferUsageFlagBits::ShaderDeviceAddressBit);
 
-    const auto [offset, rowCount] = renderSession.blockLayout(block);
-    auto indexSize = 0;
-    for (auto item : block.items)
-        if (auto field = castItem<Field>(item)) {
-            indexSize += getFieldSize(*field);
-            mUsedItems += field->id;
-        }
-    const auto indexType = getKDIndexType(indexSize);
-    if (!indexType || !indexSize) {
+    const auto indices = IndexLayout(block, renderSession.blockLayout(block),
+        mUsedItems);
+    const auto indexType = getKDIndexType(indices.indexSize);
+    if (!indexType) {
         mMessages.insert(block.id, MessageType::InvalidIndexType,
-            QStringLiteral("%1 bytes").arg(indexSize));
+            QStringLiteral("%1 bytes").arg(indices.indexSize));
         return;
     }
 
     auto &geometry = getGeometry(geometryIndex);
     geometry.indexBuffer = buffer;
-    geometry.indexBufferOffset = static_cast<size_t>(offset);
+    geometry.indexBufferOffset = indices.offset;
+    geometry.indexCount = indices.count;
     geometry.indexType = *indexType;
-    const auto indicesPerRow = getBlockStride(block) / indexSize;
-    geometry.indexCount = static_cast<uint32_t>(rowCount) * indicesPerRow;
 }
 
 void VKGeometrySet::setTransformBuffer(int geometryIndex, VKBuffer *buffer,

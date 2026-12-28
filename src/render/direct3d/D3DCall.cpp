@@ -45,23 +45,13 @@ void D3DCall::setVextexStream(D3DStream *stream)
 void D3DCall::setIndexBuffer(D3DBuffer *indices, const Block &block,
     BlockLayout layout)
 {
-    if (!mKind.indexed)
+    mIndices = IndexLayout(block, layout, mUsedItems);
+    if (mIndices.indexSize != 2 && mIndices.indexSize != 4) {
+        mMessages.insert(block.id, MessageType::InvalidIndexType,
+            QStringLiteral("%1 bytes").arg(mIndices.indexSize));
         return;
-
-    mUsedItems += block.id;
-    mUsedItems += block.parent->id;
-    auto indexSize = 0;
-    for (auto item : block.items)
-        if (auto field = castItem<Field>(item)) {
-            indexSize += getFieldSize(*field);
-            mUsedItems += field->id;
-        }
-
-    mIndexSize = indexSize;
+    }
     mIndexBuffer = indices;
-    mIndicesOffset = std::max(0, layout.offset);
-    mIndicesRowCount = std::max(0, layout.rowCount);
-    mIndicesPerRow = getBlockStride(block) / indexSize;
 }
 
 void D3DCall::setIndirectBuffer(D3DBuffer *commands, const Block &block,
@@ -217,7 +207,7 @@ void D3DCall::execute(D3DContext &context, Bindings &&bindings,
 int D3DCall::getMaxElementCount() const
 {
     if (mKind.indexed)
-        return mIndicesRowCount * mIndicesPerRow;
+        return mIndices.count;
     if (mVertexStream)
         return mVertexStream->maxElementCount();
     return -1;
@@ -327,55 +317,14 @@ void D3DCall::executeDraw(D3DContext &context, MessageList &messages,
 
 void D3DCall::bindIndexBuffer(D3DContext &context)
 {
-    const auto offset = mIndicesOffset;
-    const auto size = static_cast<UINT>(mIndicesRowCount) * mIndicesPerRow * mIndexSize;
-
-    // really cannot use resource as index and vertex buffer simultaneously?
-    auto deviceAddress = UINT64{ };
-    if (!mVertexStream->usesBuffer(mIndexBuffer)) {
-        mIndexBuffer->prepareIndexBuffer(context);
-        deviceAddress = mIndexBuffer->getDeviceAddress() + offset;
-    } else {
-        deviceAddress = copyToTempBuffer(context, *mIndexBuffer, offset, size);
-    }
+    mIndexBuffer->prepareInputAssemblerBuffer(context);
     const auto indexBufferView = D3D12_INDEX_BUFFER_VIEW{
-        .BufferLocation = deviceAddress,
-        .SizeInBytes = size,
-        .Format = (mIndexSize == 1 ? DXGI_FORMAT_R8_UINT
-                : mIndexSize == 2  ? DXGI_FORMAT_R16_UINT
-                                   : DXGI_FORMAT_R32_UINT),
+        .BufferLocation = mIndexBuffer->getDeviceAddress() + mIndices.offset,
+        .SizeInBytes = static_cast<UINT>(mIndices.count) * mIndices.indexSize,
+        .Format = mIndices.indexSize == 2 ? DXGI_FORMAT_R16_UINT
+                                          : DXGI_FORMAT_R32_UINT,
     };
     context.graphicsCommandList->IASetIndexBuffer(&indexBufferView);
-}
-
-UINT64 D3DCall::copyToTempBuffer(D3DContext &context, D3DBuffer &buffer,
-    UINT offset, UINT size)
-{
-    if (size > mTempBufferCapacity) {
-        const auto resourceDesc =
-            CD3DX12_RESOURCE_DESC::Buffer(size, D3D12_RESOURCE_FLAG_NONE);
-        const auto heapProperties =
-            CD3DX12_HEAP_PROPERTIES(D3D12_HEAP_TYPE_DEFAULT);
-        AssertIfFailed(context.device.CreateCommittedResource(&heapProperties,
-            D3D12_HEAP_FLAG_NONE, &resourceDesc, D3D12_RESOURCE_STATE_COMMON,
-            nullptr, IID_PPV_ARGS(&mTempBuffer)));
-        mTempBufferCapacity = size;
-    }
-
-    auto transition = CD3DX12_RESOURCE_BARRIER::Transition(mTempBuffer.Get(),
-        D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_RESOURCE_STATE_COPY_DEST);
-    context.graphicsCommandList->ResourceBarrier(1, &transition);
-
-    buffer.prepareCopySource(context);
-
-    context.graphicsCommandList->CopyBufferRegion(mTempBuffer.Get(), 0,
-        buffer.resource(), offset, size);
-
-    transition = CD3DX12_RESOURCE_BARRIER::Transition(mTempBuffer.Get(),
-        D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_GENERIC_READ);
-    context.graphicsCommandList->ResourceBarrier(1, &transition);
-
-    return mTempBuffer->GetGPUVirtualAddress();
 }
 
 void D3DCall::executeCompute(D3DContext &context, MessageList &messages,

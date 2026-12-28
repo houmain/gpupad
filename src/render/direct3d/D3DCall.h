@@ -1,14 +1,13 @@
 #pragma once
 #if defined(D3D_ENABLED)
 
+#  include "render/BufferBase.h"
 #  include "D3DContext.h"
 #  include "D3DPipeline.h"
 #  include "scripting/ScriptEngine.h"
 
 class D3DBuffer;
 class D3DTexture;
-
-struct BlockLayout;
 
 class D3DCall
 {
@@ -55,8 +54,6 @@ private:
     void executeSwapTextures(D3DContext &context, MessageList &messages);
     void executeSwapBuffers(MessageList &messages);
     void bindIndexBuffer(D3DContext &context);
-    UINT64 copyToTempBuffer(D3DContext &context, D3DBuffer &buffer, UINT offset,
-        UINT size);
 
     const Call mCall;
     const CallKind mKind;
@@ -71,13 +68,8 @@ private:
     D3DTexture *mTexture{ };
     D3DTexture *mFromTexture{ };
     D3DBuffer *mIndexBuffer{ };
+    IndexLayout mIndices;
     uint32_t mIndirectOffset{};
-    int mIndexSize{ };
-    uint32_t mIndicesOffset{};
-    int mIndicesRowCount{};
-    int mIndicesPerRow{ };
-    ComPtr<ID3D12Resource> mTempBuffer;
-    UINT64 mTempBufferCapacity{ };
 
     D3DBuffer *mIndirectBuffer{ };
     int mIndirectStride{ };
