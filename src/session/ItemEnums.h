@@ -477,7 +477,8 @@ namespace ItemEnums2 {
         SwapBuffers,
         ComputeSound,
         TraceRaysIndirect,
-        ExecuteCallGroup,
+        Invoke,
+        Evaluate,
     };
     Q_ENUM_NS(CallType)
 

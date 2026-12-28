@@ -248,7 +248,8 @@ void GLCall::execute(GLContext &gl, MessageList &messages,
     }
 
     switch (mCall.callType) {
-    case Call::CallType::ExecuteCallGroup: Q_UNREACHABLE();
+    case Call::CallType::Invoke:
+    case Call::CallType::Evaluate: Q_UNREACHABLE();
     case Call::CallType::Draw:
     case Call::CallType::DrawIndexed:
     case Call::CallType::DrawIndirect:

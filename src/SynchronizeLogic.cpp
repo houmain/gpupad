@@ -170,7 +170,7 @@ void SynchronizeLogic::selectItem(ItemId id, bool activate)
     const auto item = mModel.findItem(id);
     if (activate && Singletons::isHeadless()) {
         if (const auto call = castItem<Call>(item);
-            call && call->callType == Call::CallType::ExecuteCallGroup)
+            call && call->callType == Call::CallType::Invoke)
             id = call->callGroupId;
         if (const auto binding = castItem<Binding>(item);
             binding && binding->bindingType == Binding::BindingType::BindingSet)

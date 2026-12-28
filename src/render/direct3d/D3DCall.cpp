@@ -166,7 +166,8 @@ void D3DCall::execute(D3DContext &context, Bindings &&bindings,
         mPipeline->setBindings(std::move(bindings));
 
     switch (mCall.callType) {
-    case Call::CallType::ExecuteCallGroup: Q_UNREACHABLE();
+    case Call::CallType::Invoke:
+    case Call::CallType::Evaluate: Q_UNREACHABLE();
     case Call::CallType::Draw:
     case Call::CallType::DrawIndexed:
     case Call::CallType::DrawIndirect:

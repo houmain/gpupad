@@ -1,6 +1,10 @@
 #include "CallProperties.h"
 #include "../SessionModel.h"
 #include "PropertiesEditor.h"
+#include "Settings.h"
+#include "Singletons.h"
+#include "Theme.h"
+#include "editors/source/SyntaxHighlighter.h"
 #include "ui_CallProperties.h"
 #include <QDataWidgetMapper>
 
@@ -11,6 +15,22 @@ CallProperties::CallProperties(PropertiesEditor *propertiesEditor, bool group)
     , mGroup(group)
 {
     mUi->setupUi(this);
+
+    if (!mGroup) {
+        auto &settings = Singletons::settings();
+        auto code = mUi->code;
+        code->setFont(settings.font());
+        connect(&settings, &Settings::fontChanged, code, &QPlainTextEdit::setFont);
+        const auto applyTheme = [code](const Theme &theme) {
+            code->setPalette(theme.palette());
+            delete code->findChild<SyntaxHighlighter *>();
+            auto highlighter = new SyntaxHighlighter(SourceType::JavaScript,
+                theme, false, code);
+            highlighter->setDocument(code->document());
+        };
+        applyTheme(settings.editorTheme());
+        connect(&settings, &Settings::editorThemeChanged, code, applyTheme);
+    }
 
     fillComboBox<Call::CallType>(mUi->type);
     fillComboBox<Call::PrimitiveType>(mUi->primitiveType);
@@ -116,6 +136,7 @@ void CallProperties::addMappings(QDataWidgetMapper &mapper)
     mapper.addMapping(mUi->type, SessionModel::CallType);
     mapper.addMapping(mUi->callGroup, SessionModel::CallGroupId);
     mapper.addMapping(mUi->executeOn, SessionModel::CallExecuteOn);
+    mapper.addMapping(mUi->code, SessionModel::CallCode);
 
     mapper.addMapping(mUi->program, SessionModel::CallProgramId);
     mapper.addMapping(mUi->shaderTable, SessionModel::CallShaderTableId);
@@ -153,7 +174,7 @@ void CallProperties::addMappings(QDataWidgetMapper &mapper)
 
 bool CallProperties::canInherit() const
 {
-    return mGroup || currentType() == Call::CallType::ExecuteCallGroup
+    return mGroup || currentType() == Call::CallType::Invoke
         || mPropertiesEditor.model().item<CallGroup>(
             mPropertiesEditor.currentModelIndex().parent());
 }
@@ -170,7 +191,10 @@ void CallProperties::updateWidgets()
 {
     const auto type = currentType();
     const auto kind = mGroup ? CallKind{ } : currentCallKind();
-    const auto resources = mGroup || kind.executeGroup;
+    const auto resources = mGroup || kind.invoke;
+    const auto evaluate = !mGroup && type == Call::CallType::Evaluate;
+    mUi->labelCode->setVisible(evaluate);
+    mUi->code->setVisible(evaluate);
     if (mGroup)
         setFormVisibility(mUi->formLayout, mUi->labelType, mUi->type, false);
     else if (sender() == mUi->type)
@@ -178,7 +202,7 @@ void CallProperties::updateWidgets()
     setFormVisibility(mUi->formLayout, mUi->labelExecuteOn, mUi->executeOn,
         !mGroup && !kind.sound);
     setFormVisibility(mUi->formLayout, mUi->labelCallGroup, mUi->callGroup,
-        kind.executeGroup);
+        kind.invoke);
     setFormVisibility(mUi->formLayout, mUi->labelProgram, mUi->program,
         resources || kind.draw || kind.compute);
     setFormVisibility(mUi->formLayout, mUi->labelShaderTable,

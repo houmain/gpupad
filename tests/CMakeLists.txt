@@ -25,6 +25,8 @@ function(add_renderer_tests renderer)
     add_gpupad_test(${renderer} inspector-timings Timings)
     add_gpupad_test(${renderer} buffer-copy "Buffer copy")
     add_gpupad_test(${renderer} expressions Expressions)
+    add_gpupad_test(${renderer} evaluate Evaluate)
+    add_gpupad_test(${renderer} evaluate-invalid "Evaluate validation")
     # The compute tests use GLSL, compiled by the OpenGL driver or glslang.
     if(renderer STREQUAL "OpenGL" OR GPUPAD_ENABLE_GLSLANG)
         add_gpupad_test(${renderer} inspector Inspector)

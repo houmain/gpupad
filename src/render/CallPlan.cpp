@@ -121,7 +121,7 @@ namespace {
             if (auto call = castItem<Call>(item)) {
                 if (call->checked)
                     calls.append(call);
-                if (call->callType == Call::CallType::ExecuteCallGroup) {
+                if (call->callType == Call::CallType::Invoke) {
                     const auto group = groups.value(call->callGroupId);
                     if (visibleFrom(group, *call))
                         plan.targets.insert(call->id, group);
@@ -140,7 +140,7 @@ namespace {
             const auto kind = getKind(*call);
             if (!shouldExecuteCall(call->executeOn, kind.sound, evaluation, audio))
                 continue;
-            if (kind.executeGroup) {
+            if (kind.invoke) {
                 const auto group = plan.targets.value(call->id);
                 if (!group)
                     continue;

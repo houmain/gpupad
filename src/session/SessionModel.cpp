@@ -269,7 +269,7 @@ QVariant SessionModel::data(const QModelIndex &index, int role) const
     const auto &item = getItem(index);
     if (role == Qt::DisplayRole && index.column() == Name) {
         if (auto call = castItem<Call>(item);
-            call && call->callType == Call::CallType::ExecuteCallGroup) {
+            call && call->callType == Call::CallType::Invoke) {
             const auto group = findItem<CallGroup>(call->callGroupId);
             return QStringLiteral("%1 \u2192 %2")
                 .arg(item.name, group ? group->name : tr("(missing)"));
@@ -1018,17 +1018,18 @@ bool SessionModel::shouldSerializeColumn(const Item &item,
         const auto &call = static_cast<const Call &>(item);
         const auto kind = getKind(call);
         const auto callType = call.callType;
-        result &= (column != CallGroupId || kind.executeGroup);
+        result &= (column != CallGroupId || kind.invoke);
+        result &= (column != CallCode || callType == Call::CallType::Evaluate);
         result &= (column != CallProgramId || kind.draw || kind.compute
-            || kind.executeGroup);
+            || kind.invoke);
         result &= (column != CallShaderTableId || kind.trace);
-        result &= (column != CallTargetId || kind.draw || kind.executeGroup);
-        result &= (column != CallVertexStreamId || kind.executeGroup
+        result &= (column != CallTargetId || kind.draw || kind.invoke);
+        result &= (column != CallVertexStreamId || kind.invoke
             || (kind.draw && !kind.mesh));
         result &= (column != CallPrimitiveType || (kind.draw && !kind.mesh));
         result &= (column != CallPatchVertices || kind.patches);
         result &= (column != CallIndexBufferBlockId || kind.indexed
-            || kind.executeGroup);
+            || kind.invoke);
         result &= (column != CallCount
             || ((kind.draw && !kind.mesh) && !kind.indirect));
         result &= (column != CallFirst

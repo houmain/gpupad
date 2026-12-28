@@ -473,7 +473,7 @@ void SessionEditor::handleItemActivated(const QModelIndex &index)
             expand(currentIndex());
         }
     } else if (auto call = mModel.item<Call>(index);
-               call && call->callType == Call::CallType::ExecuteCallGroup) {
+               call && call->callType == Call::CallType::Invoke) {
         if (auto group = mModel.findItem<CallGroup>(call->callGroupId)) {
             setCurrentItem(group->id);
             expand(currentIndex());

@@ -69,6 +69,7 @@ struct InspectedCall
     QJsonArray iterations;
     ResolvedCallResources resources;
     ItemId callGroupId{};
+    QString code;
     ItemId shaderTableId{};
     ItemId indirectBufferBlockId{};
     Call::PrimitiveType primitiveType{};

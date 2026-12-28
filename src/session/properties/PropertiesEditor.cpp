@@ -752,7 +752,8 @@ IEditor *PropertiesEditor::openItemEditor(const QModelIndex &index)
     // open item of call
     if (auto call = castItem<Call>(item)) {
         switch (call->callType) {
-        case Call::CallType::ExecuteCallGroup: break;
+        case Call::CallType::Invoke:
+        case Call::CallType::Evaluate: break;
         case Call::CallType::Draw:
         case Call::CallType::DrawIndexed:
         case Call::CallType::DrawIndirect:

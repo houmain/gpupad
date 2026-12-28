@@ -423,6 +423,16 @@ std::optional<std::array<uint32_t, 3>> ScriptEngine::evaluateDispatch(
     return {};
 }
 
+void ScriptEngine::evaluateStatements(const QString &code, ItemId itemId)
+{
+    const auto guardRunning = registerRunning();
+    const auto guardConsole = mConsoleScriptObject->setItemId(itemId);
+    const auto guardItem = mAppScriptObject->setCurrentItemId(itemId);
+    // Keep declarations local and reuse the expression cache and scoped $.
+    const auto expression = QStringLiteral("(() => {\"use strict\";%1\n})()").arg(code);
+    outputError(evaluateExpression(expression), itemId);
+}
+
 ScriptValueList ScriptEngine::evaluateValues(const QString &valueExpression,
     ItemId itemId)
 {

@@ -137,7 +137,7 @@ CallKind getKind(const Call &call)
     auto kind = CallKind{ };
 
     switch (call.callType) {
-    case Call::CallType::ExecuteCallGroup: kind.executeGroup = true; break;
+    case Call::CallType::Invoke:       kind.invoke = true; break;
     case Call::CallType::Draw:         kind.draw = true; break;
     case Call::CallType::DrawIndexed:  kind.draw = kind.indexed = true; break;
     case Call::CallType::DrawIndirect: kind.draw = kind.indirect = true; break;

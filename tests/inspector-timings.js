@@ -11,12 +11,12 @@ function clear(checked = true) {
   return { type: "Call", callType: "ClearTexture", textureId: texture.id, checked }
 }
 function invoke(group) {
-  return { type: "Call", callType: "ExecuteCallGroup", callGroupId: group.id }
+  return { type: "Call", callType: "Invoke", callGroupId: group.id }
 }
 
 const child = app.session.insert({ type: "CallGroup", items: [clear(), clear(false)] })
 const parent = app.session.insert({
-  type: "CallGroup", items: [invoke(child), clear()],
+  type: "CallGroup", items: [invoke(child), { callType: "Evaluate", code: "this.pass = iteration" }, clear()],
 })
 // Cross both the old 128-call limit and 1024 Vulkan timestamps.
 const loop = app.session.insert({ type: "Group", iterations: "257", items: [invoke(parent)] })
@@ -28,11 +28,11 @@ inspector.updated.connect(() => {
   try {
     const calls = inspector.calls
     const iterations = evaluations === 1 ? 1 : 257
-    check(calls.length === iterations * 5 + 1, "Invocation count " + calls.length)
+    check(calls.length === iterations * 6 + 1, "Invocation count " + calls.length)
     let total = 0
     for (const call of calls) {
-      if (call.status === "Skipped") {
-        check(call.duration === undefined, "Skipped call timed")
+      if (call.status === "Skipped" || call.callType === "Evaluate") {
+        check(call.duration === undefined, "Skipped or JavaScript call timed")
         continue
       }
       check(call.status === "Executed" && Number.isFinite(call.duration) && call.duration >= 0,

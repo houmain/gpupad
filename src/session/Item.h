@@ -308,6 +308,7 @@ struct Call : Item, CallResources
     bool checked{ true };
     CallType callType{ };
     ItemId callGroupId{ };
+    QString code;
     ItemId shaderTableId{ };
 
     PrimitiveType primitiveType{ PrimitiveType::Triangles };
@@ -401,11 +402,11 @@ struct CallKind
     bool compute;
     bool sound;
     bool trace;
-    bool executeGroup;
+    bool invoke;
 
     bool usesWorkGroups() const { return (compute || mesh) && !indirect && !sound; }
     bool usesLaunchSize() const { return trace && !indirect; }
-    bool usesBindings() const { return draw || compute || trace || executeGroup; }
+    bool usesBindings() const { return draw || compute || trace || invoke; }
 };
 
 QString getItemTypeName(Item::Type type);

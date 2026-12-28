@@ -1,5 +1,6 @@
 #include "RenderSessionBase.h"
 #include "Inspector.h"
+#include "message/MessageCapture.h"
 #include "scripting/ScriptEngine.h"
 #include <algorithm>
 
@@ -129,7 +130,18 @@ void RenderSessionBase::CommandBuilder::addCall(Commands &commands,
         });
     }
 
-    if (!kind.executeGroup) {
+    if (call.callType == Call::CallType::Evaluate) {
+        commands.emplace_back([&session = session, invocation,
+                                  code = call.code](BindingState &) {
+            const auto scheduled = session.scheduled(invocation);
+            auto inspected = session.inspectCall(invocation, scheduled);
+            if (!scheduled)
+                return;
+            const auto capture = MessageCapture(inspected ? &inspected->messageIds : nullptr);
+            const auto path = MessageList::scopedCallPath(invocation.path);
+            session.mScriptSession->engine().evaluateStatements(code, invocation.id);
+        });
+    } else if (!kind.invoke) {
         commands.push_back(makeLeafCall(call, invocation));
     } else {
         auto members = Commands{ };
@@ -145,7 +157,7 @@ void RenderSessionBase::CommandBuilder::addCall(Commands &commands,
         commands.emplace_back([&session = session, invocation,
                                   valid = group != nullptr,
                                   members = std::move(members)](BindingState &state) {
-            session.executeCallGroup(invocation, members, valid, state);
+            session.invokeCallGroup(invocation, members, valid, state);
         });
     }
 
@@ -229,7 +241,7 @@ bool RenderSessionBase::scheduled(const Invocation &invocation) const
         && (!invocation.sound || mAudioChunkCount > 0);
 }
 
-void RenderSessionBase::executeCallGroup(const Invocation &invocation,
+void RenderSessionBase::invokeCallGroup(const Invocation &invocation,
     const Commands &members, bool valid, BindingState &state)
 {
     const auto scheduled = this->scheduled(invocation);

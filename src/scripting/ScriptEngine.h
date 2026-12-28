@@ -46,6 +46,7 @@ public:
     const ScriptValueList *findUniform(ItemId id) const;
     ScriptValueList evaluateUniform(const Binding &binding);
     void validateScript(const QString &script, const QString &fileName);
+    void evaluateStatements(const QString &code, ItemId itemId);
     enum class ScriptType { Script, Library };
     QJSValue evaluateScript(const QString &script, const QString &fileName,
         ItemId itemId = {}, ScriptType type = ScriptType::Script);

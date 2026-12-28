@@ -10,6 +10,10 @@ ExpressionEditor::ExpressionEditor(QWidget *parent) : QPlainTextEdit(parent)
 
 void ExpressionEditor::wheelEvent(QWheelEvent *event)
 {
+    if (document()->blockCount() > 1) {
+        QPlainTextEdit::wheelEvent(event);
+        return;
+    }
     mWheelDeltaRemainder += event->angleDelta().y();
     const int steps = mWheelDeltaRemainder / 120;
     mWheelDeltaRemainder -= steps * 120;

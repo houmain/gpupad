@@ -104,15 +104,15 @@ const factors = [4, 5, 6, 7, 4, 4]
 const edited = index => ["step * " + factors[index], "step - " + factors[index]]
 // Inspecting skipped descendants must never run their local expressions.
 const nested = app.session.insert({ type: "CallGroup", items: [{
-  callType: "ExecuteCallGroup", callGroupId: group.id,
+  callType: "Invoke", callGroupId: group.id,
   items: [{ name: "Once", values: ["step === 1 ? 1 : unreachable()"] }],
 }] })
 app.session.insert({ type: "Group", iterations: "3", items: [{
-  type: "Call", callType: "ExecuteCallGroup", callGroupId: nested.id,
+  type: "Call", callType: "Invoke", callGroupId: nested.id,
   executeOn: "ResetEvaluation",
 }] })
 const call = app.session.insert({
-  type: "Call", callType: "ExecuteCallGroup", callGroupId: group.id,
+  type: "Call", callType: "Invoke", callGroupId: group.id,
   items: [
     { name: "First", values: [expression] },
     { name: "Second", values: [expression] },

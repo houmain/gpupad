@@ -497,11 +497,11 @@ QVariant ItemScriptObject::updateValue(const QString &key,
         update[jsonKey(key)] = jsonFromVariant(input);
     }
 
-    mAppScriptObject.withSessionModel(
+    const auto applied = mAppScriptObject.withSessionModel(
         [itemId = mItemId, update](SessionModel &session) {
             const auto index = session.getIndex(session.findItem(itemId));
             if (index.isValid())
                 session.dropJson({ update }, index.row(), index.parent());
         });
-    return input;
+    return applied ? input : value(key);
 }

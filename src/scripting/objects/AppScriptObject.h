@@ -182,7 +182,7 @@ private:
     SessionModel &threadSessionModel();
     std::shared_ptr<void> setCurrentItemId(ItemId itemId);
     JsonObject toJsonObject(const QJSValue &object);
-    void withSessionModel(UpdateSessionFunction &&updateFunction);
+    bool withSessionModel(UpdateSessionFunction &&updateFunction);
     QJSValue getItemProperties(QJSValue itemIdent);
     QJSValue getParentItem(QJSValue itemIdent);
     QJSValue findItem(QJSValue itemIdent, QJSValue originIdent,

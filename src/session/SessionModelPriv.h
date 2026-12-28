@@ -128,6 +128,7 @@
     ADD(CallGroupId, Call, callGroupId)                                       \
     ADD(CallChecked, Call, checked)                                           \
     ADD(CallType, Call, callType)                                             \
+    ADD(CallCode, Call, code)                                                 \
     ADD(CallProgramId, Call, programId)                                       \
     ADD(CallShaderTableId, Call, shaderTableId)                               \
     ADD(CallTargetId, Call, targetId)                                         \

@@ -40,7 +40,7 @@ const empty = app.session.insert({ type: "CallGroup" })
 const loop = app.session.insert({
   type: "Group", inlineScope: true, iterations: "5", items: [
     // Inspect the previous iteration before reapplying these same sources.
-    { type: "Call", callType: "ExecuteCallGroup", callGroupId: empty.id },
+    { type: "Call", callType: "Invoke", callGroupId: empty.id },
     Object.assign({ type: "Binding" }, reference(material.id)),
     { type: "Binding", name: "Params.amount", values: ["iteration / 8"] },
     { type: "Call", callType: "Compute", programId: program.id },
@@ -57,10 +57,10 @@ const inner = app.session.insert({
 })
 const outer = app.session.insert({
   type: "CallGroup", programId: program.id, targetId: target.id, items: [
-    { callType: "ExecuteCallGroup", callGroupId: inner.id, indexBufferBlockId: indices.id },
+    { callType: "Invoke", callGroupId: inner.id, indexBufferBlockId: indices.id },
   ],
 })
-const invoke = { type: "Call", callType: "ExecuteCallGroup", callGroupId: outer.id }
+const invoke = { type: "Call", callType: "Invoke", callGroupId: outer.id }
 app.session.insert(Object.assign({}, invoke))
 const second = app.session.insert(Object.assign({ programId: program.id }, invoke))
 

@@ -133,6 +133,7 @@ public:
         CallChecked,
         CallType,
         CallExecuteOn,
+        CallCode,
         CallProgramId,
         CallShaderTableId,
         CallTargetId,

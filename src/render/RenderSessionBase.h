@@ -227,7 +227,7 @@ private:
 
     bool scheduled(const Invocation &invocation) const;
     InspectedCall *inspectCall(const Invocation &invocation, bool scheduled);
-    void executeCallGroup(const Invocation &invocation, const Commands &members,
+    void invokeCallGroup(const Invocation &invocation, const Commands &members,
         bool valid, BindingState &state);
     template <typename RenderSession, typename CommandQueue>
     void executeLeafCall(CommandQueue &queue, typename CommandQueue::Call &call,

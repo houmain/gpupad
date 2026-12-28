@@ -46,7 +46,7 @@ const group = app.session.insert({
 const loop = app.session.insert({
   type: "Group", name: "Loop", iterations: "2", items: [
     { type: "Group", iterations: "2", items: [
-      { type: "Call", callType: "ExecuteCallGroup", callGroupId: group.id,
+      { type: "Call", callType: "Invoke", callGroupId: group.id,
         items: [{ name: "Params.amount", values: ["1"] }] },
       // An empty final group must still close both enclosing loops.
       { type: "Group", name: "Empty" },
@@ -56,7 +56,7 @@ const loop = app.session.insert({
 for (const iterations of ["0", "1 - 1"]) app.session.insert({
   type: "Group", iterations, items: [
     { type: "Binding", name: "Unused", values: ["unreachable()"] },
-    { type: "Call", callType: "ExecuteCallGroup", callGroupId: group.id,
+    { type: "Call", callType: "Invoke", callGroupId: group.id,
       items: [{ name: "Local", values: ["unreachable()"] }] },
   ],
 })

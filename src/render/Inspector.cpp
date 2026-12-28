@@ -125,7 +125,7 @@ InspectedCall &InspectorSnapshot::append(const SessionModel &model,
     result.path = path;
     result.captureProperties(model, call, resources);
     result.status = scheduled ? "Executed" : "Skipped";
-    if (scheduled && result.kind.executeGroup)
+    if (scheduled && result.kind.invoke)
         result.duration = 0.0;
     if (!parents.empty()) {
         result.parentId = parents.back();
@@ -157,9 +157,13 @@ void InspectedCall::captureProperties(const SessionModel &model,
 {
     type = call.callType;
     kind = getKind(call);
-    if (kind.draw || kind.compute || kind.executeGroup)
+    if (type == Call::CallType::Evaluate) {
+        code = call.code;
+        return;
+    }
+    if (kind.draw || kind.compute || kind.invoke)
         resources = resolved;
-    if (kind.executeGroup)
+    if (kind.invoke)
         callGroupId = call.callGroupId;
     if (kind.trace) {
         shaderTableId = call.shaderTableId;
@@ -207,20 +211,22 @@ void InspectedCall::captureProperties(const SessionModel &model,
 
 QJsonObject InspectedCall::properties() const
 {
+    if (type == Call::CallType::Evaluate)
+        return { { "code", property(callId, code) } };
     auto result = QJsonObject();
     const auto resource = [&](const char *name, ItemId CallResources::*field) {
         result[name] = property(resources.sources.*field, resources.values.*field);
     };
-    if (kind.executeGroup)
+    if (kind.invoke)
         result["callGroupId"] = property(callId, callGroupId);
-    if (kind.draw || kind.compute || kind.executeGroup
+    if (kind.draw || kind.compute || kind.invoke
         || (kind.trace && resources.sources.programId))
         resource("programId", &CallResources::programId);
-    if (kind.draw || kind.executeGroup)
+    if (kind.draw || kind.invoke)
         resource("targetId", &CallResources::targetId);
-    if ((kind.draw && !kind.mesh) || kind.executeGroup)
+    if ((kind.draw && !kind.mesh) || kind.invoke)
         resource("vertexStreamId", &CallResources::vertexStreamId);
-    if (kind.indexed || kind.executeGroup)
+    if (kind.indexed || kind.invoke)
         resource("indexBufferBlockId", &CallResources::indexBufferBlockId);
     if (kind.trace)
         result["shaderTableId"] = property(callId, shaderTableId);
@@ -515,13 +521,15 @@ void InspectorSnapshot::finish()
         const auto &call = calls.at(i - 1);
         if (call.status == "Skipped")
             continue;
+        if (call.parentId && call.status == "Failed")
+            calls[call.parentId - 1].status = "Failed";
+        if (call.type == Call::CallType::Evaluate)
+            continue;
         auto &total = call.parentId ? calls[call.parentId - 1].duration : duration;
         if (total && call.duration)
             *total += *call.duration;
         else
             total.reset();
-        if (call.parentId && call.status == "Failed")
-            calls[call.parentId - 1].status = "Failed";
     }
     bindingSources.clear();
     interfaces.clear();

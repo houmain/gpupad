@@ -70,7 +70,7 @@ QJSValue AppScriptObject::selection()
     return makeItemArray(ids);
 }
 
-void AppScriptObject::withSessionModel(UpdateSessionFunction &&updateFunction)
+bool AppScriptObject::withSessionModel(UpdateSessionFunction &&updateFunction)
 {
     if (onMainThread()) {
         updateFunction(Singletons::sessionModel());
@@ -79,7 +79,9 @@ void AppScriptObject::withSessionModel(UpdateSessionFunction &&updateFunction)
         mPendingSessionUpdates.push_back(std::move(updateFunction));
     } else {
         throwJsError("Session is read-only during rendering");
+        return false;
     }
+    return true;
 }
 
 void AppScriptObject::beginBackgroundUpdate(IScriptRenderSession *renderSession)
@@ -274,13 +276,15 @@ void AppScriptObject::replaceItems(QJSValue parentIdent, QJSValue array)
         }
     }
 
-    withSessionModel(
+    const auto applied = withSessionModel(
         [parentId = parent->id, update, unusedItems](SessionModel &session) {
             for (const auto &item : unusedItems)
                 session.deleteItem(session.getIndex(session.findItem(item.id)));
             const auto parent = session.getIndex(session.findItem(parentId));
             session.dropJson(update, session.rowCount(parent), parent);
         });
+    if (!applied)
+        return;
 
     // A reused item can gain children during deserialization. Refresh its
     // cached script object before returning it in the parent's items array.
