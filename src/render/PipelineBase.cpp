@@ -4,50 +4,6 @@
 #include "BufferBase.h"
 
 namespace {
-    uint32_t getScalarSize(Field::DataType dataType)
-    {
-        return (dataType == Field::DataType::Int64
-                || dataType == Field::DataType::Uint64
-                || dataType == Field::DataType::Double)
-            ? 8u
-            : 4u;
-    }
-
-    void addShaderRecordElements(const SpvReflectBlockVariable &member,
-        uint32_t parentOffset, std::vector<ShaderRecordElement> *elements)
-    {
-        const auto memberOffset = parentOffset + member.offset;
-        const auto arraySize = getBufferMemberArraySize(member);
-        const auto arrayStride = getBufferMemberArrayStride(member);
-        if (member.member_count) {
-            for (auto a = 0; a < arraySize; ++a)
-                for (auto i = 0u; i < member.member_count; ++i)
-                    addShaderRecordElements(member.members[i],
-                        memberOffset + a * arrayStride, elements);
-            return;
-        }
-
-        const auto dataType = getBufferMemberDataType(member);
-        const auto scalarSize = getScalarSize(dataType);
-        const auto columns = getBufferMemberColumnCount(member);
-        const auto rows = getBufferMemberRowCount(member);
-        const auto columnStride = getBufferMemberColumnStride(member);
-        const auto columnSize = scalarSize * rows;
-        for (auto a = 0; a < arraySize; ++a) {
-            const auto arrayOffset = memberOffset
-                + (arrayStride ? a * arrayStride
-                               : a * columns * columnSize);
-            for (auto c = 0; c < columns; ++c)
-                for (auto r = 0; r < rows; ++r)
-                    elements->push_back({
-                        .offset = arrayOffset
-                            + c * (columnStride ? columnStride : columnSize)
-                            + r * scalarSize,
-                        .dataType = dataType,
-                    });
-        }
-    }
-
     struct ElementRange
     {
         int first;
@@ -112,18 +68,6 @@ namespace {
         }
     }
 } // namespace
-
-ShaderRecordLayout getShaderRecordLayout(
-    const SpvReflectBlockVariable &block)
-{
-    auto result = ShaderRecordLayout{ .size = block.padded_size };
-    for (auto i = 0u; i < block.member_count; ++i)
-        addShaderRecordElements(block.members[i], 0, &result.elements);
-    for (const auto &element : result.elements)
-        result.size = std::max(result.size,
-            element.offset + getScalarSize(element.dataType));
-    return result;
-}
 
 std::vector<std::byte> packShaderRecordData(
     const ShaderRecordLayout &layout, const ScriptValueList &values)

@@ -1,7 +1,73 @@
 
 #include "Reflection.h"
 
+// HLSL matrices are transposed in SPIR-V, including when linked by OpenGL.
+// Restore the logical shape and packing together, preserving byte strides.
+void restoreHlslMatrix(SpvReflectNumericTraits &numeric,
+    SpvReflectDecorationFlags &flags)
+{
+    std::swap(numeric.matrix.row_count, numeric.matrix.column_count);
+    const auto rowMajor = flags & SPV_REFLECT_DECORATION_ROW_MAJOR;
+    flags &= ~(SPV_REFLECT_DECORATION_ROW_MAJOR | SPV_REFLECT_DECORATION_COLUMN_MAJOR);
+    flags |= rowMajor ? SPV_REFLECT_DECORATION_COLUMN_MAJOR
+                      : SPV_REFLECT_DECORATION_ROW_MAJOR;
+}
+
 namespace {
+    void restoreHlslMatrices(SpvReflectBlockVariable &block)
+    {
+        if (block.numeric.matrix.column_count) {
+            restoreHlslMatrix(block.numeric, block.decoration_flags);
+            block.type_description->traits.numeric.matrix = block.numeric.matrix;
+        }
+        for (auto i = 0u; i < block.member_count; ++i)
+            restoreHlslMatrices(block.members[i]);
+    }
+
+    // Slang lowers a matrix to a struct containing an array of row or
+    // column vectors. Arrays of matrices have an additional array wrapper.
+    void restoreSlangMatrices(SpvReflectBlockVariable &block)
+    {
+        for (auto i = 0u; i < block.member_count; ++i)
+            restoreSlangMatrices(block.members[i]);
+
+        if (block.member_count != 1 || !block.type_description->type_name)
+            return;
+        auto &type = *block.type_description;
+        const auto name = std::string_view(type.type_name);
+        const auto &data = block.members[0];
+        if (!data.name || std::string_view(data.name) != "data")
+            return;
+        if (name.starts_with("_MatrixStorage_") && data.array.dims_count == 1
+            && data.numeric.vector.component_count && data.array.stride) {
+            const auto columns = name.find("_ColMajor") != std::string_view::npos;
+            block.numeric = data.numeric;
+            auto &matrix = block.numeric.matrix;
+            matrix.row_count = data.array.dims[0];
+            matrix.column_count = data.numeric.vector.component_count;
+            if (columns)
+                std::swap(matrix.row_count, matrix.column_count);
+            matrix.stride = data.array.stride;
+            block.decoration_flags |= columns ? SPV_REFLECT_DECORATION_COLUMN_MAJOR
+                                              : SPV_REFLECT_DECORATION_ROW_MAJOR;
+        } else if (name.starts_with("_Array_") && data.numeric.matrix.column_count) {
+            block.numeric = data.numeric;
+            block.array = data.array;
+            block.decoration_flags |= data.decoration_flags;
+        } else {
+            return;
+        }
+
+        // Keep the storage members intact for SPIRV-Reflect to release.
+        type.type_flags = SPV_REFLECT_TYPE_FLAG_MATRIX
+            | (data.type_description->type_flags & (SPV_REFLECT_TYPE_FLAG_FLOAT
+                | SPV_REFLECT_TYPE_FLAG_INT));
+        if (block.array.dims_count)
+            type.type_flags |= SPV_REFLECT_TYPE_FLAG_ARRAY;
+        type.traits.numeric = block.numeric;
+        type.traits.array = block.array;
+    }
+
     std::shared_ptr<const SpvReflectShaderModule> createModule(
         const std::vector<uint32_t> &spirv)
     {
@@ -11,6 +77,15 @@ namespace {
                 spirv.size() * sizeof(uint32_t), spirv.data(), module.get());
             if (result != SPV_REFLECT_RESULT_SUCCESS)
                 *module = {};
+            const auto language = module->source_language;
+            if (language == SpvSourceLanguageHLSL || language == SpvSourceLanguageSlang) {
+                const auto restore = language == SpvSourceLanguageHLSL
+                    ? restoreHlslMatrices : restoreSlangMatrices;
+                for (auto i = 0u; i < module->descriptor_binding_count; ++i)
+                    restore(module->descriptor_bindings[i].block);
+                for (auto i = 0u; i < module->push_constant_block_count; ++i)
+                    restore(module->push_constant_blocks[i]);
+            }
         }
 
         return std::shared_ptr<SpvReflectShaderModule>(module.release(),
@@ -183,7 +258,7 @@ uint32_t getBindingArraySize(const SpvReflectBindingArrayTraits &array)
     return count;
 }
 
-Field::DataType getBufferMemberDataType(const SpvReflectBlockVariable &variable)
+static Field::DataType getBufferMemberDataType(const SpvReflectBlockVariable &variable)
 {
     const auto &type_desc = *variable.type_description;
     if (type_desc.traits.numeric.scalar.width == 32) {
@@ -200,33 +275,7 @@ Field::DataType getBufferMemberDataType(const SpvReflectBlockVariable &variable)
     return Field::DataType::Float;
 }
 
-int getBufferMemberColumnCount(const SpvReflectBlockVariable &variable)
-{
-    const auto &type_desc = *variable.type_description;
-    if (type_desc.type_flags & SPV_REFLECT_TYPE_FLAG_MATRIX)
-        return variable.numeric.matrix.column_count;
-    return 1;
-}
-
-int getBufferMemberRowCount(const SpvReflectBlockVariable &variable)
-{
-    const auto &type_desc = *variable.type_description;
-    if (type_desc.type_flags & SPV_REFLECT_TYPE_FLAG_MATRIX)
-        return variable.numeric.matrix.row_count;
-    if (type_desc.type_flags & SPV_REFLECT_TYPE_FLAG_VECTOR)
-        return variable.numeric.vector.component_count;
-    return 1;
-}
-
-int getBufferMemberColumnStride(const SpvReflectBlockVariable &variable)
-{
-    const auto &type_desc = *variable.type_description;
-    if (type_desc.type_flags & SPV_REFLECT_TYPE_FLAG_MATRIX)
-        return variable.numeric.matrix.stride;
-    return 0;
-}
-
-int getBufferMemberArraySize(const SpvReflectBlockVariable &variable)
+static int getBufferMemberArraySize(const SpvReflectBlockVariable &variable)
 {
     const auto &type_desc = *variable.type_description;
     auto count = 1u;
@@ -236,7 +285,7 @@ int getBufferMemberArraySize(const SpvReflectBlockVariable &variable)
     return static_cast<int>(count);
 }
 
-int getBufferMemberArrayStride(const SpvReflectBlockVariable &variable)
+static int getBufferMemberArrayStride(const SpvReflectBlockVariable &variable)
 {
     const auto &type_desc = *variable.type_description;
     if (type_desc.type_flags & SPV_REFLECT_TYPE_FLAG_ARRAY)
@@ -244,47 +293,82 @@ int getBufferMemberArrayStride(const SpvReflectBlockVariable &variable)
     return 0;
 }
 
-namespace {
-    void addUniformMembers(std::vector<UniformBlockMember> &members,
-        const SpvReflectBlockVariable &member, const QString &name, int offset)
-    {
-        offset += member.offset;
-        const auto arraySize = getBufferMemberArraySize(member);
-        const auto arrayStride = getBufferMemberArrayStride(member);
-        if (!member.member_count) {
-            const auto type = getBufferMemberDataType(member);
-            const auto scalarSize = getDataTypeSize(type);
-            const auto stride = getBufferMemberColumnStride(member);
-            const auto rowMajor = stride
-                && (member.decoration_flags & SPV_REFLECT_DECORATION_ROW_MAJOR);
-            const auto rows = getBufferMemberRowCount(member);
-            const auto columns = getBufferMemberColumnCount(member);
-            members.push_back({
-                .name = name,
-                .type = type,
-                .offset = offset,
-                .rows = rows,
-                .columns = columns,
-                .rowStride = rowMajor ? stride : scalarSize,
-                .columnStride = rowMajor ? scalarSize
-                                         : (stride ? stride : rows * scalarSize),
-                .arraySize = arraySize,
-                .arrayStride = arrayStride,
-                .dimensions = { member.array.dims, member.array.dims_count },
-            });
-            return;
-        }
+static UniformBlockMember getBufferMemberLayout(const SpvReflectBlockVariable &member)
+{
+    const auto type = getBufferMemberDataType(member);
+    const auto scalarSize = getDataTypeSize(type);
+    const auto &matrix = member.numeric.matrix;
+    const auto rows = static_cast<int>(matrix.row_count ? matrix.row_count
+        : std::max(1u, member.numeric.vector.component_count));
+    const auto columns = static_cast<int>(std::max(1u, matrix.column_count));
+    const auto rowMajor = member.decoration_flags & SPV_REFLECT_DECORATION_ROW_MAJOR;
+    const auto arrayStride = getBufferMemberArrayStride(member);
+    auto stride = static_cast<int>(matrix.stride);
+    // SPIRV-Reflect can omit MatrixStride for arrays of matrices.
+    if (!stride && matrix.column_count && arrayStride)
+        stride = arrayStride / (rowMajor ? rows : columns);
+    if (!stride)
+        stride = scalarSize * (rowMajor ? columns : rows);
+    return {
+        .type = type,
+        .offset = static_cast<int>(member.offset),
+        .rows = rows,
+        .columns = columns,
+        .rowStride = rowMajor ? stride : scalarSize,
+        .columnStride = rowMajor ? scalarSize : stride,
+        .arraySize = getBufferMemberArraySize(member),
+        .arrayStride = arrayStride,
+        .dimensions = { member.array.dims, member.array.dims_count },
+    };
+}
 
-        for (auto a = 0; a < arraySize; ++a) {
-            const auto prefix = member.array.dims_count
-                ? QStringLiteral("%1[%2].").arg(name).arg(a)
-                : name + '.';
-            for (auto i = 0u; i < member.member_count; ++i)
-                addUniformMembers(members, member.members[i],
-                    prefix + member.members[i].name, offset + a * arrayStride);
+// Slang matrices retain their storage members, but are logical leaves.
+// Only Uniforms need names. Shader records consume all leaves in declaration order.
+static void visitBufferMember(const SpvReflectBlockVariable &member,
+    int parentOffset, const QString &name, const auto &visit)
+{
+    if (!member.member_count || member.numeric.matrix.column_count) {
+        auto layout = getBufferMemberLayout(member);
+        layout.name = name;
+        layout.offset += parentOffset;
+        visit(layout);
+        return;
+    }
+
+    const auto offset = parentOffset + member.offset;
+    const auto arraySize = getBufferMemberArraySize(member);
+    const auto arrayStride = getBufferMemberArrayStride(member);
+    for (auto a = 0; a < arraySize; ++a) {
+        auto prefix = QString();
+        if (!name.isNull())
+            prefix = member.array.dims_count
+                ? QStringLiteral("%1[%2].").arg(name).arg(a) : name + '.';
+        for (auto i = 0u; i < member.member_count; ++i) {
+            const auto &child = member.members[i];
+            visitBufferMember(child, offset + a * arrayStride,
+                name.isNull() ? QString() : prefix + child.name, visit);
         }
     }
-} // namespace
+}
+
+ShaderRecordLayout getShaderRecordLayout(const SpvReflectBlockVariable &block)
+{
+    auto result = ShaderRecordLayout{ .size = block.padded_size };
+    const auto add = [&](const UniformBlockMember &member) {
+        const auto size = getDataTypeSize(member.type);
+        for (auto a = 0; a < member.arraySize; ++a)
+            for (auto c = 0; c < member.columns; ++c)
+                for (auto r = 0; r < member.rows; ++r) {
+                    const auto offset = static_cast<uint32_t>(member.offset
+                        + a * member.arrayStride + c * member.columnStride + r * member.rowStride);
+                    result.elements.push_back({ offset, member.type });
+                    result.size = std::max(result.size, offset + size);
+                }
+    };
+    for (auto i = 0u; i < block.member_count; ++i)
+        visitBufferMember(block.members[i], 0, {}, add);
+    return result;
+}
 
 std::span<const UniformBlockMember> Reflection::uniformBlockMembers(
     const SpvReflectBlockVariable &block, uint32_t arrayElement) const
@@ -298,6 +382,8 @@ std::span<const UniformBlockMember> Reflection::uniformBlockMembers(
     auto &members = mUniformBlocks[key];
     members.reserve(block.member_count);
     auto prefix = getBufferBlockTypeName(block);
+    if (mModule->source_language == SpvSourceLanguageSlang && block.name)
+        prefix = prefix.startsWith("GlobalParams_") ? globalUniformBlockName : block.name;
     if (isGlobalUniformBlockName(prefix)) {
         prefix.clear();
     } else {
@@ -308,7 +394,8 @@ std::span<const UniformBlockMember> Reflection::uniformBlockMembers(
     for (auto i = 0u; i < block.member_count; ++i) {
         const auto &member = block.members[i];
         if (!(member.flags & SPV_REFLECT_VARIABLE_FLAGS_UNUSED))
-            addUniformMembers(members, member, prefix + member.name, 0);
+            visitBufferMember(member, 0, prefix + member.name,
+                [&](const UniformBlockMember &layout) { members.push_back(layout); });
     }
     return members;
 }

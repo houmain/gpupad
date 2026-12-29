@@ -237,7 +237,7 @@ namespace {
                 | SPV_REFLECT_TYPE_FLAG_EXTERNAL_BLOCK)) {
             json["type"] = type.type_name;
         } else {
-            Q_ASSERT(!type.member_count);
+            Q_ASSERT(!type.member_count || type.traits.numeric.matrix.column_count);
             if (auto typeName = getItemTypeName(type); !typeName.isEmpty())
                 json["type"] = typeName;
             if (auto imageFormat = getImageFormat(type))

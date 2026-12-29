@@ -123,6 +123,7 @@ namespace {
     {
         switch (type) {
         case GL_FLOAT_MAT2:
+        case GL_DOUBLE_MAT2:
         case GL_FLOAT_MAT2x3:
         case GL_DOUBLE_MAT2x3:
         case GL_FLOAT_MAT2x4:
@@ -748,9 +749,12 @@ void GLProgram::generateReflectionFromProgram(GLContext &gl, GLuint program,
                                     GL_IS_ROW_MAJOR,
                                 }));
 
-                        members.push_back(createBlockVariable(
+                        auto &member = members.emplace_back(createBlockVariable(
                             removePrefix(name, memberPrefix), type, arraySize,
                             offset, arrayStride, matrixStride, isRowMajor));
+                        if (mSession.shaderLanguage == Session::ShaderLanguage::HLSL
+                            && member.numeric.matrix.column_count)
+                            restoreHlslMatrix(member.numeric, member.decorationFlags);
                     });
 
                 // glslang generates block_name.instance_name[N] instead of block_name[N]

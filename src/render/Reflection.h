@@ -20,6 +20,25 @@ struct UniformBlockMember
     std::span<const uint32_t> dimensions;
 };
 
+struct ShaderRecordElement
+{
+    uint32_t offset{};
+    Field::DataType dataType{};
+
+    bool operator==(const ShaderRecordElement &) const = default;
+};
+
+struct ShaderRecordLayout
+{
+    uint32_t size{};
+    std::vector<ShaderRecordElement> elements;
+
+    bool operator==(const ShaderRecordLayout &) const = default;
+};
+
+ShaderRecordLayout getShaderRecordLayout(
+    const SpvReflectBlockVariable &block);
+
 class Reflection
 {
 public:
@@ -124,13 +143,8 @@ bool isBuiltIn(const SpvReflectInterfaceVariable &variable);
 uint32_t getBindingArraySize(const SpvReflectBindingArrayTraits &array);
 SpvReflectShaderStageFlagBits getShaderStage(Shader::ShaderType shaderType);
 QString getBufferBlockTypeName(const SpvReflectBlockVariable &block);
-Field::DataType getBufferMemberDataType(
-    const SpvReflectBlockVariable &variable);
-int getBufferMemberColumnCount(const SpvReflectBlockVariable &variable);
-int getBufferMemberRowCount(const SpvReflectBlockVariable &variable);
-int getBufferMemberColumnStride(const SpvReflectBlockVariable &variable);
-int getBufferMemberArraySize(const SpvReflectBlockVariable &variable);
-int getBufferMemberArrayStride(const SpvReflectBlockVariable &variable);
+void restoreHlslMatrix(SpvReflectNumericTraits &numeric,
+    SpvReflectDecorationFlags &flags);
 
 QString getJsonString(const Reflection &reflection);
 

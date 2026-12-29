@@ -23,7 +23,12 @@ namespace {
 
     uint32_t getTypeSize(D3D12_SHADER_TYPE_DESC typeDesc)
     {
-        return getTypeSize(typeDesc.Type) * typeDesc.Rows * typeDesc.Columns;
+        const auto scalar = getTypeSize(typeDesc.Type);
+        if (typeDesc.Class == D3D_SVC_MATRIX_ROWS)
+            return (typeDesc.Rows - 1) * 16 + typeDesc.Columns * scalar;
+        if (typeDesc.Class == D3D_SVC_MATRIX_COLUMNS)
+            return (typeDesc.Columns - 1) * 16 + typeDesc.Rows * scalar;
+        return scalar * typeDesc.Rows * typeDesc.Columns;
     }
 
     SpvReflectTypeFlags getTypeFlags(const D3D12_SHADER_TYPE_DESC &typeDesc)
