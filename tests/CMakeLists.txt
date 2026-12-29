@@ -23,6 +23,7 @@ endfunction()
 
 function(add_renderer_tests renderer)
     add_gpupad_test(${renderer} libraries Libraries)
+    add_gpupad_test(${renderer} transform Transform)
     add_gpupad_test(${renderer} inspector-timings Timings)
     add_gpupad_test(${renderer} buffer-copy "Buffer copy")
     add_gpupad_test(${renderer} expressions Expressions)
