@@ -4,7 +4,6 @@
 #include <QHash>
 #include <QObject>
 #include <QJSEngine>
-#include <QDir>
 #include <QJSValue>
 #include <QMap>
 #include <QSet>
@@ -26,12 +25,9 @@ class ScriptEngine final : public QObject
     Q_OBJECT
 public:
     static void resetFirstError(ItemId itemId);
-    static ScriptEnginePtr make(const QString &actionId,
-        const QString &mainScriptFileName, QThread *thread = nullptr,
+    static ScriptEnginePtr make(QThread *thread = nullptr,
         QObject *parent = nullptr);
-    static ScriptEnginePtr make(const QDir &basePath, QThread *thread = nullptr,
-        QObject *parent = nullptr);
-    static ScriptEnginePtr make(const QString &basePath) = delete;
+    static ScriptEnginePtr makeAction(const QString &id, const QString &fileName);
     ~ScriptEngine();
 
     [[nodiscard]] std::shared_ptr<void> beginSettingFirstError(ItemId itemId);
@@ -77,7 +73,7 @@ public:
     QJSEngine &jsEngine();
 
     const QString &actionId() const { return mActionId; }
-    const QString &mainScriptFileName() const { return mMainScriptFileName; }
+    void evaluateAction(const QString &source, const QString &fileName);
     AppScriptObject &appScriptObject() { return *mAppScriptObject; }
 
     void setGlobal(const QString &name, QJSValue value);
@@ -110,7 +106,7 @@ private:
     };
 
     ScriptEngine(QObject *parent);
-    void initialize(const ScriptEnginePtr &self, const QDir &basePath);
+    void initialize(const ScriptEnginePtr &self);
     [[nodiscard]] std::shared_ptr<void> registerRunning();
     QJSValue evaluateExpression(const QString &source);
     void outputError(const QJSValue &result, ItemId itemId);
@@ -118,7 +114,6 @@ private:
     const Bindings *mDispatchBindings{};
     std::array<uint32_t, 3> mLocalSize{};
     QString mActionId;
-    QString mMainScriptFileName;
     MessageList mMessages;
     QJSEngine *mJsEngine{};
     QJSValue mMakeItemLookup;

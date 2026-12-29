@@ -49,7 +49,7 @@ class AppScriptObject final : public QObject
     Q_PROPERTY(
         QJsonObject mediaEncoderFormats READ mediaEncoderFormats CONSTANT)
 public:
-    AppScriptObject(const ScriptEnginePtr &enginePtr, const QDir &basePath);
+    explicit AppScriptObject(const ScriptEnginePtr &enginePtr);
     ~AppScriptObject();
 
     QJSValue currentItem();
@@ -82,6 +82,7 @@ public:
 
     Q_INVOKABLE bool isUntitled(QString fileName);
     Q_INVOKABLE QString getFileTitle(QString fileName);
+    Q_INVOKABLE QString resolveSessionPath(const QString &path) const;
     Q_INVOKABLE QJSValue openFileDialog(QString pattern = "");
     Q_INVOKABLE QJSValue saveFileDialog(QString pattern = "");
     Q_INVOKABLE QJSValue openEditor(QString fileName);
@@ -113,7 +114,6 @@ public:
     Q_INVOKABLE void closeSession();
     Q_INVOKABLE QJSValue processShader(QString fileName, QString processType);
 
-    const QDir &basePath() const { return mBasePath; }
     QString getAbsolutePath(const QString &fileName) const;
     bool isPathAccessible(const QString &path);
     bool verifyPathAccess(const QString &path);
@@ -168,11 +168,12 @@ private:
     void handleEvaluationModeChanged(EvaluationMode evaluationMode);
     void handleFrameChanged(int frame);
     void handleTimeChanged(double time);
+    QString baseDirectory() const;
     QJSValue enumerate(QString pattern, bool directories);
     QJSValue tryGetEditorObject(const QString &fileName);
     QJSValue getEditorObject(const QString &fileName);
     QJSValue showFileDialog(QString pattern, FileDialog::Options options);
-    QString findJsLibrary(QString name, const QList<QDir> &libDirs);
+    QString findJsLibrary(const QString &name, const QList<QDir> &libDirs);
     QJSValue loadJsLibrary(const QString &fileName);
     QJSValue loadNativeLibrary(QString name, QList<QDir> libDirs);
     bool getBinaryData(const QJSValue &data, QByteArray *binary);
@@ -251,7 +252,7 @@ private:
 
     WeakScriptEnginePtr mEnginePtr;
     QJSEngine *mJsEngine{ };
-    QDir mBasePath;
+    QString mActionDirectory;
     QStringList mApplicationDirectoryPaths;
     MouseScriptObject *mMouseScriptObject{ };
     KeyboardScriptObject *mKeyboardScriptObject{ };
@@ -262,7 +263,7 @@ private:
     QJSValue mKeyboardProperty;
     QJSValue mWebProperty;
     QJSValue mDateProperty;
-    QString mLibraryWorkingDirectory;
+    QString mLibraryBaseDirectory;
     QMap<QString, QString> mResolvedLibraries;
     QMap<QString, QJSValue> mLoadedLibraries;
     QObject *mMainThreadObject{ };

@@ -163,12 +163,8 @@ QmlView::QmlView(QString fileName, QScriptEnginePtr enginePtr, QWidget *parent)
         return true;
     }();
 
-    if (!mEnginePtr) {
-        const auto basePath = fileName.endsWith(".md", Qt::CaseInsensitive)
-            ? QFileInfo(fileName).absoluteDir()
-            : QDir(fileName);
-        mEnginePtr = ScriptEngine::make(basePath, thread(), this);
-    }
+    if (!mEnginePtr)
+        mEnginePtr = ScriptEngine::make(thread(), this);
     if (fileName.endsWith(".md", Qt::CaseInsensitive)) {
         mEnginePtr->jsEngine().globalObject().setProperty("markdownFileName",
             fileName);

@@ -65,7 +65,7 @@ MessageList CustomAction::apply()
 {
     mScriptEngine.reset();
 
-    mScriptEngine = ScriptEngine::make(objectName(), mFilePath);
+    mScriptEngine = ScriptEngine::makeAction(objectName(), mFilePath);
 
     applyInEngine(*mScriptEngine);
 
@@ -83,7 +83,7 @@ void CustomAction::applyInEngine(ScriptEngine &scriptEngine) const
 {
     auto source = QString();
     if (Singletons::fileCache().getSource(mFilePath, &source))
-        scriptEngine.evaluateScript(source, mFilePath);
+        scriptEngine.evaluateAction(source, mFilePath);
 }
 
 //-------------------------------------------------------------------------

@@ -80,7 +80,6 @@ int showNotSavedDialog(QWidget *parent, const QString &fileName);
 bool showSavingFailedMessage(QWidget *parent, const QString &fileName);
 void showCopyingSessionFailedMessage(QWidget *parent);
 std::optional<QDir> getInstallDirectory(const QString &dirName);
-std::optional<QDir> getWorkingDirectory(const QString &dirName);
 std::optional<QDir> getUserDirectory(const QString &dirName);
 QList<QDir> getApplicationDirectories(const QString &dirName);
 QFileInfoList enumerateApplicationPaths(const QString &dirName,

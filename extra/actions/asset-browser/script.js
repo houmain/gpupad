@@ -116,12 +116,5 @@ class AssetBrowser {
 }
 
 this.script = new AssetBrowser()
-for (const directory of app.assetDirectories("actions")) {
-  const uiFiles = app.enumerateFiles(directory + "/asset-browser/ui.qml")
-  if (uiFiles.length) {
-    const editor = app.openEditor(uiFiles[0])
-    editor.title = "Asset Browser"
-    this.script.editor = editor
-    break
-  }
-}
+this.script.editor = app.openEditor("ui.qml")
+this.script.editor.title = "Asset Browser"

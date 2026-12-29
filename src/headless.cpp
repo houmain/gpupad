@@ -179,9 +179,6 @@ int runHeadless(QApplication &app, const QString &instanceId)
                 if (!synchronizeLogic.loadSession(
                         fileName, strict, &errorMessage))
                     return loadingFileFailed(fileName, errorMessage);
-                // Session loading changes cwd for the GUI. Keep headless output
-                // paths relative to the directory from which it was invoked.
-                QDir::setCurrent(workingDirectory.path());
             } else if (FileDialog::isScriptFileName(fileName)
                 && singletons.fileCache().getSource(fileName, &source)) {
                 singletons.defaultScriptEngine().evaluateScript(source,

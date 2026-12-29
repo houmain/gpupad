@@ -12,8 +12,7 @@ ScriptSession::ScriptSession(IScriptRenderSession *renderSession,
     , mRenderSession(*renderSession)
 {
     const auto globals = Singletons::scriptGlobals();
-    mScriptEngine =
-        ScriptEngine::make(QDir::current(), mRenderSession.renderThread());
+    mScriptEngine = ScriptEngine::make(mRenderSession.renderThread());
     const auto setGlobals = [engine = mScriptEngine, globals]() {
         for (auto it = globals.cbegin(); it != globals.cend(); ++it)
             engine->setGlobal(it.key(), it.value());

@@ -72,28 +72,34 @@ void ScriptEngine::resetFirstError(ItemId itemId)
     gFirstError.remove(itemId);
 }
 
-ScriptEnginePtr ScriptEngine::make(const QString &actionId,
-    const QString &mainScriptFileName, QThread *thread, QObject *parent)
+ScriptEnginePtr ScriptEngine::makeAction(const QString &id,
+    const QString &fileName)
 {
-    const auto basePath = QFileInfo(mainScriptFileName).absoluteDir();
-    auto engine = make(basePath, thread, parent);
-    engine->mActionId = actionId;
-    engine->mMainScriptFileName = mainScriptFileName;
+    auto engine = make();
+    engine->mActionId = id;
+    engine->mAppScriptObject->mActionDirectory = QFileInfo(fileName).absolutePath();
     return engine;
 }
 
-ScriptEnginePtr ScriptEngine::make(const QDir &basePath, QThread *thread,
-    QObject *parent)
+void ScriptEngine::evaluateAction(const QString &source, const QString &fileName)
+{
+    // callAction can run a different action in the caller's engine.
+    const auto guard = QScopedValueRollback(mAppScriptObject->mActionDirectory,
+        QFileInfo(fileName).absolutePath());
+    evaluateScript(source, fileName);
+}
+
+ScriptEnginePtr ScriptEngine::make(QThread *thread, QObject *parent)
 {
     auto engine = ScriptEnginePtr(new ScriptEngine(parent));
     if (thread && thread != QThread::currentThread()) {
         engine->moveToThread(thread);
         QMetaObject::invokeMethod(
             engine.get(),
-            [engine, basePath]() { engine->initialize(engine, basePath); },
+            [engine]() { engine->initialize(engine); },
             Qt::BlockingQueuedConnection);
     } else {
-        engine->initialize(engine, basePath);
+        engine->initialize(engine);
     }
     return engine;
 }
@@ -104,7 +110,7 @@ ScriptEngine::ScriptEngine(QObject *parent)
 {
 }
 
-void ScriptEngine::initialize(const ScriptEnginePtr &self, const QDir &basePath)
+void ScriptEngine::initialize(const ScriptEnginePtr &self)
 {
 #if defined(QMLVIEW_ENABLED)
     // make a QmlEngine which can be shared with QmlViews
@@ -131,7 +137,7 @@ void ScriptEngine::initialize(const ScriptEnginePtr &self, const QDir &basePath)
     mExpressionArguments = { mMakeItemLookup.call({ 0 }) };
     Q_ASSERT(mExpressionArguments.first().isCallable());
 
-    mAppScriptObject = new AppScriptObject(self, basePath);
+    mAppScriptObject = new AppScriptObject(self);
     setGlobal("app", mAppScriptObject);
 }
 

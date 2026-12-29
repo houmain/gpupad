@@ -10,6 +10,7 @@
 #include <QTextStream>
 
 namespace {
+    const auto launchDirectory = QDir::current();
     const auto UntitledTag = QStringLiteral("/UT/");
     const auto SessionFileExtension = QStringLiteral("gpjs");
     const auto ShaderFileExtensions = { "glsl", "hlsl", "slang", "vs", "fs",
@@ -485,21 +486,6 @@ std::optional<QDir> getInstallDirectory(const QString &dirName)
     return std::nullopt;
 }
 
-std::optional<QDir> getWorkingDirectory(const QString &dirName)
-{
-    const auto currentDir = QDir::current();
-    const auto searchPaths = std::initializer_list<QDir>{
-        // also search for extra folder (to simplify development)
-        currentDir.filePath("extra"),
-        currentDir.path(),
-    };
-    for (const auto &path : searchPaths)
-        if (path.exists(dirName))
-            return QDir::cleanPath(path.filePath(dirName));
-
-    return std::nullopt;
-}
-
 std::optional<QDir> getUserDirectory(const QString &dirName)
 {
     auto config =
@@ -522,8 +508,17 @@ std::optional<QDir> getAssetsRepositoryDirectory(QString dirName)
 QList<QDir> getApplicationDirectories(const QString &dirName)
 {
     auto result = QList<QDir>{ };
+    const auto current = QDir::current();
+    for (const auto &root : { current, launchDirectory }) {
+        for (const auto &path : { root.filePath("extra"), root.path() }) {
+            const auto directory = QDir(path).filePath(dirName);
+            if (QFileInfo(directory).isDir())
+                result.append(directory);
+        }
+        if (current == launchDirectory)
+            break;
+    }
     for (const auto &path : {
-             getWorkingDirectory(dirName),
              getUserDirectory(dirName),
              getAssetsRepositoryDirectory(dirName),
              getInstallDirectory(dirName),

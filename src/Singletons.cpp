@@ -234,7 +234,7 @@ Singletons::Singletons(QMainWindow *window)
     QObject::connect(&fileCache(), &FileCache::mediaRequested, &mediaManager(),
         &MediaManager::handleMediaRequested, Qt::QueuedConnection);
 
-    mDefaultScriptEngine = ScriptEngine::make(QDir::current());
+    mDefaultScriptEngine = ScriptEngine::make();
 }
 
 Singletons::~Singletons()

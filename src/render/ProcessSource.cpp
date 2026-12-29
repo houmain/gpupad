@@ -219,8 +219,7 @@ void ProcessSource::validate()
     if (mShader) {
         mShader->validate();
     } else if (mSourceType == SourceType::JavaScript) {
-        const auto basePath = QFileInfo(mFileName).absoluteDir();
-        auto scriptEngine = ScriptEngine::make(basePath);
+        auto scriptEngine = ScriptEngine::make();
         auto scriptSource = QString();
         Singletons::fileCache().getSource(mFileName, &scriptSource);
         scriptEngine->validateScript(scriptSource, mFileName);

@@ -28,10 +28,9 @@
 #include <cmath>
 
 namespace {
-    bool writeFile(QString fileName, const QByteArray &data,
+    bool writeFile(const QString &fileName, const QByteArray &data,
         QIODevice::OpenMode mode)
     {
-        fileName = toNativeCanonicalAbsoluteFilePath(fileName);
         if (FileDialog::isEmptyOrUntitled(fileName))
             return false;
 
@@ -93,17 +92,14 @@ namespace {
     }
 } // namespace
 
-AppScriptObject::AppScriptObject(const ScriptEnginePtr &enginePtr,
-    const QDir &basePath)
+AppScriptObject::AppScriptObject(const ScriptEnginePtr &enginePtr)
     : QObject(static_cast<QObject *>(enginePtr.get()))
     , mEnginePtr(enginePtr)
     , mJsEngine(&enginePtr->jsEngine())
-    , mBasePath(basePath)
     , mMouseScriptObject(new MouseScriptObject(*enginePtr, this))
     , mKeyboardScriptObject(new KeyboardScriptObject(this))
     , mWebScriptObject(new WebScriptObject(mJsEngine, this))
 {
-    Q_ASSERT(mBasePath.isAbsolute());
     for (const auto &directoryName :
         { SessionsDir, ScenesDir, ActionsDir, LibrariesDir, QmlDir }) {
         for (const auto &directory : getApplicationDirectories(directoryName)) {
@@ -202,11 +198,21 @@ QString AppScriptObject::getFileTitle(QString fileName)
     return FileDialog::getFileTitle(fileName);
 }
 
+QString AppScriptObject::resolveSessionPath(const QString &path) const
+{
+    return toNativeCanonicalAbsoluteFilePath(path);
+}
+
+QString AppScriptObject::baseDirectory() const
+{
+    return mActionDirectory.isEmpty() ? QDir::currentPath() : mActionDirectory;
+}
+
 QString AppScriptObject::getAbsolutePath(const QString &fileName) const
 {
     if (FileDialog::isEmptyOrUntitled(fileName))
         return fileName;
-    return toNativeCanonicalFilePath(mBasePath.filePath(fileName));
+    return toNativeCanonicalFilePath(QDir(baseDirectory()).filePath(fileName));
 }
 
 bool AppScriptObject::isPathAccessible(const QString &path)
@@ -215,13 +221,8 @@ bool AppScriptObject::isPathAccessible(const QString &path)
     if (canonicalPath.isEmpty())
         return false;
 
-    const auto currentSessionFile = sessionFileName();
-    const auto sessionDirectory =
-        canonicalAccessPath(FileDialog::isEmptyOrUntitled(currentSessionFile)
-                ? QDir::currentPath()
-                : QFileInfo(currentSessionFile).absolutePath());
-    if (!sessionDirectory.isEmpty()
-        && isWithinDirectory(canonicalPath, sessionDirectory))
+    const auto root = canonicalAccessPath(QDir::currentPath());
+    if (!root.isEmpty() && isWithinDirectory(canonicalPath, root))
         return true;
 
     return std::any_of(mApplicationDirectoryPaths.cbegin(),
@@ -498,28 +499,30 @@ QJSValue AppScriptObject::getEditorObject(const QString &fileName)
 
 QJSValue AppScriptObject::loadLibrary(QString name)
 {
-    // The script base path is fixed per engine. The working directory affects
-    // search order and the session file determines which paths are accessible.
-    const auto workingDirectory = QDir::currentPath();
-    if (mLibraryWorkingDirectory != workingDirectory) {
-        mLibraryWorkingDirectory = workingDirectory;
+    const auto directory = baseDirectory();
+    if (mLibraryBaseDirectory != directory) {
+        mLibraryBaseDirectory = directory;
         mResolvedLibraries.clear();
     }
     if (const auto it = mResolvedLibraries.constFind(name);
         it != mResolvedLibraries.cend())
         return mLoadedLibraries.value(*it);
 
-    // search in script's base path and in libs
-    auto libDirs = QList<QDir>();
-    libDirs += mBasePath;
-    libDirs += getApplicationDirectories(LibrariesDir);
-
     const auto extension = FileDialog::getFileExtension(name);
+    auto libDirs = QList<QDir>();
     auto jsFileName = QString();
-    if (extension == "js")
-        jsFileName = findJsLibrary(name, libDirs);
-    else if (extension.isEmpty())
-        jsFileName = findJsLibrary(name + ".js", libDirs);
+    if (extension == "js") {
+        jsFileName = getAbsolutePath(name);
+    } else {
+        if (name.isEmpty() || QFileInfo(name).fileName() != name
+            || name == "." || name == "..") {
+            throwJsError("Local library paths must end in .js");
+            return QJSValue::UndefinedValue;
+        }
+        libDirs = getApplicationDirectories(LibrariesDir);
+        if (extension.isEmpty())
+            jsFileName = findJsLibrary(name, libDirs);
+    }
 
     // Aliases of the same JavaScript file share one module object.
     const auto cacheKey = jsFileName.isEmpty() ? name : jsFileName;
@@ -527,7 +530,7 @@ QJSValue AppScriptObject::loadLibrary(QString name)
     if (library.isUndefined()) {
         if (!jsFileName.isEmpty())
             library = loadJsLibrary(jsFileName);
-        else if (extension != "js")
+        else
             library = loadNativeLibrary(name, libDirs);
 
         if (library.isUndefined()) {
@@ -544,15 +547,12 @@ QJSValue AppScriptObject::loadLibrary(QString name)
     return library;
 }
 
-QString AppScriptObject::findJsLibrary(QString name, const QList<QDir> &libDirs)
+QString AppScriptObject::findJsLibrary(const QString &name, const QList<QDir> &libDirs)
 {
-    for (const auto &dir : std::as_const(libDirs)) {
-        auto candidates = QStringList{ name };
-        const auto fileInfo = QFileInfo(name);
-        if (fileInfo.path() == ".")
-            candidates += fileInfo.completeBaseName() + "/" + name;
-
-        for (const auto &candidate : std::as_const(candidates)) {
+    const auto file = name + ".js";
+    const auto candidates = QStringList{ file, name + "/" + file };
+    for (const auto &dir : libDirs) {
+        for (const auto &candidate : candidates) {
             if (dir.exists(candidate)) {
                 const auto fileName =
                     toNativeCanonicalFilePath(dir.filePath(candidate));
@@ -600,10 +600,6 @@ QJSValue AppScriptObject::loadJsLibrary(const QString &fileName)
 
 QJSValue AppScriptObject::loadNativeLibrary(QString name, QList<QDir> libDirs)
 {
-    if (QFileInfo(name).fileName() != name) {
-        throwJsError("Native library name must not contain a path");
-        return QJSValue::UndefinedValue;
-    }
     auto searchPaths = QStringList();
     for (const auto &dir : std::as_const(libDirs)) {
         if (isPathAccessible(dir.absolutePath()))
