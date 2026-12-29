@@ -459,17 +459,21 @@ ThemedPane {
               }
             }
 
-            Label {
-              Layout.fillWidth: true
-              visible: root.readmeText !== ""
-              text: root.readmeText
-              textFormat: Text.MarkdownText
-              wrapMode: Text.Wrap
-              onLinkActivated: link => Qt.openUrlExternally(link)
+            // Qt 6.12 can crash when reusing text nodes across Markdown documents.
+            Repeater {
+              model: root.readmeText ? [root.readmeText] : []
+              delegate: Label {
+                required property string modelData
+                Layout.fillWidth: true
+                text: modelData
+                textFormat: Text.MarkdownText
+                wrapMode: Text.Wrap
+                onLinkActivated: link => Qt.openUrlExternally(link)
 
-              HoverHandler {
-                cursorShape: parent.linkAt(point.position.x, point.position.y)
-                  ? Qt.PointingHandCursor : Qt.ArrowCursor
+                HoverHandler {
+                  cursorShape: parent.linkAt(point.position.x, point.position.y)
+                    ? Qt.PointingHandCursor : Qt.ArrowCursor
+                }
               }
             }
           }
