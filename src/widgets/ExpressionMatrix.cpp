@@ -78,76 +78,110 @@ namespace {
     };
 } // namespace
 
-ExpressionMatrix::ExpressionMatrix(QWidget *parent) : QTableWidget(parent)
+// Store only the authored expressions. An incomplete last column can be
+// displayed without adding expressions just by selecting the Binding.
+class ExpressionMatrix::Model final : public QAbstractTableModel
 {
+public:
+    using QAbstractTableModel::QAbstractTableModel;
+
+    int rowCount(const QModelIndex & = {}) const override { return rows; }
+    int columnCount(const QModelIndex & = {}) const override { return columns; }
+
+    Qt::ItemFlags flags(const QModelIndex &index) const override
+    {
+        return QAbstractTableModel::flags(index) | Qt::ItemIsEditable;
+    }
+
+    QVariant data(const QModelIndex &index, int role) const override
+    {
+        if (role == Qt::TextAlignmentRole)
+            return int(Qt::AlignLeft | Qt::AlignTop);
+        if (role == Qt::DisplayRole || role == Qt::EditRole)
+            return values.value(offset(index));
+        return {};
+    }
+
+    bool setData(const QModelIndex &index, const QVariant &value, int role) override
+    {
+        if (role != Qt::EditRole)
+            return false;
+        const auto i = offset(index);
+        auto text = value.toString().trimmed();
+        if (text.isEmpty())
+            text = "0";
+        if (values.value(i) == text)
+            return true;
+        while (values.size() <= i)
+            values.append("0");
+        values[i] = text;
+        Q_EMIT dataChanged(index, index);
+        return true;
+    }
+
+    void setGrid(int newColumns, const QStringList &newValues)
+    {
+        if (columns == newColumns && values == newValues)
+            return;
+        beginResetModel();
+        columns = std::clamp(newColumns, 1, MaxDimension);
+        values = newValues;
+        rows = std::clamp<int>(
+            1 + (values.size() - 1) / columns, 1, MaxDimension);
+        endResetModel();
+    }
+
+    int columns{ 1 };
+    int rows{ 1 };
+    QStringList values;
+
+private:
+    qsizetype offset(const QModelIndex &index) const
+    {
+        return index.column() * rows + index.row();
+    }
+};
+
+ExpressionMatrix::ExpressionMatrix(QWidget *parent)
+    : QTableView(parent)
+    , mModel(new Model(this))
+{
+    setModel(mModel);
+    setMinimumHeight(20 + frameWidth() * 2);
     setItemDelegate(new ExpressionItemDelegate(this));
-}
-
-void ExpressionMatrix::setRowCount(int rows)
-{
-    if (rows != rowCount()) {
-        QTableWidget::setRowCount(rows);
-        updateCells();
+    for (auto header : { horizontalHeader(), verticalHeader() }) {
+        header->hide();
+        header->setSectionResizeMode(QHeaderView::Stretch);
     }
+    horizontalHeader()->setMinimumSectionSize(40);
+    verticalHeader()->setMinimumSectionSize(20);
+    setHorizontalScrollMode(ScrollPerPixel);
+    setVerticalScrollMode(ScrollPerPixel);
+    connect(mModel, &Model::modelReset, this, [this]() {
+        setMinimumHeight(std::min(mModel->rowCount(), 4) * 20 + frameWidth() * 2);
+        Q_EMIT gridChanged();
+    });
+    connect(mModel, &Model::dataChanged, this, &ExpressionMatrix::gridChanged);
 }
 
-void ExpressionMatrix::setColumnCount(int columns)
+void ExpressionMatrix::setGrid(int columns, const QStringList &values)
 {
-    if (columns != columnCount()) {
-        QTableWidget::setColumnCount(columns);
-        updateCells();
-    }
+    mModel->setGrid(columns, values);
 }
 
-void ExpressionMatrix::setValues(QStringList values)
+void ExpressionMatrix::setValues(const QStringList &values)
 {
-    for (auto r = 0; r < rowCount(); ++r)
-        for (auto c = 0; c < columnCount(); ++c) {
-            const auto index = r * columnCount() + c;
-            const auto text = (index < values.size() ? values.at(index) : "0");
-            auto item = new QTableWidgetItem(text);
-            item->setTextAlignment(Qt::AlignLeft | Qt::AlignTop);
-            setItem(r, c, item);
-        }
+    setGrid(mModel->columns, values);
 }
 
-QStringList ExpressionMatrix::values() const
+const QStringList &ExpressionMatrix::values() const
 {
-    auto values = QStringList();
-    for (auto r = 0; r < rowCount(); ++r)
-        for (auto c = 0; c < columnCount(); ++c) {
-            auto value = (item(r, c) ? item(r, c)->text().trimmed() : "");
-            values.append(!value.isEmpty() ? value : "0");
-        }
-    return values;
-}
-
-void ExpressionMatrix::resizeEvent(QResizeEvent *event)
-{
-    QTableWidget::resizeEvent(event);
-    updateCells();
+    return mModel->values;
 }
 
 void ExpressionMatrix::focusInEvent(QFocusEvent *event)
 {
-    QTableWidget::focusInEvent(event);
+    QTableView::focusInEvent(event);
     if (currentIndex().isValid())
         edit(currentIndex());
-}
-
-void ExpressionMatrix::updateCells()
-{
-    if (rowCount() && columnCount()) {
-        setMinimumHeight(rowCount() * 20);
-        auto rowHeight = size().height() / rowCount();
-        for (auto i = 0; i < rowCount() - 1; ++i)
-            setRowHeight(i, rowHeight);
-        setRowHeight(rowCount() - 1, 0);
-
-        setMinimumWidth(columnCount() * 20);
-        auto columnWidth = size().width() / columnCount();
-        for (auto i = 0; i < columnCount() - 1; ++i)
-            setColumnWidth(i, columnWidth);
-        setColumnWidth(columnCount() - 1, 0);
-    }
 }

@@ -14,23 +14,20 @@ class QDataWidgetMapper;
 class BindingProperties final : public QWidget
 {
     Q_OBJECT
-    Q_PROPERTY(QStringList values READ values WRITE setValues NOTIFY
-            valuesChanged USER true)
+    Q_PROPERTY(QVariantMap editor READ editor WRITE setEditor USER true)
 public:
     explicit BindingProperties(PropertiesEditor *propertiesEditor);
     ~BindingProperties();
 
     void addMappings(QDataWidgetMapper &mapper);
     Binding::BindingType currentType() const;
-    Binding::Editor currentEditor() const;
     TextureKind currentTextureKind() const;
-    void setValues(const QStringList &values);
-    QStringList values() const;
-
-Q_SIGNALS:
-    void valuesChanged();
 
 private:
+    QVariantMap editor() const;
+    void setEditor(const QVariantMap &editor);
+    void updateGridControls();
+    void resizeGrid();
     void updateWidgets();
     int getTextureStride(QVariant textureId) const;
     int getBufferStride(QVariant blockId) const;
@@ -38,6 +35,4 @@ private:
 
     PropertiesEditor &mPropertiesEditor;
     Ui::BindingProperties *mUi;
-    QStringList mValues;
-    bool mSuspendSetValues{ };
 };

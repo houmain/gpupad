@@ -3,46 +3,13 @@
 #include "PropertiesEditor.h"
 #include "TextureData.h"
 #include "ui_BindingProperties.h"
+#include <QColorSpace>
+#include <QColorTransform>
 #include <QDataWidgetMapper>
+#include <QSignalBlocker>
 
 namespace {
-    int expressionColumns(Binding::Editor editor)
-    {
-        switch (editor) {
-        case Binding::Editor::Expression2x2:
-        case Binding::Editor::Expression3x2:
-        case Binding::Editor::Expression4x2: return 2;
-        case Binding::Editor::Expression2x3:
-        case Binding::Editor::Expression3x3:
-        case Binding::Editor::Expression4x3: return 3;
-        case Binding::Editor::Expression2x4:
-        case Binding::Editor::Expression3x4:
-        case Binding::Editor::Expression4x4: return 4;
-        default:                             return 1;
-        }
-    }
-
-    int expressionRows(Binding::Editor editor)
-    {
-        switch (editor) {
-        case Binding::Editor::Expression2x2:
-        case Binding::Editor::Expression2x3:
-        case Binding::Editor::Expression2x4:
-        case Binding::Editor::Expression2:   return 2;
-        case Binding::Editor::Expression3x2:
-        case Binding::Editor::Expression3x3:
-        case Binding::Editor::Expression3x4:
-        case Binding::Editor::Expression3:   return 3;
-        case Binding::Editor::Expression4x2:
-        case Binding::Editor::Expression4x3:
-        case Binding::Editor::Expression4x4:
-        case Binding::Editor::Expression4:
-        case Binding::Editor::Color:         return 4;
-        default:                             return 1;
-        }
-    }
-
-    QColor valuesToColor(const QStringList &values)
+    QColor valuesToColor(const QStringList &values, bool linear)
     {
         auto clamp = [](const auto &value) {
             return std::min(std::max(0.0, value.toDouble()), 1.0);
@@ -57,23 +24,23 @@ namespace {
             rgba.setBlueF(clamp(values[2]));
         if (values.size() > 3)
             rgba.setAlphaF(clamp(values[3]));
+        if (linear) {
+            static const auto toSrgb = QColorSpace(QColorSpace::SRgbLinear)
+                .transformationToColorSpace(QColorSpace::SRgb);
+            return toSrgb.map(rgba);
+        }
         return rgba;
     }
 
-    QStringList colorToValues(QColor color)
+    QStringList colorToValues(QColor color, bool linear)
     {
+        if (linear) {
+            static const auto toLinear = QColorSpace(QColorSpace::SRgb)
+                .transformationToColorSpace(QColorSpace::SRgbLinear);
+            color = toLinear.map(color);
+        }
         return { QString::number(color.redF()), QString::number(color.greenF()),
             QString::number(color.blueF()), QString::number(color.alphaF()) };
-    }
-
-    bool startsWith(const QStringList &a, const QStringList &b)
-    {
-        if (b.size() > a.size())
-            return false;
-        for (auto i = 0; i < b.size(); ++i)
-            if (a[i] != b[i])
-                return false;
-        return true;
     }
 } // namespace
 
@@ -85,35 +52,40 @@ BindingProperties::BindingProperties(PropertiesEditor *propertiesEditor)
     mUi->setupUi(this);
 
     fillComboBox<Binding::BindingType>(mUi->type);
+    mUi->editor->addItem(tr("Expressions"), "Expressions");
+    mUi->editor->addItem(tr("Color"), "Color");
+    mUi->colorSpace->addItem("sRGB", "sRGB");
+    mUi->colorSpace->addItem(tr("Linear"), "Linear");
 
-    fillComboBox<Binding::Editor>(mUi->editor,
-        {
-            { "Expression", Binding::Editor::Expression },
-            { "2 Expressions", Binding::Editor::Expression2 },
-            { "3 Expressions", Binding::Editor::Expression3 },
-            { "4 Expressions", Binding::Editor::Expression4 },
-            { "2x2 Expressions", Binding::Editor::Expression2x2 },
-            { "2x3 Expressions", Binding::Editor::Expression2x3 },
-            { "2x4 Expressions", Binding::Editor::Expression2x4 },
-            { "3x2 Expressions", Binding::Editor::Expression3x2 },
-            { "3x3 Expressions", Binding::Editor::Expression3x3 },
-            { "3x4 Expressions", Binding::Editor::Expression3x4 },
-            { "4x2 Expressions", Binding::Editor::Expression4x2 },
-            { "4x3 Expressions", Binding::Editor::Expression4x3 },
-            { "4x4 Expressions", Binding::Editor::Expression4x4 },
-            { "Color", Binding::Editor::Color },
+    for (auto spin : { mUi->rows, mUi->columns }) {
+        spin->setRange(1, ExpressionMatrix::MaxDimension);
+        spin->setKeyboardTracking(false);
+        spin->setFixedWidth(spin->fontMetrics().horizontalAdvance("00") + 24);
+        connect(spin, &QSpinBox::valueChanged, this, &BindingProperties::resizeGrid);
+    }
+    connect(mUi->expressions, &ExpressionMatrix::gridChanged,
+        this, &BindingProperties::updateGridControls);
+    connect(mUi->colorSpace, &DataComboBox::currentDataChanged, this,
+        [this](const QVariant &space) {
+            const auto rgb = colorToValues(mUi->color->color(), space == "Linear");
+            auto values = mUi->expressions->values();
+            for (auto i = 0; i < 3 && i < values.size(); ++i) {
+                auto numeric = false;
+                values[i].toDouble(&numeric);
+                if (numeric)
+                    values[i] = rgb[i];
+            }
+            const auto block = QSignalBlocker(mUi->expressions);
+            mUi->expressions->setValues(values);
         });
+    connect(mUi->color, &ColorPicker::colorChanged, this, [this](QColor color) {
+        mUi->expressions->setValues(colorToValues(color,
+            mUi->colorSpace->currentData() == "Linear"));
+    });
 
     connect(mUi->type, &DataComboBox::currentDataChanged, this,
         &BindingProperties::updateWidgets);
     connect(mUi->editor, &DataComboBox::currentDataChanged, this,
-        &BindingProperties::updateWidgets);
-    connect(mUi->expressions, &ExpressionMatrix::itemChanged,
-        [this]() { setValues(mUi->expressions->values()); });
-    connect(mUi->color, &ColorPicker::colorChanged,
-        [this](QColor color) { setValues(colorToValues(color)); });
-
-    connect(mUi->texture, &ReferenceComboBox::currentDataChanged, this,
         &BindingProperties::updateWidgets);
     connect(mUi->texture, &ReferenceComboBox::listRequired, [this]() {
         return mPropertiesEditor.getItemIds(Item::Type::Texture, true);
@@ -148,7 +120,6 @@ BindingProperties::BindingProperties(PropertiesEditor *propertiesEditor)
                 return mPropertiesEditor.getItemName(id.toInt());
             });
 
-
     updateWidgets();
 }
 
@@ -160,7 +131,6 @@ BindingProperties::~BindingProperties()
 void BindingProperties::addMappings(QDataWidgetMapper &mapper)
 {
     mapper.addMapping(mUi->type, SessionModel::BindingType);
-    mapper.addMapping(mUi->editor, SessionModel::BindingEditor);
     mapper.addMapping(mUi->texture, SessionModel::BindingTextureId);
     mapper.addMapping(mUi->buffer, SessionModel::BindingBufferId);
     mapper.addMapping(mUi->block, SessionModel::BindingBlockId);
@@ -175,7 +145,8 @@ void BindingProperties::addMappings(QDataWidgetMapper &mapper)
     mapper.addMapping(mUi->layer, SessionModel::BindingLayer);
     mapper.addMapping(mUi->sampler, SessionModel::BindingSamplerId);
     mapper.addMapping(mUi->subroutine, SessionModel::BindingSubroutine);
-    mapper.addMapping(this, SessionModel::BindingValues);
+    mapper.addMapping(this, SessionModel::BindingEditor);
+    mapper.addMapping(mUi->expressions, SessionModel::BindingValues);
     mapper.addMapping(mUi->imageFormat, SessionModel::BindingImageFormat);
     mapper.addMapping(mUi->name, SessionModel::Name);
 }
@@ -183,11 +154,6 @@ void BindingProperties::addMappings(QDataWidgetMapper &mapper)
 Binding::BindingType BindingProperties::currentType() const
 {
     return static_cast<Binding::BindingType>(mUi->type->currentData().toInt());
-}
-
-Binding::Editor BindingProperties::currentEditor() const
-{
-    return static_cast<Binding::Editor>(mUi->editor->currentData().toInt());
 }
 
 TextureKind BindingProperties::currentTextureKind() const
@@ -217,29 +183,55 @@ int BindingProperties::getBufferStride(QVariant bufferId) const
     return 0;
 }
 
-void BindingProperties::setValues(const QStringList &values)
+QVariantMap BindingProperties::editor() const
 {
-    if (mSuspendSetValues || mValues == values)
-        return;
-
-    // remember more values, to allow scrolling through dimensions without losing entries
-    if (values.empty() || !startsWith(mValues, values))
-        mValues = values;
-
-    Q_EMIT valuesChanged();
-
-    updateWidgets();
+    auto result = QVariantMap();
+    if (mUi->editor->currentData() == "Color") {
+        result["type"] = "Color";
+        if (mUi->colorSpace->currentData() == "Linear")
+            result["colorSpace"] = "Linear";
+        return result;
+    }
+    if (mUi->columns->value() != 1)
+        result["columns"] = mUi->columns->value();
+    return result;
 }
 
-QStringList BindingProperties::values() const
+void BindingProperties::setEditor(const QVariantMap &editor)
 {
-    return mUi->expressions->values();
+    mUi->editor->setCurrentData(
+        editor.value("type") == "Color" ? "Color" : "Expressions");
+    const auto blockSpace = QSignalBlocker(mUi->colorSpace);
+    mUi->colorSpace->setCurrentData(
+        editor.value("colorSpace") == "Linear" ? "Linear" : "sRGB");
+    mUi->expressions->setGrid(editor.value("columns", 1).toInt(),
+        mUi->expressions->values());
+    updateGridControls();
+}
+
+void BindingProperties::updateGridControls()
+{
+    const auto blockRows = QSignalBlocker(mUi->rows);
+    const auto blockColumns = QSignalBlocker(mUi->columns);
+    const auto blockColor = QSignalBlocker(mUi->color);
+    mUi->rows->setValue(mUi->expressions->model()->rowCount());
+    mUi->columns->setValue(mUi->expressions->model()->columnCount());
+    mUi->color->setColor(valuesToColor(mUi->expressions->values(),
+        mUi->colorSpace->currentData() == "Linear"));
+}
+
+void BindingProperties::resizeGrid()
+{
+    const auto rows = mUi->rows->value();
+    const auto columns = mUi->columns->value();
+    auto values = mUi->expressions->values();
+    values.resize(rows * columns, QStringLiteral("0"));
+    mUi->expressions->setGrid(columns, values);
 }
 
 void BindingProperties::updateWidgets()
 {
     const auto type = currentType();
-    const auto editor = currentEditor();
     const auto uniform = (type == Binding::BindingType::Uniform);
     const auto texture = (type == Binding::BindingType::Texture);
     const auto sampler = (type == Binding::BindingType::Sampler);
@@ -247,22 +239,20 @@ void BindingProperties::updateWidgets()
     const auto textureBuffer = (type == Binding::BindingType::TextureBuffer);
     const auto buffer = (type == Binding::BindingType::Buffer);
     const auto block = (type == Binding::BindingType::BufferBlock);
-    const auto color = (type == Binding::BindingType::Uniform
-        && editor == Binding::Editor::Color);
+    const auto color = uniform && mUi->editor->currentData() == "Color";
     const auto subroutine = (type == Binding::BindingType::Subroutine);
     const auto accelerationStructure =
         (type == Binding::BindingType::AccelerationStructure);
 
-    mSuspendSetValues = true;
-
-    setFormVisibility(mUi->formLayout, mUi->labelEditor, mUi->editor, uniform);
+    setFormVisibility(mUi->formLayout, mUi->labelEditor, mUi->editorPanel, uniform);
+    mUi->rows->setVisible(!color);
+    mUi->times->setVisible(!color);
+    mUi->columns->setVisible(!color);
     setFormVisibility(mUi->formLayout, mUi->labelExpressions, mUi->expressions,
         uniform && !color);
+    setFormVisibility(mUi->formLayout, mUi->labelColorSpace, mUi->colorSpace,
+        color);
     setFormVisibility(mUi->formLayout, mUi->labelColor, mUi->color, color);
-    mUi->expressions->setColumnCount(expressionColumns(editor));
-    mUi->expressions->setRowCount(expressionRows(editor));
-    mUi->color->setColor(valuesToColor(mValues));
-    mUi->expressions->setValues(mValues);
 
     setFormVisibility(mUi->formLayout, mUi->labelTexture, mUi->texture,
         image || texture);
@@ -295,8 +285,6 @@ void BindingProperties::updateWidgets()
 
     setFormVisibility(mUi->formLayout, mUi->labelSubroutine, mUi->subroutine,
         subroutine);
-
-    mSuspendSetValues = false;
 }
 
 void BindingProperties::filterImageFormats(int stride)

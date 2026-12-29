@@ -289,9 +289,5 @@ inline JsonValue toJsonValue(const QColor &v)
 template <>
 inline JsonValue toJsonValue(const QVariantMap &v)
 {
-    auto object = JsonObject();
-    for (auto it = v.constBegin(); it != v.constEnd(); ++it)
-        object[jsonKey(it.key())] = it.value().toString();
-
-    return object;
+    return jsonFromVariant(v);
 }

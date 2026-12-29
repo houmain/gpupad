@@ -184,11 +184,10 @@ struct Sampler : Item
 struct Binding : Item
 {
     using BindingType = ItemEnums::BindingType;
-    using Editor = ItemEnums::BindingEditor;
     using ImageFormat = ItemEnums::ImageBindingFormat;
 
     BindingType bindingType{ BindingType::Uniform };
-    Editor editor{ Editor::Expression };
+    QVariantMap editor;
     QStringList values{ "0" };
     ItemId textureId{ };
     ItemId samplerId{ };

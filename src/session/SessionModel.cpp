@@ -1111,7 +1111,8 @@ bool SessionModel::shouldSerializeColumn(const Item &item,
             == Binding::BindingType::AccelerationStructure);
         result &= (column != BindingBindingSetId
             || binding.bindingType == Binding::BindingType::BindingSet);
-        result &= (column != BindingEditor || uniform);
+        result &= (column != BindingEditor
+            || (uniform && !binding.editor.isEmpty()));
         result &= (column != BindingValues || uniform);
         result &= (column != BindingTextureId || image || texture);
         result &= (column != BindingSamplerId || texture || sampler);

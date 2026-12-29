@@ -1,22 +1,27 @@
 #pragma once
 
-#include <QTableWidget>
+#include <QTableView>
 
-class ExpressionMatrix final : public QTableWidget
+class ExpressionMatrix final : public QTableView
 {
     Q_OBJECT
+    Q_PROPERTY(QStringList values READ values WRITE setValues USER true)
 public:
+    static constexpr int MaxDimension = 128;
+
     explicit ExpressionMatrix(QWidget *parent = nullptr);
 
-    void setRowCount(int rows);
-    void setColumnCount(int columns);
-    void setValues(QStringList values);
-    QStringList values() const;
+    void setGrid(int columns, const QStringList &values);
+    void setValues(const QStringList &values);
+    const QStringList &values() const;
+
+Q_SIGNALS:
+    void gridChanged();
 
 protected:
-    void resizeEvent(QResizeEvent *event) override;
     void focusInEvent(QFocusEvent *event) override;
 
 private:
-    void updateCells();
+    class Model;
+    Model *mModel;
 };

@@ -274,24 +274,6 @@ namespace ItemEnums {
     };
     Q_ENUM_NS(ComparisonFunc)
 
-    enum BindingEditor {
-        Expression,
-        Expression2,
-        Expression3,
-        Expression4,
-        Expression2x2,
-        Expression2x3,
-        Expression2x4,
-        Expression3x2,
-        Expression3x3,
-        Expression3x4,
-        Expression4x2,
-        Expression4x3,
-        Expression4x4,
-        Color
-    };
-    Q_ENUM_NS(BindingEditor)
-
     enum ImageBindingFormat {
         Internal = 0, // GL_NONE
 

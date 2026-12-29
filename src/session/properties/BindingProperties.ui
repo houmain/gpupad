@@ -59,7 +59,49 @@
       </widget>
      </item>
      <item row="2" column="1">
-      <widget class="DataComboBox" name="editor"/>
+      <widget class="QWidget" name="editorPanel" native="true">
+       <layout class="QHBoxLayout" name="editorLayout" stretch="1,0,0,0">
+        <property name="spacing"><number>3</number></property>
+        <property name="leftMargin"><number>0</number></property>
+        <property name="topMargin"><number>0</number></property>
+        <property name="rightMargin"><number>0</number></property>
+        <property name="bottomMargin"><number>0</number></property>
+        <item>
+         <widget class="DataComboBox" name="editor"/>
+        </item>
+        <item>
+         <widget class="QSpinBox" name="rows">
+          <property name="toolTip"><string>Rows</string></property>
+          <property name="accessibleName"><string>Rows</string></property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QLabel" name="times">
+          <property name="text"><string>×</string></property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QSpinBox" name="columns">
+          <property name="toolTip"><string>Columns</string></property>
+          <property name="accessibleName"><string>Columns</string></property>
+         </widget>
+        </item>
+       </layout>
+      </widget>
+     </item>
+     <item row="19" column="0">
+      <widget class="QLabel" name="labelColorSpace">
+       <property name="text">
+        <string>Space</string>
+       </property>
+      </widget>
+     </item>
+     <item row="19" column="1">
+      <widget class="DataComboBox" name="colorSpace">
+       <property name="toolTip">
+        <string>Convert the Uniform RGB values to this color space</string>
+       </property>
+      </widget>
      </item>
      <item row="3" column="0">
       <widget class="QLabel" name="labelTexture">
@@ -195,15 +237,6 @@
      </item>
      <item row="15" column="1">
       <widget class="ExpressionMatrix" name="expressions">
-       <property name="verticalScrollBarPolicy">
-        <enum>Qt::ScrollBarAlwaysOff</enum>
-       </property>
-       <property name="horizontalScrollBarPolicy">
-        <enum>Qt::ScrollBarAlwaysOff</enum>
-       </property>
-       <property name="autoScroll">
-        <bool>false</bool>
-       </property>
        <property name="editTriggers">
         <set>QAbstractItemView::CurrentChanged</set>
        </property>
@@ -213,21 +246,6 @@
        <property name="gridStyle">
         <enum>Qt::DotLine</enum>
        </property>
-       <attribute name="horizontalHeaderVisible">
-        <bool>false</bool>
-       </attribute>
-       <attribute name="horizontalHeaderMinimumSectionSize">
-        <number>1</number>
-       </attribute>
-       <attribute name="horizontalHeaderStretchLastSection">
-        <bool>true</bool>
-       </attribute>
-       <attribute name="verticalHeaderVisible">
-        <bool>false</bool>
-       </attribute>
-       <attribute name="verticalHeaderStretchLastSection">
-        <bool>true</bool>
-       </attribute>
       </widget>
      </item>
      <item row="16" column="0">
@@ -301,7 +319,7 @@
   </customwidget>
   <customwidget>
    <class>ExpressionMatrix</class>
-   <extends>QTableWidget</extends>
+   <extends>QTableView</extends>
    <header>widgets//ExpressionMatrix.h</header>
   </customwidget>
   <customwidget>
