@@ -192,7 +192,10 @@ set(SOURCES
   src/widgets/ExpressionEditor.cpp
   src/widgets/ExpressionLineEdit.cpp
   src/widgets/ExpressionMatrix.cpp
+  src/widgets/FunctionDescription.cpp
   src/widgets/FunctionEditor.cpp
+  src/widgets/ItemPropertySelector.cpp
+  src/widgets/UniformEditor.h
   src/widgets/WindowWidget.cpp
   src/widgets/ReferenceComboBox.cpp)
 

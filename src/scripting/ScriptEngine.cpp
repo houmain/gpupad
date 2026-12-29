@@ -424,23 +424,10 @@ QJSValue ScriptEngine::item(const QString &name, int scriptId)
         if (const auto id = mDispatchBindings->findBindingId(name))
             return reference(id);
 
-    // Search backwards from the current item, descending only into inline Groups.
-    const auto find = [&](auto &self, const Item &parent, qsizetype end) -> ItemId {
-        while (end > 0) {
-            const auto &child = *parent.items[--end];
-            if (const auto group = castItem<Group>(child); group && group->inlineScope)
-                if (const auto id = self(self, child, child.items.size()))
-                    return id;
-            if (child.name == name)
-                return child.id;
-        }
-        return {};
-    };
-    for (auto pos = origin; pos && pos->parent; pos = pos->parent) {
-        const auto &parent = *pos->parent;
-        if (const auto id = find(find, parent, parent.items.indexOf(pos)))
-            return reference(id);
-    }
+    if (const auto item = findItemInScope(origin,
+            [&](const Item &item) { return item.name == name; }))
+        return reference(item->id);
+
     app.throwJsError(QStringLiteral("No item named '%1' in scope").arg(name));
     return {};
 }

@@ -7,6 +7,7 @@
 #include "FileDialog.h"
 #include "../SessionModel.h"
 #include "Settings.h"
+#include "scripting/ScriptEngine.h"
 #include "Singletons.h"
 #include "SynchronizeLogic.h"
 #include "TextureProperties.h"
@@ -554,6 +555,9 @@ void PropertiesEditor::addMappings(const QModelIndex &index,
         map(mInstanceProperties->name, SessionModel::Name);
         map(mInstanceProperties->geometrySet,
             SessionModel::InstanceGeometrySetId);
+        mInstanceProperties->transform->setContext("mat4",
+            Singletons::defaultScriptEngine().sessionLibrarySources(mModel.sessionItem().libraries),
+            mModel.getItem(index));
         map(mInstanceProperties->transform, SessionModel::InstanceTransform);
         map(mInstanceProperties->shaderInstanceId,
             SessionModel::InstanceShaderInstanceId);

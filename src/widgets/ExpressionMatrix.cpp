@@ -159,24 +159,13 @@ ExpressionMatrix::ExpressionMatrix(QWidget *parent)
     setVerticalScrollMode(ScrollPerPixel);
     connect(mModel, &Model::modelReset, this, [this]() {
         setMinimumHeight(std::min(mModel->rowCount(), 4) * 20 + frameWidth() * 2);
-        Q_EMIT gridChanged();
     });
-    connect(mModel, &Model::dataChanged, this, &ExpressionMatrix::gridChanged);
+    connect(mModel, &Model::dataChanged, this, [this] { Q_EMIT valuesEdited(mModel->values); });
 }
 
 void ExpressionMatrix::setGrid(int columns, const QStringList &values)
 {
     mModel->setGrid(columns, values);
-}
-
-void ExpressionMatrix::setValues(const QStringList &values)
-{
-    setGrid(mModel->columns, values);
-}
-
-const QStringList &ExpressionMatrix::values() const
-{
-    return mModel->values;
 }
 
 void ExpressionMatrix::focusInEvent(QFocusEvent *event)

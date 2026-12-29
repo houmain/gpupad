@@ -1,93 +1,23 @@
 #include "FunctionEditor.h"
 #include "ExpressionLineEdit.h"
+#include <QActionGroup>
 #include <QComboBox>
 #include <QFormLayout>
 #include <QHBoxLayout>
-#include <QLabel>
 #include <QMenu>
 #include <QPainter>
-#include <QRegularExpression>
 #include <QToolButton>
 
-namespace {
-    // Split only top-level commas. Leave unsupported or incomplete expressions
-    // in the regular expression grid instead of guessing at argument boundaries.
-    bool splitList(const QString &text, qsizetype start, QStringList &arguments)
-    {
-        const auto end = text.size() - 1;
-        auto closing = QString();
-        auto quote = QChar();
-        for (auto i = start; i < end; ++i) {
-            const auto c = text[i];
-            if (!quote.isNull()) {
-                if (c == '\\')
-                    ++i;
-                else if (c == quote)
-                    quote = QChar();
-                continue;
-            }
-            if (c == '"' || c == '\'' || c == '`') {
-                quote = c;
-            } else if (c == '/') {
-                const auto next = text[i + 1];
-                if (next == '/')
-                    return false;
-                if (next == '*') {
-                    i = text.indexOf("*/", i + 2);
-                    if (i < 0)
-                        return false;
-                    ++i;
-                } else {
-                    // Division is common in expressions. Do not split regex literals.
-                    auto prev = i;
-                    while (prev > start && text[prev - 1].isSpace())
-                        --prev;
-                    if (prev == start || (!text[prev - 1].isLetterOrNumber()
-                            && !QStringLiteral(")]_$").contains(text[prev - 1])))
-                        return false;
-                }
-            } else if (c == '(' || c == '[' || c == '{') {
-                closing += c == '(' ? ')' : c == '[' ? ']' : '}';
-            } else if (c == ')' || c == ']' || c == '}') {
-                if (closing.isEmpty() || closing.back() != c)
-                    return false;
-                closing.chop(1);
-            } else if (c == ',' && closing.isEmpty()) {
-                arguments.append(text.mid(start, i - start).trimmed());
-                start = i + 1;
-            }
-        }
-        const auto last = text.mid(start, end - start).trimmed();
-        if (!last.isEmpty())
-            arguments.append(last);
-        return closing.isEmpty() && quote.isNull();
-    }
-
-    bool splitCall(const QString &source, QString &name, QStringList &arguments)
-    {
-        const auto text = source.trimmed();
-        const auto open = text.indexOf('(');
-        if (open <= 0 || !text.endsWith(')'))
-            return false;
-        name = text.left(open).trimmed();
-        return splitList(text, open + 1, arguments);
-    }
-
-    QStringList arrayComponents(const QString &expression)
-    {
-        const auto text = expression.trimmed();
-        auto parts = QStringList();
-        if (!text.startsWith('[') || !text.endsWith(']')
-            || !splitList(text, 1, parts) || parts.size() < 2 || parts.size() > 4)
-            return {};
-        for (const auto &part : std::as_const(parts))
-            if (part.isEmpty() || part.startsWith("...") || part.startsWith('['))
-                return {};
-        return parts;
-    }
-}
-
 using FunctionMap = QMap<QString, FunctionDescription>;
+
+static QStringList functionNames(const FunctionMap &functions, const QStringList &types)
+{
+    auto names = QStringList();
+    for (auto it = functions.cbegin(); it != functions.cend(); ++it)
+        if (types.contains(it->result))
+            names.append(it.key());
+    return names;
+}
 
 class FunctionParameterEditor;
 
@@ -95,20 +25,24 @@ class FunctionArguments final : public QWidget
 {
     Q_OBJECT
 public:
-    FunctionArguments(const FunctionMap &functions, QWidget *parent, bool nested = false)
+    FunctionArguments(const FunctionMap &functions, const ItemPropertySelector::Items &items,
+        QWidget *parent, bool nested = false)
         : QWidget(parent)
         , mFunctions(functions)
+        , mItems(items)
         , mLayout(new QFormLayout(this))
     {
         mLayout->setContentsMargins(nested ? 14 : 0, 0, 0, 0);
         mLayout->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter);
-        mLayout->setHorizontalSpacing(8);
-        mLayout->setVerticalSpacing(3);
+        mLayout->setSpacing(3);
         mLayout->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
         hide();
     }
 
     const QString &name() const { return mName; }
+    void initSelector(QComboBox *selector);
+    void showCall(QComboBox *selector, const QStringList &choices, const QString &name,
+        const QStringList &arguments);
     void setCall(const QString &name, const QStringList &arguments);
     QString expression(const QString &lineBreak = {}) const;
 
@@ -133,6 +67,7 @@ private:
     void numberArguments(int first);
 
     const FunctionMap &mFunctions;
+    const ItemPropertySelector::Items &mItems;
     QFormLayout *mLayout;
     QString mName;
     FunctionDescription mFunction;
@@ -144,81 +79,75 @@ class FunctionParameterEditor final : public QWidget
 {
     Q_OBJECT
 public:
-    FunctionParameterEditor(const FunctionMap &functions,
+    FunctionParameterEditor(const FunctionMap &functions, const ItemPropertySelector::Items &items,
         const FunctionDescription::Parameter &parameter, const QString &example,
         const QString &expression, QWidget *parent)
         : QWidget(parent)
         , mExpression(expression)
-        , mParts(arrayComponents(expression))
+        , mParts(FunctionDescription::arrayComponents(expression))
         , mOptional(parameter.optional)
+        , mItems(ItemPropertySelector::compatible(items, parameter.types))
+        , mChoices(functionNames(functions, parameter.types))
         , mLayout(new QHBoxLayout(this))
-        , mButton(new QToolButton(this))
+        , mButton(new QToolButton(parent))
     {
         const auto split = !mParts.isEmpty();
         if (!split)
-            mParts = arrayComponents(example);
+            mParts = FunctionDescription::arrayComponents(example);
 
         mLayout->setContentsMargins(0, 0, 0, 0);
         mLayout->setSpacing(3);
-        mLayout->addWidget(mButton);
-        auto policy = mButton->sizePolicy();
-        policy.setRetainSizeWhenHidden(true);
-        mButton->setSizePolicy(policy);
-        mButton->setText("...");
+        mButton->setText(parameter.name.isEmpty() ? QStringLiteral("...") : parameter.name);
+        mButton->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
         mButton->setToolTip(tr("Parameter editor"));
         mButton->setStyleSheet("QToolButton::menu-indicator { image: none; }");
         mButton->setPopupMode(QToolButton::InstantPopup);
         auto menu = new QMenu(mButton);
         mButton->setMenu(menu);
-        menu->addAction(tr("Expression"), this, [this] { setFields(false); });
-        mComponents = menu->addAction(tr("Components"), this, [this] {
+        auto modes = new QActionGroup(menu);
+        const auto addMode = [&](const QString &name, auto select) {
+            auto action = menu->addAction(name, this, select);
+            action->setCheckable(true);
+            modes->addAction(action);
+            return action;
+        };
+        mValuesAction = addMode(tr("Values"), [this] {
             setFields(true);
-            if (arrayComponents(mExpression).isEmpty())
+            if (FunctionDescription::arrayComponents(mExpression).isEmpty())
                 commitComponents();
         });
-
-        for (auto it = functions.cbegin(); it != functions.cend(); ++it) {
-            if (!parameter.types.contains(it->result))
-                continue;
-            if (!mChoices)
-                mChoices = menu->addMenu(tr("Function"));
-            const auto name = it.key();
-            auto action = mChoices->addAction(name, this,
-                [this, name, defaults = it->defaults] {
-                    if (mNested->name() == name)
-                        return;
-                    auto current = QString();
-                    auto arguments = QStringList();
-                    if (!mSelector && splitCall(mExpression, current, arguments)
-                        && current == name) {
-                        showFunction(name, arguments);
-                    } else {
-                        showFunction(name, defaults);
-                        Q_EMIT expressionChanged();
-                    }
-                });
-            action->setToolTip(it->description);
-        }
-        mComponents->setVisible(!mParts.isEmpty());
-        mButton->setVisible(parameter.variadic || mChoices || !mParts.isEmpty());
-        if (mChoices) {
-            mNested = new FunctionArguments(functions, parent, true);
+        mValuesAction->setVisible(!mParts.isEmpty());
+        auto property = addMode(tr("Property"), [this] { showItem(); });
+        property->setVisible(!mItems.isEmpty());
+        auto function = addMode(tr("Function"), [this] { showFunction(); });
+        function->setVisible(!mChoices.isEmpty());
+        if (!mChoices.isEmpty()) {
+            mNested = new FunctionArguments(functions, items, parent, true);
             connect(mNested, &FunctionArguments::expressionChanged, this,
                 &FunctionParameterEditor::expressionChanged);
-            auto name = QString();
-            auto arguments = QStringList();
-            if (splitCall(expression, name, arguments)
-                && parameter.types.contains(functions.value(name).result)) {
-                showFunction(name, arguments);
-                return;
-            }
         }
-        setFields(split);
+        auto expressionAction = addMode(tr("Expression"), [this] { setFields(false); });
+        mButton->setEnabled(parameter.variadic || mNested || !mParts.isEmpty()
+            || !mItems.isEmpty());
+        if (parameter.name.isEmpty() && !mButton->isEnabled())
+            mButton->hide();
+        if (mNested && showFunction(true)) {
+            function->setChecked(true);
+        } else if (!mItems.isEmpty() && expression.startsWith("$(") && showItem(true)) {
+            property->setChecked(true);
+        } else {
+            (split ? mValuesAction : expressionAction)->setChecked(true);
+            setFields(split);
+        }
     }
 
-    const QString &expression() const { return mExpression; }
+    bool hasCall() const { return mNested && !mNested->name().isEmpty(); }
+    QString expression(const QString &lineBreak = {}) const
+    {
+        return hasCall() ? mNested->expression(lineBreak) : mExpression;
+    }
     FunctionArguments *nested() const { return mNested; }
-    QMenu *menu() const { return mButton->menu(); }
+    QToolButton *button() const { return mButton; }
 
 Q_SIGNALS:
     void expressionChanged();
@@ -232,29 +161,52 @@ private:
 
     void clearFields()
     {
-        while (mLayout->count() > 1)
+        if (hasCall()) {
+            mExpression = expression();
+            mNested->setCall({}, {});
+        }
+        mSelector = nullptr;
+        mItem = nullptr;
+        while (mLayout->count())
             delete mLayout->itemAt(0)->widget();
     }
 
-    void showFunction(const QString &name, const QStringList &arguments)
+    bool showItem(bool requireMatch = false)
     {
-        if (!mSelector) {
-            clearFields();
-            mSelector = new QComboBox(this);
-            mSelector->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-            for (auto action : mChoices->actions()) {
-                mSelector->addItem(action->text());
-                mSelector->setItemData(mSelector->count() - 1, action->toolTip(), Qt::ToolTipRole);
-            }
-            connect(mSelector, &QComboBox::activated, this, [this](int index) {
-                mChoices->actions().at(index)->trigger();
-            });
-            mLayout->insertWidget(0, mSelector, 1);
-            setFocusProxy(mSelector);
+        if (mItem)
+            return true;
+        clearFields();
+        auto selector = new ItemPropertySelector(mItems, this);
+        if (!selector->setExpression(mExpression) && requireMatch) {
+            delete selector;
+            return false;
         }
-        mSelector->setCurrentText(name);
-        mSelector->setToolTip(mSelector->currentData(Qt::ToolTipRole).toString());
-        mNested->setCall(name, arguments);
+        mItem = selector;
+        mLayout->addWidget(selector, 1);
+        setFocusProxy(selector);
+        connect(selector, &ItemPropertySelector::expressionChanged, this,
+            &FunctionParameterEditor::setExpression);
+        return true;
+    }
+
+    bool showFunction(bool requireMatch = false)
+    {
+        if (mSelector)
+            return true;
+        auto name = QString();
+        auto arguments = QStringList();
+        const auto known = FunctionDescription::splitCall(mExpression, name, arguments)
+            && mChoices.contains(name);
+        if (!known && requireMatch)
+            return false;
+
+        clearFields();
+        mSelector = new QComboBox(this);
+        mNested->initSelector(mSelector);
+        mNested->showCall(mSelector, mChoices, known ? name : QString(), arguments);
+        mLayout->addWidget(mSelector, 1);
+        setFocusProxy(mSelector);
+        return true;
     }
 
     void commitComponents()
@@ -264,11 +216,6 @@ private:
 
     void setFields(bool split)
     {
-        if (mSelector) {
-            mExpression = mNested->expression();
-            mNested->setCall({}, {});
-            mSelector = nullptr;
-        }
         clearFields();
         const auto count = split ? mParts.size() : 1;
         for (auto i = 0; i < count; ++i) {
@@ -280,7 +227,7 @@ private:
                 field->setPlaceholderText("0");
             else if (mOptional)
                 field->setPlaceholderText(tr("Default"));
-            mLayout->insertWidget(i, field, 1);
+            mLayout->addWidget(field, 1);
             if (i == 0)
                 setFocusProxy(field);
             connect(field, &QLineEdit::textChanged, this,
@@ -289,9 +236,10 @@ private:
                         mParts[i] = text.trimmed().isEmpty() ? QStringLiteral("0") : text;
                         commitComponents();
                     } else {
-                        if (auto parts = arrayComponents(text); !parts.isEmpty()) {
+                        if (auto parts = FunctionDescription::arrayComponents(text); !parts.isEmpty()) {
                             mParts = parts;
-                            mComponents->setVisible(true);
+                            mValuesAction->setVisible(true);
+                            mButton->setEnabled(true);
                             mButton->show();
                         }
                         setExpression(text);
@@ -303,13 +251,46 @@ private:
     QString mExpression;
     QStringList mParts;
     bool mOptional;
+    ItemPropertySelector::Items mItems;
+    QStringList mChoices;
+    ItemPropertySelector *mItem{};
     QHBoxLayout *mLayout;
     QToolButton *mButton;
-    QAction *mComponents;
-    QMenu *mChoices{};
+    QAction *mValuesAction;
     QComboBox *mSelector{};
     FunctionArguments *mNested{};
 };
+
+void FunctionArguments::initSelector(QComboBox *selector)
+{
+    selector->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    selector->setPlaceholderText(tr("Select a function"));
+    connect(selector, &QComboBox::activated, this, [this, selector](int index) {
+        const auto name = selector->itemText(index);
+        if (name == mName)
+            return;
+        const auto function = mFunctions.value(name);
+        selector->setToolTip(function.description);
+        setCall(name, function.defaults);
+        Q_EMIT expressionChanged();
+    });
+}
+
+void FunctionArguments::showCall(QComboBox *selector, const QStringList &choices,
+    const QString &name, const QStringList &arguments)
+{
+    selector->clear();
+    selector->addItems(choices);
+    for (auto i = 0; i < choices.size(); ++i)
+        selector->setItemData(i, mFunctions.value(choices[i]).description, Qt::ToolTipRole);
+    selector->setEnabled(!choices.isEmpty());
+    selector->setCurrentIndex(choices.indexOf(name));
+    selector->setToolTip(selector->currentData(Qt::ToolTipRole).toString());
+    if (selector->currentIndex() >= 0)
+        setCall(name, arguments);
+    else
+        setCall({}, {});
+}
 
 void FunctionArguments::setCall(const QString &name, const QStringList &arguments)
 {
@@ -354,12 +335,14 @@ void FunctionArguments::insertField(int index, const QString &value)
         mLayout->getWidgetPosition(mFields[index], &row, &role);
     }
     const auto rest = mRestIndex >= 0 && index >= mRestIndex;
-    const auto parameter = mFunction.parameters.value(rest ? mRestIndex : index);
+    auto parameter = mFunction.parameters.value(rest ? mRestIndex : index);
+    if (parameter.name.isEmpty())
+        parameter.name = tr("Argument %1").arg(index + 1);
     const auto example = mFunction.defaults.value(index, restDefault());
-    auto field = new FunctionParameterEditor(mFunctions, parameter, example, value, this);
+    auto field = new FunctionParameterEditor(mFunctions, mItems,
+        parameter, example, value, this);
     mFields.insert(index, field);
-    mLayout->insertRow(row, parameter.name.isEmpty() ? tr("Argument %1").arg(index + 1)
-                                                   : parameter.name, field);
+    mLayout->insertRow(row, field->button(), field);
     if (auto nested = field->nested())
         mLayout->insertRow(row + 1, nested);
     connect(field, &FunctionParameterEditor::expressionChanged, this,
@@ -367,7 +350,7 @@ void FunctionArguments::insertField(int index, const QString &value)
 
     if (rest) {
         numberArguments(index);
-        auto menu = field->menu();
+        auto menu = field->button()->menu();
         menu->addSeparator();
         menu->addAction(tr("Insert before"), field,
             [this, field] { addArgument(mFields.indexOf(field)); });
@@ -396,8 +379,7 @@ void FunctionArguments::removeArgument(int index)
 void FunctionArguments::numberArguments(int first)
 {
     for (auto i = first; i < mFields.size(); ++i) {
-        auto label = static_cast<QLabel *>(mLayout->labelForField(mFields[i]));
-        label->setText(QString("%1 %2").arg(mFunction.parameters.last().name)
+        mFields[i]->button()->setText(QString("%1 %2").arg(mFunction.parameters.last().name)
             .arg(i - mRestIndex + 1));
     }
 }
@@ -408,13 +390,9 @@ QString FunctionArguments::expression(const QString &lineBreak) const
     auto arguments = QStringList();
     auto prefix = QString();
     for (auto field : mFields) {
-        if (auto nested = field->nested(); nested && !nested->name().isEmpty()) {
-            if (!lineBreak.isEmpty())
-                prefix = lineBreak + "  ";
-            arguments.append(nested->expression(prefix));
-        } else {
-            arguments.append(field->expression());
-        }
+        if (field->hasCall() && !lineBreak.isEmpty())
+            prefix = lineBreak + "  ";
+        arguments.append(field->expression(prefix));
     }
     if (mRestIndex < 0 || arguments.size() <= mRestIndex) {
         while (!arguments.isEmpty() && arguments.last().trimmed().isEmpty())
@@ -431,7 +409,7 @@ FunctionEditor::FunctionEditor(QWidget *parent)
     : QFrame(parent)
     , mResult(new QComboBox(this))
     , mSelector(new QComboBox(this))
-    , mParameters(new FunctionArguments(mFunctions, this))
+    , mParameters(new FunctionArguments(mFunctions, mItems, this))
 {
     setFrameShape(QFrame::StyledPanel);
     auto form = new QFormLayout(this);
@@ -443,80 +421,26 @@ FunctionEditor::FunctionEditor(QWidget *parent)
     form->addRow(tr("Type"), mResult);
     form->addRow(tr("Function"), mSelector);
     form->addRow(mParameters);
-    mSelector->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-    mSelector->setPlaceholderText(tr("Select a function"));
+    mParameters->initSelector(mSelector);
 
     connect(mParameters, &FunctionArguments::expressionChanged, this, &FunctionEditor::commit);
     connect(mResult, &QComboBox::activated, this,
         [this] { setResultType(mResult->currentText()); });
-    connect(mSelector, &QComboBox::activated, this, [this](int index) {
-        const auto name = mSelector->itemText(index);
-        if (name != mParameters->name() && mFunctions.contains(name)) {
-            showCall(name, mFunctions.value(name).defaults);
-            commit();
-        }
-    });
 }
 
-void FunctionEditor::addFunctions(const QString &library, const QString &source)
+void FunctionEditor::setSources(const QMap<QString, QString> &sources, const Item *origin)
 {
-    // JSDoc examples provide editable arguments even for required parameters.
-    static const auto comment = QRegularExpression(R"(/\*\*([\s\S]*?)\*/)");
-    static const auto param = QRegularExpression(
-        R"(@param\s+(?:\{([^}]*)\}\s*)?(\[?)([\w$]+))");
-    static const auto returns = QRegularExpression(R"(@returns?\s+\{([^{}]+)\})");
-    static const auto example = QRegularExpression(
-        R"(@example\s+([\w$]+\(.*\))\s*;?)");
-    auto functions = FunctionMap();
-    for (auto it = comment.globalMatch(source); it.hasNext();) {
-        const auto doc = it.next().captured(1);
-        const auto match = example.match(doc);
-        auto function = FunctionDescription();
-        auto name = QString();
-        function.result = returns.match(doc).captured(1).trimmed();
-        if (function.result.isEmpty() || !match.hasMatch()
-            || !splitCall(match.captured(1), name, function.defaults))
-            continue;
-        function.description = doc.trimmed().section('\n', 0, 0).trimmed();
-        if (function.description.startsWith('*'))
-            function.description = function.description.mid(1).trimmed();
-        for (auto p = param.globalMatch(doc); p.hasNext();) {
-            const auto tag = p.next();
-            auto type = tag.captured(1).trimmed();
-            const auto variadic = type.startsWith("...");
-            if (variadic)
-                type = type.mid(3).trimmed();
-            if (type.startsWith('(') && type.endsWith(')'))
-                type = type.mid(1, type.size() - 2);
-            auto types = type.split('|', Qt::SkipEmptyParts);
-            for (auto &part : types)
-                part = part.trimmed();
-            function.parameters.append(
-                { tag.captured(3), types, variadic, !tag.captured(2).isEmpty() });
+    const auto items = ItemPropertySelector::inScope(origin);
+    if (mSources == sources && !mValues.isEmpty()) {
+        if (mItems != items) {
+            mItems = items;
+            refresh();
         }
-        functions.insert(name, function);
-    }
-
-    // Examples use local names. Qualify sibling calls with the Session alias.
-    for (auto it = functions.begin(); it != functions.end(); ++it) {
-        for (auto &argument : it->defaults) {
-            auto name = QString();
-            auto parts = QStringList();
-            if (splitCall(argument, name, parts) && functions.contains(name))
-                argument.prepend(library + ".");
-        }
-        mFunctions.insert(library + "." + it.key(), it.value());
-    }
-}
-
-void FunctionEditor::setSources(const QMap<QString, QString> &sources)
-{
-    if (mSources == sources && !mValues.isEmpty())
         return;
+    }
+    mItems = items;
     mSources = sources;
-    mFunctions.clear();
-    for (auto it = sources.cbegin(); it != sources.cend(); ++it)
-        addFunctions(it.key(), it.value());
+    mFunctions = FunctionDescription::fromSources(sources);
     auto types = QStringList();
     for (const auto &function : std::as_const(mFunctions))
         types.append(function.result);
@@ -559,23 +483,14 @@ void FunctionEditor::refresh()
     auto name = QString();
     auto arguments = QStringList();
     const auto known = mValues.size() == 1
-        && splitCall(mValues.first(), name, arguments) && mFunctions.contains(name);
+        && FunctionDescription::splitCall(mValues.first(), name, arguments)
+        && mFunctions.contains(name);
     const auto result = known ? mFunctions.value(name).result : QString();
     const auto filter = mResultType.isEmpty() ? result : mResultType;
     mResult->setCurrentIndex(mResult->findText(filter));
 
-    mSelector->clear();
-    for (auto it = mFunctions.cbegin(); it != mFunctions.cend(); ++it) {
-        if (it->result != filter)
-            continue;
-        mSelector->addItem(it.key());
-        mSelector->setItemData(mSelector->count() - 1, it->description, Qt::ToolTipRole);
-    }
-    mSelector->setEnabled(mSelector->count() > 0);
-    if (known && result == filter)
-        showCall(name, arguments);
-    else
-        showCall({}, {});
+    mParameters->showCall(mSelector, functionNames(mFunctions, { filter }),
+        known ? name : QString(), arguments);
 }
 
 bool FunctionEditor::hasCall() const
@@ -583,17 +498,54 @@ bool FunctionEditor::hasCall() const
     return !mParameters->name().isEmpty();
 }
 
-void FunctionEditor::showCall(const QString &name, const QStringList &arguments)
-{
-    mSelector->setCurrentIndex(mSelector->findText(name));
-    mSelector->setToolTip(mFunctions.value(name).description);
-    mParameters->setCall(name, arguments);
-}
-
 void FunctionEditor::commit()
 {
     mValues = { mParameters->expression("\n") };
     Q_EMIT valuesChanged(mValues);
+}
+
+TypedExpressionEditor::TypedExpressionEditor(QWidget *parent)
+    : QWidget(parent)
+{
+    auto layout = new QFormLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(3);
+    layout->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+}
+
+void TypedExpressionEditor::setContext(const QString &type,
+    const QMap<QString, QString> &sources, const Item &origin)
+{
+    mType = type;
+    mFunctions = FunctionDescription::fromSources(sources);
+    mItems = ItemPropertySelector::inScope(&origin);
+    refresh();
+}
+
+void TypedExpressionEditor::setExpression(const QString &expression)
+{
+    if (mExpression == expression)
+        return;
+    mExpression = expression;
+    refresh();
+}
+
+void TypedExpressionEditor::refresh()
+{
+    auto form = static_cast<QFormLayout *>(layout());
+    while (form->rowCount())
+        form->removeRow(0);
+
+    auto parameter = FunctionDescription::Parameter();
+    parameter.types = { mType };
+    auto field = new FunctionParameterEditor(mFunctions, mItems, parameter, {}, mExpression, this);
+    form->addRow(field->button(), field);
+    setFocusProxy(field);
+    if (auto nested = field->nested())
+        form->addRow(nested);
+    connect(field, &FunctionParameterEditor::expressionChanged, this, [this, field] {
+        mExpression = field->expression("\n");
+    });
 }
 
 #include "FunctionEditor.moc"

@@ -615,3 +615,27 @@ const T *castItem(const Item *item)
 {
     return (item ? castItem<T>(*item) : nullptr);
 }
+
+// $() searches earlier siblings, nearest first, including the contents of
+// inline Groups. Stop at the first match so names shadow outer definitions.
+template <typename F>
+const Item *findItemInScope(const Item *origin, const F &matches)
+{
+    const auto find = [&](auto &self, const Item &parent, qsizetype end) -> const Item * {
+        while (end > 0) {
+            const auto &child = *parent.items[--end];
+            if (const auto group = castItem<Group>(child); group && group->inlineScope)
+                if (const auto item = self(self, child, child.items.size()))
+                    return item;
+            if (matches(child))
+                return &child;
+        }
+        return nullptr;
+    };
+    for (auto pos = origin; pos && pos->parent; pos = pos->parent) {
+        const auto &parent = *pos->parent;
+        if (const auto item = find(find, parent, parent.items.indexOf(pos)))
+            return item;
+    }
+    return nullptr;
+}

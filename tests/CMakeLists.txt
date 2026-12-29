@@ -108,7 +108,10 @@ if(GPUPAD_ENABLE_D3D)
 endif()
 
 add_executable(function-editor-test function-editor.cpp
+    ../src/widgets/FunctionDescription.cpp
     ../src/widgets/FunctionEditor.cpp
+    ../src/widgets/ItemPropertySelector.cpp
+    ../src/widgets/UniformEditor.h
     ../src/widgets/ExpressionLineEdit.cpp)
 set_target_properties(function-editor-test PROPERTIES AUTOMOC ON)
 target_include_directories(function-editor-test PRIVATE ../src)

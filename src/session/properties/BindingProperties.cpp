@@ -4,6 +4,7 @@
 #include "Singletons.h"
 #include "scripting/ScriptEngine.h"
 #include "widgets/FunctionEditor.h"
+#include "widgets/ItemPropertySelector.h"
 #include "TextureData.h"
 #include "ui_BindingProperties.h"
 #include <QColorSpace>
@@ -52,13 +53,15 @@ BindingProperties::BindingProperties(PropertiesEditor *propertiesEditor)
     , mPropertiesEditor(*propertiesEditor)
     , mUi(new Ui::BindingProperties)
     , mFunction(new FunctionEditor(this))
+    , mProperty(new ItemPropertySelector({}, this))
 {
     mUi->setupUi(this);
 
     fillComboBox<Binding::BindingType>(mUi->type);
     mUi->editor->addItem(tr("Expressions"), "Expressions");
-    mUi->editor->addItem(tr("Color"), "Color");
+    mUi->editor->addItem(tr("Property"), "Property");
     mUi->editor->addItem(tr("Function"), "Function");
+    mUi->editor->addItem(tr("Color"), "Color");
     mUi->colorSpace->addItem("sRGB", "sRGB");
     mUi->colorSpace->addItem(tr("Linear"), "Linear");
 
@@ -68,32 +71,33 @@ BindingProperties::BindingProperties(PropertiesEditor *propertiesEditor)
         spin->setFixedWidth(spin->fontMetrics().horizontalAdvance("00") + 24);
         connect(spin, &QSpinBox::valueChanged, this, &BindingProperties::resizeGrid);
     }
-    connect(mUi->expressions, &ExpressionMatrix::gridChanged,
-        this, &BindingProperties::updateGridControls);
+    auto panel = mUi->editorPanel;
+    connect(panel, &UniformEditor::valuesChanged, this, &BindingProperties::showValues);
+    connect(mUi->expressions, &ExpressionMatrix::valuesEdited, panel,
+        [panel](const QStringList &values) { panel->values = values; });
+    connect(mProperty, &ItemPropertySelector::expressionChanged, panel,
+        [panel](const QString &expression) { panel->values = { expression }; });
+    connect(mFunction, &FunctionEditor::valuesChanged, panel,
+        [panel](const QStringList &values) { panel->values = values; });
     connect(mUi->colorSpace, &DataComboBox::currentDataChanged, this,
-        [this](const QVariant &space) {
+        [this, panel](const QVariant &space) {
             const auto rgb = colorToValues(mUi->color->color(), space == "Linear");
-            auto values = mUi->expressions->values();
+            auto &values = panel->values;
             for (auto i = 0; i < 3 && i < values.size(); ++i) {
                 auto numeric = false;
                 values[i].toDouble(&numeric);
                 if (numeric)
                     values[i] = rgb[i];
             }
-            const auto block = QSignalBlocker(mUi->expressions);
-            mUi->expressions->setValues(values);
         });
-    connect(mUi->color, &ColorPicker::colorChanged, this, [this](QColor color) {
-        mUi->expressions->setValues(colorToValues(color,
-            mUi->colorSpace->currentData() == "Linear"));
+    connect(mUi->color, &ColorPicker::colorChanged, this, [this, panel](QColor color) {
+        panel->values = colorToValues(color, mUi->colorSpace->currentData() == "Linear");
     });
 
     connect(mUi->type, &DataComboBox::currentDataChanged, this,
         &BindingProperties::updateWidgets);
     connect(mUi->editor, &DataComboBox::currentDataChanged, this,
-        &BindingProperties::updateWidgets);
-    connect(mFunction, &FunctionEditor::valuesChanged, mUi->expressions,
-        &ExpressionMatrix::setValues);
+        &BindingProperties::updateEditor);
     connect(mUi->texture, &ReferenceComboBox::listRequired, [this]() {
         return mPropertiesEditor.getItemIds(Item::Type::Texture, true);
     });
@@ -153,7 +157,7 @@ void BindingProperties::addMappings(QDataWidgetMapper &mapper)
     mapper.addMapping(mUi->sampler, SessionModel::BindingSamplerId);
     mapper.addMapping(mUi->subroutine, SessionModel::BindingSubroutine);
     mapper.addMapping(this, SessionModel::BindingEditor);
-    mapper.addMapping(mUi->expressions, SessionModel::BindingValues);
+    mapper.addMapping(mUi->editorPanel, SessionModel::BindingValues);
     mapper.addMapping(mUi->imageFormat, SessionModel::BindingImageFormat);
     mapper.addMapping(mUi->name, SessionModel::Name);
 }
@@ -193,97 +197,107 @@ int BindingProperties::getBufferStride(QVariant bufferId) const
 QVariantMap BindingProperties::editor() const
 {
     auto result = QVariantMap();
-    if (mUi->editor->currentData() == "Function") {
-        result["type"] = "Function";
+    const auto editor = mUi->editor->currentData();
+    if (editor != "Expressions")
+        result["type"] = editor;
+    if (editor == "Function") {
         if (const auto type = mFunction->resultType(); !type.isEmpty())
             result["result"] = type;
-        return result;
-    }
-    if (mUi->editor->currentData() == "Color") {
-        result["type"] = "Color";
-        if (mUi->colorSpace->currentData() == "Linear")
-            result["colorSpace"] = "Linear";
-        return result;
-    }
-    if (mUi->columns->value() != 1)
+    } else if (editor == "Color" && mUi->colorSpace->currentData() == "Linear") {
+        result["colorSpace"] = "Linear";
+    } else if (editor == "Expressions" && mUi->columns->value() != 1) {
         result["columns"] = mUi->columns->value();
+    }
     return result;
 }
 
 void BindingProperties::setEditor(const QVariantMap &editor)
 {
     const auto type = editor.value("type").toString();
-    mFunction->setResultType(editor.value("result").toString());
-    if (type == "Function" && mUi->editor->currentData() == type)
-        updateWidgets();
-    else
-        mUi->editor->setCurrentData(mUi->editor->findData(type) < 0 ? "Expressions" : type);
+    const auto blockType = QSignalBlocker(mUi->editor);
     const auto blockSpace = QSignalBlocker(mUi->colorSpace);
+    const auto blockColumns = QSignalBlocker(mUi->columns);
+    mUi->editor->setCurrentData(mUi->editor->findData(type) < 0 ? "Expressions" : type);
     mUi->colorSpace->setCurrentData(
         editor.value("colorSpace") == "Linear" ? "Linear" : "sRGB");
-    mUi->expressions->setGrid(editor.value("columns", 1).toInt(),
-        mUi->expressions->values());
-    updateGridControls();
+    mUi->columns->setValue(editor.value("columns", 1).toInt());
+    mFunction->setResultType(editor.value("result").toString());
+    updateEditor();
 }
 
-void BindingProperties::updateGridControls()
+void BindingProperties::showValues()
 {
-    if (currentType() == Binding::BindingType::Uniform
-        && mUi->editor->currentData() == "Function")
-        mFunction->setValues(mUi->expressions->values());
-    const auto blockRows = QSignalBlocker(mUi->rows);
-    const auto blockColumns = QSignalBlocker(mUi->columns);
-    const auto blockColor = QSignalBlocker(mUi->color);
-    mUi->rows->setValue(mUi->expressions->model()->rowCount());
-    mUi->columns->setValue(mUi->expressions->model()->columnCount());
-    mUi->color->setColor(valuesToColor(mUi->expressions->values(),
-        mUi->colorSpace->currentData() == "Linear"));
+    if (currentType() != Binding::BindingType::Uniform)
+        return;
+    const auto &values = mUi->editorPanel->values;
+    const auto editor = mUi->editor->currentData();
+    if (editor == "Function") {
+        mFunction->setValues(values);
+    } else if (editor == "Property") {
+        mProperty->setExpression(values.size() == 1 ? values.first() : QString());
+    } else if (editor == "Color") {
+        const auto block = QSignalBlocker(mUi->color);
+        mUi->color->setColor(valuesToColor(values, mUi->colorSpace->currentData() == "Linear"));
+    } else {
+        const auto block = QSignalBlocker(mUi->rows);
+        mUi->expressions->setGrid(mUi->columns->value(), values);
+        mUi->rows->setValue(mUi->expressions->model()->rowCount());
+    }
 }
 
 void BindingProperties::resizeGrid()
 {
-    const auto rows = mUi->rows->value();
     const auto columns = mUi->columns->value();
-    auto values = mUi->expressions->values();
-    values.resize(rows * columns, QStringLiteral("0"));
+    auto &values = mUi->editorPanel->values;
+    values.resize(mUi->rows->value() * columns, QStringLiteral("0"));
     mUi->expressions->setGrid(columns, values);
+}
+
+void BindingProperties::updateEditor()
+{
+    const auto uniform = currentType() == Binding::BindingType::Uniform;
+    const auto color = uniform && mUi->editor->currentData() == "Color";
+    setFormVisibility(mUi->formLayout, mUi->labelEditor, mUi->editorPanel, uniform);
+    const auto expressions = uniform && mUi->editor->currentData() == "Expressions";
+    const auto property = uniform && mUi->editor->currentData() == "Property";
+    const auto function = uniform && mUi->editor->currentData() == "Function";
+    mUi->rows->setVisible(expressions);
+    mUi->times->setVisible(expressions);
+    mUi->columns->setVisible(expressions);
+    setFormVisibility(mUi->formLayout, nullptr, mFunction, function);
+    setFormVisibility(mUi->formLayout, nullptr, mProperty, property);
+    if (function || property) {
+        const auto &model = mPropertiesEditor.model();
+        const auto binding = model.item<Binding>(mPropertiesEditor.currentModelIndex());
+        if (function) {
+            const auto &libraries = model.sessionItem().libraries;
+            mFunction->setSources(
+                Singletons::defaultScriptEngine().sessionLibrarySources(libraries), binding);
+        } else {
+            mProperty->setItems(ItemPropertySelector::inScope(binding));
+        }
+    }
+    setFormVisibility(mUi->formLayout, mUi->labelExpressions, mUi->expressions, expressions);
+    setFormVisibility(mUi->formLayout, mUi->labelColorSpace, mUi->colorSpace,
+        color);
+    setFormVisibility(mUi->formLayout, mUi->labelColor, mUi->color, color);
+    showValues();
 }
 
 void BindingProperties::updateWidgets()
 {
     const auto type = currentType();
-    const auto uniform = (type == Binding::BindingType::Uniform);
     const auto texture = (type == Binding::BindingType::Texture);
     const auto sampler = (type == Binding::BindingType::Sampler);
     const auto image = (type == Binding::BindingType::Image);
     const auto textureBuffer = (type == Binding::BindingType::TextureBuffer);
     const auto buffer = (type == Binding::BindingType::Buffer);
     const auto block = (type == Binding::BindingType::BufferBlock);
-    const auto color = uniform && mUi->editor->currentData() == "Color";
     const auto subroutine = (type == Binding::BindingType::Subroutine);
     const auto accelerationStructure =
         (type == Binding::BindingType::AccelerationStructure);
 
-    setFormVisibility(mUi->formLayout, mUi->labelEditor, mUi->editorPanel, uniform);
-    const auto function = uniform && mUi->editor->currentData() == "Function";
-    mUi->rows->setVisible(!color && !function);
-    mUi->times->setVisible(!color && !function);
-    mUi->columns->setVisible(!color && !function);
-    mUi->formLayout->removeWidget(mFunction);
-    if (function) {
-        const auto &libraries = mPropertiesEditor.model().sessionItem().libraries;
-        mFunction->setSources(
-            Singletons::defaultScriptEngine().sessionLibrarySources(libraries));
-        mFunction->setValues(mUi->expressions->values());
-        mUi->formLayout->addRow(mFunction);
-    }
-    mFunction->setVisible(function);
-    setFormVisibility(mUi->formLayout, mUi->labelExpressions, mUi->expressions,
-        uniform && !color && !function);
-    setFormVisibility(mUi->formLayout, mUi->labelColorSpace, mUi->colorSpace,
-        color);
-    setFormVisibility(mUi->formLayout, mUi->labelColor, mUi->color, color);
-
+    updateEditor();
     setFormVisibility(mUi->formLayout, mUi->labelTexture, mUi->texture,
         image || texture);
     setFormVisibility(mUi->formLayout, mUi->labelSampler, mUi->sampler,

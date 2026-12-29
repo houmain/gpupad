@@ -59,7 +59,7 @@
       </widget>
      </item>
      <item row="2" column="1">
-      <widget class="QWidget" name="editorPanel" native="true">
+      <widget class="UniformEditor" name="editorPanel">
        <layout class="QHBoxLayout" name="editorLayout" stretch="1,0,0,0">
         <property name="spacing"><number>3</number></property>
         <property name="leftMargin"><number>0</number></property>
@@ -307,6 +307,12 @@
   </layout>
  </widget>
  <customwidgets>
+  <customwidget>
+   <class>UniformEditor</class>
+   <extends>QWidget</extends>
+   <header>widgets/UniformEditor.h</header>
+   <container>1</container>
+  </customwidget>
   <customwidget>
    <class>DataComboBox</class>
    <extends>QComboBox</extends>

@@ -9,6 +9,7 @@ namespace Ui {
 }
 
 class FunctionEditor;
+class ItemPropertySelector;
 class PropertiesEditor;
 class QDataWidgetMapper;
 
@@ -27,7 +28,8 @@ public:
 private:
     QVariantMap editor() const;
     void setEditor(const QVariantMap &editor);
-    void updateGridControls();
+    void updateEditor();
+    void showValues();
     void resizeGrid();
     void updateWidgets();
     int getTextureStride(QVariant textureId) const;
@@ -37,4 +39,5 @@ private:
     PropertiesEditor &mPropertiesEditor;
     Ui::BindingProperties *mUi;
     FunctionEditor *mFunction;
+    ItemPropertySelector *mProperty;
 };

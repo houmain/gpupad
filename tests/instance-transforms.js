@@ -15,9 +15,10 @@ const vertices = app.session.insert({
     items: [{ type: "Field", dataType: "Float", count: 3 }] }],
 })
 vertices.setData(new Float32Array([0,0,1, 1,0,1, 0,1,1]))
+app.session.libraries = ["transform as tr"]
 // Scale X, rotate 90 degrees about Z and translate to (4, 1, 0).
 const transform = invalid ? "[1,0,0,4, 0,1,0,1, 0,0,1,0]"
-  : "new Float32Array([0,2,0,0, -1,0,0,0, 0,0,1,0, 4,1,0,1])"
+  : "new Float32Array(tr.compose([4, 1, 0], [0, 0, Math.PI / 2], [2, 1, 1]))"
 const scene = app.session.insert({
   type: "AccelerationStructure", items: [{
     type: "Instance", transform: "iteration === 0 ? [] : " + transform,

@@ -27,6 +27,16 @@ app.session.libraries = ["transform as tr"]
 const model = app.session.insert({
   type: "Binding", name: "Model", editor: { type: "Function", result: "mat4" }, values: [call]
 })
+const instanceCall = `tr.multiply(
+  tr.translation(-0.65, 0, 0),
+  tr.rotationY(app.time))`
+app.session.insert({
+  type: "AccelerationStructure", items: [{ type: "Instance", transform: instanceCall }],
+})
+const property = app.session.insert({
+  type: "Binding", name: "FromVector", editor: { type: "Property" }, values: ['$("Vector").values']
+})
+check(property.$values.join() === "1,2,3", "Use an item property as the whole Uniform")
 app.saveSession("binding-editors.gpjs")
 const saved = JSON.parse(app.readTextFile("binding-editors.gpjs")).items
 check(saved[0].editor?.type === "Expressions" && saved[0].editor.columns === 1, "Preserve explicit editor settings")
@@ -38,6 +48,13 @@ check(saved[3].editor.type === "Color" && saved[3].editor.colorSpace === "Linear
 check(saved[4].editor.type === "Function" && saved[4].editor.result === "mat4" &&
       saved[4].values.length === 1 &&
       saved[4].values[0] === call, "Save the entire function call")
+const instance = saved[5].items[0]
+check(instance.transform === instanceCall && !("editor" in instance),
+      "Store an Instance transform as a single expression")
+check(saved[6].editor.type === "Property" && saved[6].values[0] === '$("Vector").values',
+      "Save a Property reference as an expression")
+property.editor = {}
+check(property.values[0] === '$("Vector").values', "Changing the editor preserves a reference")
 model.editor = { type: "Function", result: "quat" }
 check(model.values[0] === call, "Filtering functions preserves the expression")
 model.editor = {}

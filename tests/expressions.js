@@ -15,6 +15,10 @@ check(block.offset === "8 + 8" && block.$offset === 16 && block.$rowCount === 6 
       block.$stride === 8 && block.$size === 48 && data.$size === 64, "Buffer layout")
 const passes = app.session.insert({ type: "Group", name: "Passes", iterations: '$("Data").size / 16' })
 check(passes.$iterations === 4, "Group iterations")
+const rows = app.session.insert({
+  type: "Binding", name: "Rows", values: ['$("Data").getItem("Points").$rowCount'],
+})
+check(rows.$value === 6, "Block reference from the Item selector")
 const script = app.session.insert({ type: "Script", executeOn: "EveryEvaluation" })
 script.setSource(`
 this.step = (this.step || 0) + 1
