@@ -20,11 +20,8 @@ public:
     }
 
     const QSet<ItemId> &usedItems() const { return mUsedItems; }
-    const KDGpu::AccelerationStructure &topLevelAs() const
-    {
-        return mTopLevelAs;
-    }
-    void prepare(VKContext &context, ScriptEngine &scriptEngine);
+    KDGpu::Handle<KDGpu::AccelerationStructure_t> prepare(
+        VKContext &context, ScriptEngine &scriptEngine);
 
 private:
     struct VKInstance
@@ -58,7 +55,6 @@ private:
         KDGpu::PipelineStageFlags destinationStages);
 
     ItemId mItemId{ };
-    MessageList mMessages;
     QSet<ItemId> mUsedItems;
     std::vector<VKInstance> mInstances;
     KDGpu::AccelerationStructure mTopLevelAs;

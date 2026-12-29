@@ -64,6 +64,10 @@ function(add_renderer_tests renderer)
     endif()
     if(GPUPAD_ENABLE_DXC AND NOT renderer STREQUAL "OpenGL")
         add_gpupad_test(${renderer} matrices-HLSL-DXC Matrices)
+        add_gpupad_test(${renderer} instance-transforms "Instance transforms")
+        add_gpupad_test(${renderer} instance-invalid "Instance transform validation")
+        set_tests_properties(${renderer}.instance-transforms ${renderer}.instance-invalid
+            PROPERTIES SKIP_REGULAR_EXPRESSION "Raytracing not available")
     endif()
     if((renderer STREQUAL "Vulkan" AND GPUPAD_ENABLE_GLSLANG) OR
        (renderer STREQUAL "Direct3D" AND GPUPAD_ENABLE_DXC))

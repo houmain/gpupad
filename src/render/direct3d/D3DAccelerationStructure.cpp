@@ -90,22 +90,8 @@ bool D3DAccelerationStructure::build(D3DContext &context,
             return false;
 
         auto instanceDesc = D3D12_RAYTRACING_INSTANCE_DESC{ };
-        instanceDesc.Transform[0][0] = 1.0f;
-        instanceDesc.Transform[1][1] = 1.0f;
-        instanceDesc.Transform[2][2] = 1.0f;
-        if (!instance.transform.isEmpty()) {
-            auto transform = scriptEngine.evaluateValues(instance.transform,
-                instance.itemId);
-            if (transform.size() != 12 && transform.size() != 16) {
-                mMessages.insert(instance.itemId,
-                    MessageType::UniformComponentMismatch,
-                    QStringLiteral("(%1/12 or 16)").arg(transform.size()));
-                return false;
-            }
-            transform.resize(12);
-            for (auto i = 0; i < transform.size(); ++i)
-                instanceDesc.Transform[i / 4][i % 4] = transform[i];
-        }
+        if (!evaluateTransform(scriptEngine, instance, instanceDesc.Transform))
+            return false;
         instanceDesc.InstanceID = shaderInstanceId;
         instanceDesc.InstanceMask = *visibilityMask;
         instanceDesc.InstanceContributionToHitGroupIndex =

@@ -55,7 +55,6 @@ private:
     };
 
     ItemId mItemId{ };
-    MessageList mMessages;
     QSet<ItemId> mUsedItems;
     std::vector<D3DInstance> mInstances;
     ComPtr<ID3D12Resource> mInstanceBuffer;

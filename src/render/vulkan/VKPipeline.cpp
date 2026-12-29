@@ -1066,10 +1066,9 @@ MessageType VKPipeline::updateBindings(VKContext &context,
         if (!accelerationStructure)
             return MessageType::AccelerationStructureNotAssigned;
 
-        accelerationStructure->prepare(context, scriptEngine);
+        const auto topLevelAs = accelerationStructure->prepare(context, scriptEngine);
         useBinding(binding->bindingItemId);
         mUsedItems += accelerationStructure->usedItems();
-        const auto &topLevelAs = accelerationStructure->topLevelAs();
         if (!topLevelAs.isValid())
             return MessageType::AccelerationStructureNotAssigned;
 

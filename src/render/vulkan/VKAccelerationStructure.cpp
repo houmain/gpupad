@@ -80,23 +80,9 @@ void VKAccelerationStructure::memoryBarrierBeforeUpdate(
     });
 }
 
-void VKAccelerationStructure::prepare(VKContext &context,
-    ScriptEngine &scriptEngine)
+KDGpu::Handle<KDGpu::AccelerationStructure_t> VKAccelerationStructure::prepare(
+    VKContext &context, ScriptEngine &scriptEngine)
 {
-    const auto getTransformValues = [&](ItemId itemId,
-                                        const QString &transform) {
-        if (transform.isEmpty())
-            return ScriptValueList{ };
-        auto values = scriptEngine.evaluateValues(transform, itemId);
-        if (values.size() != 12 && values.size() != 16) {
-            mMessages.insert(itemId, MessageType::UniformComponentMismatch,
-                QString("(%1/12 or 16)").arg(values.count()));
-            return ScriptValueList{ };
-        }
-        values.resize(12);
-        return values;
-    };
-
     auto geometryInstances =
         KDGpu::AccelerationStructureGeometryInstancesData{ };
     auto inputKey = std::vector<uint64_t>();
@@ -105,7 +91,7 @@ void VKAccelerationStructure::prepare(VKContext &context,
         const auto &instance = mInstances[instanceIndex];
         mUsedItems += instance.itemId;
         if (!instance.geometrySet)
-            return;
+            return {};
 
         const auto usedItemsGuard = QScopeGuard(
             [&]() { mUsedItems += instance.geometrySet->usedItems(); });
@@ -113,7 +99,7 @@ void VKAccelerationStructure::prepare(VKContext &context,
         instance.geometrySet->prepare(context, scriptEngine);
         const auto &bottomLevelAs = instance.geometrySet->bottomLevelAs();
         if (!bottomLevelAs.isValid())
-            return;
+            return {};
 
         auto shaderInstanceId = static_cast<uint32_t>(instanceIndex);
         if (!instance.shaderInstanceId.isEmpty()) {
@@ -121,19 +107,19 @@ void VKAccelerationStructure::prepare(VKContext &context,
                 instance.shaderInstanceId, instance.itemId, 0, 0xFFFFFF,
                 QStringLiteral("Shader instance ID"));
             if (!value)
-                return;
+                return {};
             shaderInstanceId = *value;
         }
         const auto visibilityMask =
             scriptEngine.evaluateUInt(instance.visibilityMask, instance.itemId,
                 0, 0xFF, QStringLiteral("Visibility mask"));
         if (!visibilityMask)
-            return;
+            return {};
         const auto hitGroupRecordOffset = scriptEngine.evaluateUInt(
             instance.hitGroupRecordOffset, instance.itemId, 0, 0xFFFFFF,
             QStringLiteral("Hit group record offset"));
         if (!hitGroupRecordOffset)
-            return;
+            return {};
 
         auto flags = KDGpu::GeometryInstanceFlags{ };
         if (!instance.triangleCulling)
@@ -147,21 +133,14 @@ void VKAccelerationStructure::prepare(VKContext &context,
 
         auto &geometryInstance = geometryInstances.data.emplace_back(
             KDGpu::AccelerationStructureGeometryInstance{
-                .transform = { {
-                    { { 1.0f, 0.0f, 0.0f, 0.0f } },
-                    { { 0.0f, 1.0f, 0.0f, 0.0f } },
-                    { { 0.0f, 0.0f, 1.0f, 0.0f } },
-                } },
                 .instanceCustomIndex = shaderInstanceId,
                 .mask = *visibilityMask,
                 .instanceShaderBindingTableRecordOffset = *hitGroupRecordOffset,
                 .flags = flags,
                 .accelerationStructure = bottomLevelAs,
             });
-        const auto transform =
-            getTransformValues(instance.itemId, instance.transform);
-        for (auto i = 0; i < transform.size(); ++i)
-            geometryInstance.transform[i / 4][i % 4] = transform[i];
+        if (!evaluateTransform(scriptEngine, instance, geometryInstance.transform))
+            return {};
 
         for (const auto &row : geometryInstance.transform)
             for (const auto value : row)
@@ -174,10 +153,10 @@ void VKAccelerationStructure::prepare(VKContext &context,
     }
 
     if (geometryInstances.data.empty())
-        return;
+        return {};
 
     if (mTopLevelAs.isValid() && mLastInputKey == inputKey)
-        return;
+        return mTopLevelAs.handle();
 
     const auto update = mTopLevelAs.isValid();
     if (!update) {
@@ -221,4 +200,5 @@ void VKAccelerationStructure::prepare(VKContext &context,
     memoryBarrier(*context.commandRecorder,
         KDGpu::PipelineStageFlagBit::AllCommandsBit);
     mLastInputKey = std::move(inputKey);
+    return mTopLevelAs.handle();
 }
