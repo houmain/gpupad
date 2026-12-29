@@ -43,46 +43,26 @@ CallProperties::CallProperties(PropertiesEditor *propertiesEditor, bool group)
     connect(mUi->primitiveType, &DataComboBox::currentDataChanged, this,
         &CallProperties::updateWidgets);
 
-    const auto resource = [this](ReferenceComboBox *box, Item::Type type) {
+    const auto reference = [this](ReferenceComboBox *box, Item::Type type,
+                                  bool addNull = false) {
         connect(box, &ReferenceComboBox::textRequired, [this](QVariant data) {
-            if (!data.toInt() && canInherit())
-                return tr("Inherit");
             return mPropertiesEditor.getItemName(data.toInt());
         });
-        connect(box, &ReferenceComboBox::listRequired, [this, type]() {
-            return mPropertiesEditor.getItemIds(type,
-                canInherit() || type == Item::Type::Stream);
+        connect(box, &ReferenceComboBox::listRequired, [this, type, addNull]() {
+            return mPropertiesEditor.getItemIds(type, addNull);
         });
     };
-    resource(mUi->program, Item::Type::Program);
-    resource(mUi->vertexStream, Item::Type::Stream);
-    resource(mUi->target, Item::Type::Target);
-    resource(mUi->indexBufferBlock, Item::Type::Block);
-
-    for (auto combobox : { mUi->callGroup, mUi->shaderTable,
-             mUi->indirectBufferBlock, mUi->texture, mUi->fromTexture,
-             mUi->buffer, mUi->fromBuffer })
-        connect(combobox, &ReferenceComboBox::textRequired,
-            [this](QVariant data) {
-                return mPropertiesEditor.getItemName(data.toInt());
-            });
-
-    connect(mUi->callGroup, &ReferenceComboBox::listRequired, [this]() {
-        return mPropertiesEditor.getItemIds(Item::Type::CallGroup);
-    });
-    connect(mUi->shaderTable, &ReferenceComboBox::listRequired, [this]() {
-        return mPropertiesEditor.getItemIds(Item::Type::ShaderTable);
-    });
-    connect(mUi->indirectBufferBlock, &ReferenceComboBox::listRequired,
-        [this]() { return mPropertiesEditor.getItemIds(Item::Type::Block); });
-    for (auto buffer : { mUi->buffer, mUi->fromBuffer })
-        connect(buffer, &ReferenceComboBox::listRequired, [this]() {
-            return mPropertiesEditor.getItemIds(Item::Type::Buffer);
-        });
-    for (auto texture : { mUi->texture, mUi->fromTexture })
-        connect(texture, &ReferenceComboBox::listRequired, [this]() {
-            return mPropertiesEditor.getItemIds(Item::Type::Texture);
-        });
+    reference(mUi->program, Item::Type::Program, true);
+    reference(mUi->vertexStream, Item::Type::Stream, true);
+    reference(mUi->target, Item::Type::Target, true);
+    reference(mUi->indexBufferBlock, Item::Type::Block, true);
+    reference(mUi->callGroup, Item::Type::CallGroup);
+    reference(mUi->shaderTable, Item::Type::ShaderTable);
+    reference(mUi->indirectBufferBlock, Item::Type::Block);
+    reference(mUi->texture, Item::Type::Texture);
+    reference(mUi->fromTexture, Item::Type::Texture);
+    reference(mUi->buffer, Item::Type::Buffer);
+    reference(mUi->fromBuffer, Item::Type::Buffer);
 
     updateWidgets();
 }
@@ -172,21 +152,6 @@ void CallProperties::addMappings(QDataWidgetMapper &mapper)
     mapper.addMapping(mUi->fromBuffer, SessionModel::CallFromBufferId);
 }
 
-bool CallProperties::canInherit() const
-{
-    return mGroup || currentType() == Call::CallType::Invoke
-        || mPropertiesEditor.model().item<CallGroup>(
-            mPropertiesEditor.currentModelIndex().parent());
-}
-
-void CallProperties::updateInheritanceLabels()
-{
-    const auto label = canInherit() ? tr("Inherit") : QString();
-    for (auto box : { mUi->program, mUi->target, mUi->vertexStream,
-             mUi->indexBufferBlock })
-        box->setItemText(box->findData(0), label);
-}
-
 void CallProperties::updateWidgets()
 {
     const auto type = currentType();
@@ -197,8 +162,6 @@ void CallProperties::updateWidgets()
     mUi->code->setVisible(evaluate);
     if (mGroup)
         setFormVisibility(mUi->formLayout, mUi->labelType, mUi->type, false);
-    else if (sender() == mUi->type)
-        updateInheritanceLabels();
     setFormVisibility(mUi->formLayout, mUi->labelExecuteOn, mUi->executeOn,
         !mGroup && !kind.sound);
     setFormVisibility(mUi->formLayout, mUi->labelCallGroup, mUi->callGroup,

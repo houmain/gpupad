@@ -24,10 +24,8 @@ public:
     CallKind currentCallKind() const;
     TextureKind currentTextureKind() const;
     void addMappings(QDataWidgetMapper &mapper);
-    void updateInheritanceLabels();
 
 private:
-    bool canInherit() const;
     void updateWidgets();
 
     PropertiesEditor &mPropertiesEditor;

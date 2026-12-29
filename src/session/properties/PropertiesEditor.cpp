@@ -401,8 +401,6 @@ void PropertiesEditor::setCurrentModelIndex(const QModelIndex &index)
 
     if (itemType == Item::Type::Record)
         updateRecordWidgets();
-    if (itemType == Item::Type::Call)
-        mCallProperties->updateInheritanceLabels();
 
     // values of Item::Type must match order of Stack Widgets
     mStack->setCurrentIndex(static_cast<int>(itemType));
