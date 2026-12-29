@@ -578,6 +578,25 @@ bool D3DPipeline::setDescriptors(D3DContext &context,
     if (!mViews.heap)
         return true;
 
+    const auto uploadConstants = [&](D3D12_CPU_DESCRIPTOR_HANDLE descriptor,
+                                     std::span<const std::byte> data) {
+        const auto upload = context.frameResources.upload(data);
+        if (!upload.resource) {
+            mMessages.insert(mItemId, MessageType::CallFailed,
+                "Constant buffer allocation");
+            return false;
+        }
+        const auto view = D3D12_CONSTANT_BUFFER_VIEW_DESC{
+            .BufferLocation = upload.address(),
+            .SizeInBytes = static_cast<UINT>(upload.size),
+        };
+        context.device.CreateConstantBufferView(&view, descriptor);
+        return true;
+    };
+
+    // Ray-tracing stages share global descriptors, but each stage reflects
+    // only the members it reads. Merge their writes before uploading.
+    auto rayConstants = std::map<SIZE_T, std::vector<std::byte>>();
     auto canRender = true;
     for (const auto &shader : mProgram.shaders()) {
         const auto stage = shader.type();
@@ -642,23 +661,17 @@ bool D3DPipeline::setDescriptors(D3DContext &context,
                             ->prepareConstantBufferView(context, descriptor, offset, size);
                     } else {
                         const auto size = binding.block.padded_size;
-                        auto data = std::vector<std::byte>(size);
+                        auto local = std::vector<std::byte>();
+                        auto &data = mShaderTable ? rayConstants[descriptor.ptr] : local;
+                        if (data.size() < size)
+                            data.resize(size);
                         if (!size || !applyBufferMemberBindings(data, binding.block,
                                 i, shader.reflection(), scriptEngine)) {
                             mMessages.insert(mItemId, MessageType::BufferNotSet, key);
                             return false;
                         }
-                        const auto upload = context.frameResources.upload(data);
-                        if (!upload.resource) {
-                            mMessages.insert(mItemId, MessageType::CallFailed,
-                                "Constant buffer allocation");
+                        if (!mShaderTable && !uploadConstants(descriptor, data))
                             return false;
-                        }
-                        const auto view = D3D12_CONSTANT_BUFFER_VIEW_DESC{
-                            .BufferLocation = upload.address(),
-                            .SizeInBytes = static_cast<UINT>(upload.size),
-                        };
-                        context.device.CreateConstantBufferView(&view, descriptor);
                     }
                     descriptor.Offset(1, mViews.stride);
                 }
@@ -822,6 +835,9 @@ bool D3DPipeline::setDescriptors(D3DContext &context,
             }
         }
     }
+    for (const auto &[ptr, data] : rayConstants)
+        if (!uploadConstants({ ptr }, data))
+            return false;
     return canRender;
 }
 

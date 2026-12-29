@@ -72,7 +72,8 @@ if(GPUPAD_ENABLE_D3D)
     endif()
     if(GPUPAD_ENABLE_DXC)
         add_gpupad_test(Direct3D ray-records "Ray records")
-        set_tests_properties(Direct3D.ray-records PROPERTIES
+        add_gpupad_test(Direct3D ray-constants "Ray constants")
+        set_tests_properties(Direct3D.ray-records Direct3D.ray-constants PROPERTIES
             SKIP_REGULAR_EXPRESSION "Raytracing not available")
     endif()
 endif()
