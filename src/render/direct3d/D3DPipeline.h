@@ -21,9 +21,7 @@ public:
     ~D3DPipeline();
 
     bool createGraphics(D3DContext &context, Call::PrimitiveType primitiveType,
-        D3DTarget *target, D3DStream *vertexStream);
-    bool createMesh(D3DContext &context, Call::PrimitiveType primitiveType,
-        D3DTarget *target);
+        D3DTarget *target, D3DStream *vertexStream, bool mesh);
     bool createCompute(D3DContext &context);
     bool createRayTracing(D3DContext &context);
     bool bindGraphics(D3DContext &context, ScriptEngine &scriptEngine);
@@ -81,9 +79,6 @@ private:
         const std::vector<LocalBinding> &left,
         const std::vector<LocalBinding> &right);
 
-    bool setupGraphicsPipelineState(D3DContext &context,
-        Call::PrimitiveType primitiveType, D3DTarget *target,
-        D3D12_GRAPHICS_PIPELINE_STATE_DESC *state);
     D3D12_SHADER_INPUT_BIND_DESC getD3DBindingDesc(
         const SpvReflectDescriptorBinding &binding);
     static D3D12_DESCRIPTOR_RANGE_TYPE getRangeType(

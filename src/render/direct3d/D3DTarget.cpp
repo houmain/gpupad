@@ -13,6 +13,39 @@ namespace {
             || attachment.blendAlphaDest != BF::Zero;
     }
 
+    bool supportsIndependentStencil(ID3D12Device &device)
+    {
+#if defined(D3D12_SDK_VERSION) && D3D12_SDK_VERSION >= 606
+        auto options = D3D12_FEATURE_DATA_D3D12_OPTIONS14{};
+        return SUCCEEDED(device.CheckFeatureSupport(
+                   D3D12_FEATURE_D3D12_OPTIONS14, &options, sizeof(options)))
+            && options.IndependentFrontAndBackStencilRefMaskSupported;
+#else
+        return false;
+#endif
+    }
+
+    bool setStencilReference(D3DContext &context, const Attachment &attachment,
+        Target::CullMode cullMode)
+    {
+        const auto front = static_cast<UINT8>(attachment.stencilFrontReference);
+        const auto back = static_cast<UINT8>(attachment.stencilBackReference);
+        if (front == back || cullMode != Target::CullMode::NoCulling) {
+            context.graphicsCommandList->OMSetStencilRef(
+                cullMode == Target::CullMode::Front ? back : front);
+            return true;
+        }
+
+#if defined(D3D12_SDK_VERSION) && D3D12_SDK_VERSION >= 606
+        auto list = ComPtr<ID3D12GraphicsCommandList8>();
+        if (SUCCEEDED(context.graphicsCommandList.As(&list))) {
+            list->OMSetFrontAndBackStencilRef(front, back);
+            return true;
+        }
+#endif
+        return false;
+    }
+
     D3D12_STENCIL_OP toD3DStencilOp(Attachment::StencilOperation stencilOp)
     {
         using SO = Attachment::StencilOperation;
@@ -97,8 +130,9 @@ void D3DTarget::setTexture(int index, D3DTexture *texture)
 }
 
 bool D3DTarget::setupPipelineState(D3DContext &context,
-    D3D12_GRAPHICS_PIPELINE_STATE_DESC &state)
+    D3D12_GRAPHICS_PIPELINE_STATE_DESC &state, const Attachment *&independentMasks)
 {
+    independentMasks = nullptr;
     state.RasterizerState.FillMode = toD3D(mPolygonMode);
     state.RasterizerState.CullMode = toD3D(mCullMode);
     state.RasterizerState.FrontCounterClockwise =
@@ -219,8 +253,28 @@ bool D3DTarget::setupPipelineState(D3DContext &context,
                             attachment.stencilBackDepthPassOp,
                             attachment.stencilBackComparisonFunc),
                 };
-                // TODO:
-                // stencilFrontReference, stencilBackReference, stencilBackReadMask, stencilBackWriteMask
+                if (kind.stencil) {
+                    const auto backRead = static_cast<UINT8>(attachment.stencilBackReadMask);
+                    const auto backWrite = static_cast<UINT8>(attachment.stencilBackWriteMask);
+                    auto &stencil = state.DepthStencilState;
+                    if (mCullMode == Target::CullMode::Front) {
+                        stencil.StencilReadMask = backRead;
+                        stencil.StencilWriteMask = backWrite;
+                    } else if (mCullMode == Target::CullMode::NoCulling) {
+                        if (stencil.StencilReadMask != backRead
+                            || stencil.StencilWriteMask != backWrite)
+                            independentMasks = &attachment;
+
+                        if ((independentMasks || attachment.stencilFrontReference
+                                    != attachment.stencilBackReference)
+                            && !supportsIndependentStencil(context.device)) {
+                            mMessages.insert(attachment.id,
+                                MessageType::CreatingTargetFailed,
+                                QStringLiteral("independent stencil references or masks unsupported"));
+                            return false;
+                        }
+                    }
+                }
             } else if (kind.color) {
                 if (state.NumRenderTargets == 8) {
                     mMessages.insert(mItemId,
@@ -272,6 +326,12 @@ bool D3DTarget::bind(D3DContext &context)
                     return false;
 
                 depthStencilView = texture->resource();
+                if (kind.stencil
+                    && !setStencilReference(context, attachment, mCullMode)) {
+                    mMessages.insert(attachment.id, MessageType::CreatingTargetFailed,
+                        QStringLiteral("independent stencil references unsupported"));
+                    return false;
+                }
             } else if (kind.color) {
                 const auto renderTargetViewDesc =
                     texture->renderTargetViewDesc(attachment.view);

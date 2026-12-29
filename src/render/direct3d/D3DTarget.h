@@ -11,7 +11,7 @@ public:
     void setTexture(int index, D3DTexture *texture);
     const QSet<ItemId> &usedItems() const { return mUsedItems; };
     bool setupPipelineState(D3DContext &context,
-        D3D12_GRAPHICS_PIPELINE_STATE_DESC &state);
+        D3D12_GRAPHICS_PIPELINE_STATE_DESC &state, const Attachment *&independentMasks);
     bool bind(D3DContext &context);
 
 private:

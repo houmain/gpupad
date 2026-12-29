@@ -249,11 +249,9 @@ void D3DCall::executeDraw(D3DContext &context, MessageList &messages,
     if (!mPipeline)
         return;
 
-    const auto pipelineCreated = (mKind.mesh
-            ? mPipeline->createMesh(context, mCall.primitiveType, mTarget)
-            : mPipeline->createGraphics(context, mCall.primitiveType, mTarget,
-                  mVertexStream));
-    if (!pipelineCreated || !mPipeline->bindGraphics(context, scriptEngine))
+    if (!mPipeline->createGraphics(context, mCall.primitiveType, mTarget,
+            mVertexStream, mKind.mesh)
+        || !mPipeline->bindGraphics(context, scriptEngine))
         return;
 
     if (mIndexBuffer)

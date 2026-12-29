@@ -233,118 +233,77 @@ D3DPipeline::D3DPipeline(ItemId itemId, D3DProgram *program,
 
 D3DPipeline::~D3DPipeline() = default;
 
-bool D3DPipeline::setupGraphicsPipelineState(D3DContext &context,
-    Call::PrimitiveType primitiveType, D3DTarget *target,
-    D3D12_GRAPHICS_PIPELINE_STATE_DESC *state)
-{
-    *state = D3D12_GRAPHICS_PIPELINE_STATE_DESC{ };
-    state->RasterizerState = CD3DX12_RASTERIZER_DESC(D3D12_DEFAULT);
-    state->BlendState = CD3DX12_BLEND_DESC(D3D12_DEFAULT);
-    state->DepthStencilState = CD3DX12_DEPTH_STENCIL_DESC(D3D12_DEFAULT);
-    state->DepthStencilState.DepthEnable = FALSE;
-
-    if (!mProgram.setupPipelineState(*state))
-        return false;
-
-    if (target && !target->setupPipelineState(context, *state))
-        return false;
-
-    state->PrimitiveTopologyType = toD3DTopologyType(primitiveType);
-    return true;
-}
-
 bool D3DPipeline::createGraphics(D3DContext &context,
     Call::PrimitiveType primitiveType, D3DTarget *target,
-    D3DStream *vertexStream)
+    D3DStream *vertexStream, bool mesh)
 {
     if (std::exchange(mCreated, true))
         return (mPipelineState && mRootSignature);
 
-    mVertexStream = vertexStream;
+    auto state = D3D12_GRAPHICS_PIPELINE_STATE_DESC{};
+    state.RasterizerState = CD3DX12_RASTERIZER_DESC(D3D12_DEFAULT);
+    state.BlendState = CD3DX12_BLEND_DESC(D3D12_DEFAULT);
+    state.DepthStencilState = CD3DX12_DEPTH_STENCIL_DESC(D3D12_DEFAULT);
+    state.DepthStencilState.DepthEnable = FALSE;
+    state.PrimitiveTopologyType = toD3DTopologyType(primitiveType);
 
-    auto state = D3D12_GRAPHICS_PIPELINE_STATE_DESC{ };
-    if (!setupGraphicsPipelineState(context, primitiveType, target, &state))
+    const Attachment *independentMasks = nullptr;
+    if (!mProgram.setupPipelineState(state)
+        || (target && !target->setupPipelineState(context, state, independentMasks)))
         return false;
 
-    auto inputLayout = std::vector<D3D12_INPUT_ELEMENT_DESC>{ };
-    if (!createInputLayout(&inputLayout))
-        return false;
-    state.InputLayout = { inputLayout.data(),
-        static_cast<UINT>(inputLayout.size()) };
+    auto inputLayout = std::vector<D3D12_INPUT_ELEMENT_DESC>{};
+    if (!mesh) {
+        mVertexStream = vertexStream;
+        if (!createInputLayout(&inputLayout))
+            return false;
+        state.InputLayout = { inputLayout.data(),
+            static_cast<UINT>(inputLayout.size()) };
+    }
 
     if (!createRootSignature(context))
         return false;
-
     state.pRootSignature = mRootSignature.Get();
 
-    const auto result = context.device.CreateGraphicsPipelineState(&state,
-        IID_PPV_ARGS(&mPipelineState));
-    if (FAILED(result)) {
-        mMessages.insert(mItemId, MessageType::CreatingPipelineFailed);
-        return false;
-    }
-    return true;
-}
-
-bool D3DPipeline::createMesh(D3DContext &context,
-    Call::PrimitiveType primitiveType, D3DTarget *target)
-{
-    if (std::exchange(mCreated, true))
-        return (mPipelineState && mRootSignature);
-
-    auto state = D3D12_GRAPHICS_PIPELINE_STATE_DESC{ };
-    if (!setupGraphicsPipelineState(context, primitiveType, target, &state))
-        return false;
-
-    if (!createRootSignature(context))
-        return false;
-
-    auto meshState = D3DX12_MESH_SHADER_PIPELINE_STATE_DESC{
-        .pRootSignature = mRootSignature.Get(),
-        .PS = state.PS,
-        .BlendState = state.BlendState,
-        .SampleMask = state.SampleMask,
-        .RasterizerState = state.RasterizerState,
-        .DepthStencilState = state.DepthStencilState,
-        .PrimitiveTopologyType = state.PrimitiveTopologyType,
-        .NumRenderTargets = state.NumRenderTargets,
-        .DSVFormat = state.DSVFormat,
-        .SampleDesc = state.SampleDesc,
-        .NodeMask = state.NodeMask,
-        .CachedPSO = state.CachedPSO,
-        .Flags = state.Flags,
-    };
-    std::copy_n(state.RTVFormats, state.NumRenderTargets, meshState.RTVFormats);
-
-    const auto meshShader = mProgram.getShader(Shader::ShaderType::Mesh);
-    if (!meshShader) {
-        mMessages.insert(mItemId, MessageType::CreatingPipelineFailed);
-        return false;
-    }
-    meshState.MS = D3D12_SHADER_BYTECODE{
-        meshShader->binary()->GetBufferPointer(),
-        meshShader->binary()->GetBufferSize(),
-    };
-    if (const auto taskShader = mProgram.getShader(Shader::ShaderType::Task))
-        meshState.AS = D3D12_SHADER_BYTECODE{
-            taskShader->binary()->GetBufferPointer(),
-            taskShader->binary()->GetBufferSize(),
-        };
-
-    auto pipelineStream = CD3DX12_PIPELINE_STATE_STREAM2(meshState);
-    const auto streamDesc = D3D12_PIPELINE_STATE_STREAM_DESC{
-        .SizeInBytes = sizeof(pipelineStream),
-        .pPipelineStateSubobjectStream = &pipelineStream,
+    const auto createStream = [&](auto &stream) {
+        if (mesh) {
+            const auto shader = mProgram.getShader(Shader::ShaderType::Mesh);
+            if (!shader)
+                return false;
+            stream.MS = D3D12_SHADER_BYTECODE{ shader->binary()->GetBufferPointer(),
+                shader->binary()->GetBufferSize() };
+            if (const auto task = mProgram.getShader(Shader::ShaderType::Task))
+                stream.AS = D3D12_SHADER_BYTECODE{ task->binary()->GetBufferPointer(),
+                    task->binary()->GetBufferSize() };
+        }
+        const auto desc = D3D12_PIPELINE_STATE_STREAM_DESC{ sizeof(stream), &stream };
+        auto device = ComPtr<ID3D12Device2>();
+        return SUCCEEDED(context.device.QueryInterface(IID_PPV_ARGS(&device)))
+            && SUCCEEDED(device->CreatePipelineState(&desc, IID_PPV_ARGS(&mPipelineState)));
     };
 
-    auto device = ComPtr<ID3D12Device2>();
-    if (FAILED(context.device.QueryInterface(IID_PPV_ARGS(&device)))
-        || FAILED(device->CreatePipelineState(&streamDesc,
-            IID_PPV_ARGS(&mPipelineState)))) {
-        mMessages.insert(mItemId, MessageType::CreatingPipelineFailed);
-        return false;
+#if defined(D3D12_SDK_VERSION) && D3D12_SDK_VERSION >= 606
+    if (independentMasks) {
+        auto stream = CD3DX12_PIPELINE_STATE_STREAM3(state);
+        D3D12_DEPTH_STENCIL_DESC2 &stencil = stream.DepthStencilState;
+        stencil.BackFace.StencilReadMask =
+            static_cast<UINT8>(independentMasks->stencilBackReadMask);
+        stencil.BackFace.StencilWriteMask =
+            static_cast<UINT8>(independentMasks->stencilBackWriteMask);
+        if (createStream(stream))
+            return true;
+    } else
+#endif
+    if (mesh) {
+        auto stream = CD3DX12_PIPELINE_STATE_STREAM2(state);
+        if (createStream(stream))
+            return true;
+    } else if (SUCCEEDED(context.device.CreateGraphicsPipelineState(&state,
+                   IID_PPV_ARGS(&mPipelineState)))) {
+        return true;
     }
-    return true;
+    mMessages.insert(mItemId, MessageType::CreatingPipelineFailed);
+    return false;
 }
 
 bool D3DPipeline::createCompute(D3DContext &context)
