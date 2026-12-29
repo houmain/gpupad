@@ -58,21 +58,31 @@ if(TEST_NAME STREQUAL "libraries")
     file(WRITE libs/probe.js "exports.value = -1")
     file(WRITE local/libs/probe/probe.js "exports.value = 42")
     file(WRITE local/check.js [[
-const probe = app.loadLibrary("probe")
+const imported = app.loadLibrary("probe")
 const fallback = app.loadLibrary("gpupad-resolution-test")
-if (probe.value !== 42 || fallback.origin !== "libs")
+if (probe !== imported || probe.value !== 42 || fallback.origin !== "libs")
     throw new Error("Session and launch library lookup order")
 if (app.resolveSessionPath("test.gpjs") !== app.sessionFileName)
     throw new Error("Session-local library or directory missing")
 console.log("Local library passed")
 ]])
     file(WRITE local/test.gpjs
-        "{\"type\":\"Session\",\"renderer\":\"${RENDERER}\",\"items\":[{\"type\":\"Script\",\"fileName\":\"check.js\"}]}")
+        "{\"type\":\"Session\",\"renderer\":\"${RENDERER}\",\"libraries\":[\"probe\"],\"items\":[{\"type\":\"Script\",\"fileName\":\"check.js\"}]}")
     execute_process(
         COMMAND "${GPUPAD}" --headless --strict --verbose local/test.gpjs
         RESULT_VARIABLE result OUTPUT_VARIABLE log ERROR_VARIABLE log)
     if(NOT result STREQUAL "0" OR NOT log MATCHES "Local library passed")
         message(FATAL_ERROR "Session-local library lookup failed: ${log}")
+    endif()
+elseif(TEST_NAME STREQUAL "session-libraries")
+    file(WRITE invalid.js [=[app.session.libraries = ["transform as app", "missing-session-module"]]=])
+    execute_process(
+        COMMAND "${GPUPAD}" --headless --strict --verbose
+            --set testRenderer "${RENDERER}" "${CMAKE_CURRENT_LIST_DIR}/setup.js" invalid.js
+        RESULT_VARIABLE result OUTPUT_VARIABLE log ERROR_VARIABLE log)
+    if(NOT result STREQUAL "1" OR NOT log MATCHES "Library name 'app' is already in use"
+            OR NOT log MATCHES "Loading library 'missing-session-module' failed")
+        message(FATAL_ERROR "Expected Session library diagnostics: ${log}")
     endif()
 endif()
 if(TEST_NAME STREQUAL "evaluate-invalid")

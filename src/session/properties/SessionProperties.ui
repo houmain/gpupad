@@ -94,6 +94,34 @@
      <item row="5" column="1">
       <widget class="DataComboBox" name="shaderCompiler"/>
      </item>
+     <item row="6" column="0">
+      <widget class="QLabel" name="labelLibraries">
+       <property name="text"><string>Script Libraries</string></property>
+       <property name="buddy"><cstring>libraries</cstring></property>
+      </widget>
+     </item>
+     <item row="6" column="1">
+      <widget class="QWidget" name="libraryPanel" native="true">
+       <layout class="QHBoxLayout" name="libraryControls" stretch="1,0">
+        <property name="spacing"><number>3</number></property>
+        <property name="leftMargin"><number>0</number></property>
+        <property name="topMargin"><number>0</number></property>
+        <property name="rightMargin"><number>0</number></property>
+        <property name="bottomMargin"><number>0</number></property>
+        <item>
+         <widget class="QLineEdit" name="libraries">
+          <property name="toolTip"><string>Comma-separated libraries, e.g. transform, lighting.js as light</string></property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QToolButton" name="addLibrary">
+          <property name="toolTip"><string>Add library</string></property>
+          <property name="text"><string>+</string></property>
+         </widget>
+        </item>
+       </layout>
+      </widget>
+     </item>
     </layout>
    </item>
    <item>

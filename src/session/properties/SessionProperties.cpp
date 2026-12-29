@@ -10,8 +10,10 @@
 #  include "render/vulkan/VKWindow.h"
 #endif
 #include <QDataWidgetMapper>
+#include <QDir>
+#include <QLibrary>
+#include <QMenu>
 #include <QSignalBlocker>
-#include <QStringListModel>
 #include <algorithm>
 
 namespace {
@@ -139,6 +141,26 @@ SessionProperties::SessionProperties(PropertiesEditor *propertiesEditor)
 {
     mUi->setupUi(this);
 
+    auto menu = new QMenu(mUi->addLibrary);
+    mUi->addLibrary->setMenu(menu);
+    mUi->addLibrary->setStyleSheet("QToolButton::menu-indicator { image: none; }");
+    mUi->addLibrary->setPopupMode(QToolButton::InstantPopup);
+    connect(menu, &QMenu::aboutToShow, this, [this, menu] {
+        menu->clear();
+        auto names = QStringList();
+        for (const auto &entry : enumerateApplicationPaths(LibrariesDir,
+                 QDir::Dirs | QDir::Files)) {
+            if (entry.isDir())
+                names.append(entry.fileName());
+            else if (entry.suffix() == "js" || QLibrary::isLibrary(entry.fileName()))
+                names.append(entry.completeBaseName());
+        }
+        names.removeDuplicates();
+        names.sort(Qt::CaseInsensitive);
+        for (const auto &name : names)
+            menu->addAction(name, this, [this, name] { addLibrary(name); });
+    });
+
     fillComboBox<Session::Renderer>(mUi->renderer, true);
 
     for (auto milliseconds = 50; milliseconds <= 500; milliseconds += 50)
@@ -204,6 +226,7 @@ void SessionProperties::addMappings(QDataWidgetMapper &mapper)
 {
     mapper.addMapping(mUi->name, SessionModel::Name);
     mapper.addMapping(mUi->renderer, SessionModel::SessionRenderer);
+    mapper.addMapping(this, SessionModel::SessionLibraries, "libraries");
     mapper.addMapping(mUi->audioBufferSize,
         SessionModel::SessionAudioBufferSize);
     mapper.addMapping(mUi->audioChunkSize,
@@ -219,6 +242,31 @@ void SessionProperties::addMappings(QDataWidgetMapper &mapper)
 
     mapper.addMapping(mUi->reverseCulling, SessionModel::SessionReverseCulling);
     mapper.addMapping(mUi->flipViewport, SessionModel::SessionFlipViewport);
+}
+
+QStringList SessionProperties::libraries() const
+{
+    auto names = mUi->libraries->text().split(',');
+    for (auto &name : names)
+        name = name.trimmed();
+    names.removeAll(QString());
+    return names;
+}
+
+void SessionProperties::setLibraries(const QStringList &names)
+{
+    if (names != libraries())
+        mUi->libraries->setText(names.join(", "));
+}
+
+void SessionProperties::addLibrary(const QString &name)
+{
+    auto names = libraries();
+    if (!names.contains(name)) {
+        names.append(name);
+        setLibraries(names);
+        mPropertiesEditor.updateModel();
+    }
 }
 
 void SessionProperties::submitShaderCompilerSettings()
@@ -412,6 +460,8 @@ void SessionProperties::updateWidgets()
         mUi->shaderLanguage, true);
     setFormVisibility(mUi->formLayout, mUi->labelShaderCompiler,
         mUi->shaderCompiler, (language != Session::ShaderLanguage::Slang));
+    setFormVisibility(mUi->formLayout, mUi->labelLibraries,
+        mUi->libraryPanel, true);
 
     using SCS = Session::ShaderCompilerSetting;
     const auto hasSetting = [&](SCS setting) {

@@ -12,6 +12,7 @@
     ADD(SessionShaderCompilerSettings, Session, shaderCompilerSettings)       \
     ADD(SessionShaderPreamble, Session, shaderPreamble)                       \
     ADD(SessionShaderIncludePaths, Session, shaderIncludePaths)               \
+    ADD(SessionLibraries, Session, libraries)                                 \
     ADD(SessionFlipViewport, Session, flipViewport)                           \
     ADD(SessionReverseCulling, Session, reverseCulling)                       \
     ADD(SessionAudioBufferSize, Session, audioBufferSize)                     \

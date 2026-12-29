@@ -214,5 +214,18 @@
     }
   }
 
-  return { makeLookup, vectorPrototype }
+  function loadSessionLibrary(entry) {
+    const split = entry.lastIndexOf(" as ")
+    const library = (split < 0 ? entry : entry.slice(0, split)).trim()
+    const name = split < 0
+      ? library.split(/[\\/]/).pop().replace(/\.js$/, "").replace(/-/g, "_")
+      : entry.slice(split + 4).trim()
+    if (!/^[a-zA-Z_$][a-zA-Z_$0-9]*$/.test(name) || name === "$")
+      throw new Error("Invalid library name '" + name + "'. Specify an alias with 'as'.")
+    if (name in globalThis)
+      throw new Error("Library name '" + name + "' is already in use")
+    globalThis[name] = app.loadLibrary(library)
+  }
+
+  return { makeLookup, vectorPrototype, loadSessionLibrary }
 })();

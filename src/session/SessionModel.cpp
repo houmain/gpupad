@@ -1037,6 +1037,7 @@ bool SessionModel::shouldSerializeColumn(const Item &item,
     switch (item.type) {
     case Item::Type::Session: {
         const auto &session = static_cast<const Session &>(item);
+        result &= (column != SessionLibraries || !session.libraries.isEmpty());
         for (auto c : {
                  SessionApiVersion,
                  SessionFlipViewport,

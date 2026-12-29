@@ -54,6 +54,7 @@ struct Session : ScopeItem
     QVariantMap shaderCompilerSettings;
     QString shaderPreamble;
     QString shaderIncludePaths;
+    QStringList libraries;
     bool flipViewport{ true };
     bool reverseCulling{ };
     int audioBufferSize{ 250 };

@@ -35,6 +35,7 @@ public:
     MessageList &messages() { return mMessages; }
     void beginEvaluation();
     const QSet<ItemId> &referencedItems() const { return mReferencedItems; }
+    void loadSessionLibraries(const QStringList &libraries, ItemId itemId);
     void prepareExpressions(const QStringList &sources);
     void interrupt();
     void setGlobal(const QString &name, QObject *object);
@@ -116,6 +117,7 @@ private:
     QString mActionId;
     MessageList mMessages;
     QJSEngine *mJsEngine{};
+    QJSValue mLoadSessionLibrary;
     QJSValue mMakeItemLookup;
     QJSValue mVectorPrototype;
     QJSValueList mExpressionArguments;

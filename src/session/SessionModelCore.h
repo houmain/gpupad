@@ -20,6 +20,7 @@ public:
         SessionShaderCompilerSettings,
         SessionShaderPreamble,
         SessionShaderIncludePaths,
+        SessionLibraries,
         SessionReverseCulling,
         SessionFlipViewport,
         SessionAudioBufferSize,

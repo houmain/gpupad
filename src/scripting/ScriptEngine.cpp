@@ -131,6 +131,7 @@ void ScriptEngine::initialize(const ScriptEnginePtr &self)
         file.open(QFile::ReadOnly | QFile::Text);
     Q_ASSERT(result);
     const auto helpers = mJsEngine->evaluate(QTextStream(&file).readAll());
+    mLoadSessionLibrary = helpers.property("loadSessionLibrary");
     mVectorPrototype = helpers.property("vectorPrototype");
     mMakeItemLookup =
         helpers.property("makeLookup").call({ methods.property("item") });
@@ -297,6 +298,13 @@ void ScriptEngine::beginEvaluation()
         mSessionExpressions.removeIf([this](auto it) {
             return mEvaluation - it.value().lastUsed > 2;
         });
+}
+
+void ScriptEngine::loadSessionLibraries(const QStringList &libraries, ItemId itemId)
+{
+    const auto guardItem = mAppScriptObject->setCurrentItemId(itemId);
+    for (const auto &entry : libraries)
+        call(mLoadSessionLibrary, { entry }, itemId);
 }
 
 void ScriptEngine::prepareExpressions(const QStringList &sources)

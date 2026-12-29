@@ -56,6 +56,7 @@ class SessionProperties final : public QWidget
 {
     Q_OBJECT
 public:
+    Q_PROPERTY(QStringList libraries READ libraries WRITE setLibraries)
     explicit SessionProperties(PropertiesEditor *propertiesEditor);
     ~SessionProperties();
 
@@ -63,6 +64,9 @@ public:
     void submitShaderCompilerSettings();
 
 private:
+    QStringList libraries() const;
+    void setLibraries(const QStringList &libraries);
+    void addLibrary(const QString &name);
     void updateAdapters();
     void selectAdapter(QVariant data);
     void updateShaderCompiler();

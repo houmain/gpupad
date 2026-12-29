@@ -83,11 +83,11 @@ void RenderSessionBase::prepare(bool itemsChanged,
     mEvaluationType = evaluationType;
     mMessages.clear();
 
-    if (mScriptSession) {
-        mScriptSession->update();
-    } else {
+    if (!mScriptSession || (itemsChanged
+            && session().libraries != Singletons::sessionModel().sessionItem().libraries))
         mEvaluationType = EvaluationType::Reset;
-    }
+    else if (mEvaluationType != EvaluationType::Reset)
+        mScriptSession->update();
     if (mItemsChanged || mEvaluationType == EvaluationType::Reset) {
         mUsedItems.clear();
         mSessionModelCopy = Singletons::sessionModel();
@@ -320,6 +320,9 @@ void RenderSessionBase::configure()
     auto &scriptEngine = mScriptSession->engine();
     scriptEngine.beginEvaluation();
     scriptEngine.setGlobal(QStringLiteral("iteration"), QJSValue(0));
+
+    if (mEvaluationType == EvaluationType::Reset)
+        scriptEngine.loadSessionLibraries(session().libraries, session().id);
 
     // Scripts can edit or remove later items. Snapshot only their IDs.
     auto scripts = QList<ItemId>();

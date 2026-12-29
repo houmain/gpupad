@@ -413,6 +413,7 @@ void SynchronizeLogic::handleItemModified(const QModelIndex &index)
     mRenderSessionInvalidated = true;
     const auto call = castItem<Call>(item);
     if ((mRenderSession && mRenderSession->usedItems().contains(item.id))
+        || index.column() == SessionModel::SessionLibraries
         || index.column() == SessionModel::ScriptExecuteOn
         || (call && call->checked
             && call->executeOn == Call::ExecuteOn::EveryEvaluation)
