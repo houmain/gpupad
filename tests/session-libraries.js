@@ -1,8 +1,10 @@
 const inspector = app.inspector
 if (!app.writeTextFile("helper.js", "exports.offset = math.translation(4, 5, 6)[12]"))
   throw new Error("Cannot create library")
-app.session.libraries = ["transform as math", "helper.js", "gl-matrix"]
-if (app.session.libraries.join() !== "transform as math,helper.js,gl-matrix")
+if (!app.writeTextFile("local-tools.JS", "exports.offset = helper.offset + 1"))
+  throw new Error("Cannot create mixed-case library")
+app.session.libraries = ["transform as math", "helper.js", "gl-matrix", "local-tools.JS"]
+if (app.session.libraries.join() !== "transform as math,helper.js,gl-matrix,local-tools.JS")
   throw new Error("Session library property")
 app.saveSession("session-libraries.gpjs")
 const saved = JSON.parse(app.readTextFile("session-libraries.gpjs"))
@@ -12,6 +14,9 @@ if (saved.libraries.join() !== app.session.libraries.join())
 app.session.insert({ type: "Script", executeOn: "ResetEvaluation" }).setSource(`
 const imported = app.loadLibrary("transform")
 if (typeof math !== "undefined") {
+  const local = app.loadLibrary("local-tools.JS")
+  if (local_tools !== local || local.offset !== 5)
+    throw new Error("Mixed-case file extension and derived global name")
   if (math !== imported || helper.offset !== 4 || !gl_matrix.mat4)
     throw new Error("Library order, aliases or cache")
   this.count = 0

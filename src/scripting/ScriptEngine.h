@@ -35,6 +35,7 @@ public:
     MessageList &messages() { return mMessages; }
     void beginEvaluation();
     const QSet<ItemId> &referencedItems() const { return mReferencedItems; }
+    QMap<QString, QString> sessionLibrarySources(const QStringList &libraries);
     void loadSessionLibraries(const QStringList &libraries, ItemId itemId);
     void prepareExpressions(const QStringList &sources);
     void interrupt();

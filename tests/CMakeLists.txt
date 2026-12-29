@@ -106,3 +106,17 @@ if(GPUPAD_ENABLE_D3D)
             SKIP_REGULAR_EXPRESSION "Raytracing not available")
     endif()
 endif()
+
+add_executable(function-editor-test function-editor.cpp
+    ../src/widgets/FunctionEditor.cpp
+    ../src/widgets/ExpressionLineEdit.cpp)
+set_target_properties(function-editor-test PROPERTIES AUTOMOC ON)
+target_include_directories(function-editor-test PRIVATE ../src)
+target_link_libraries(function-editor-test PRIVATE Qt6::Widgets)
+add_test(NAME function-editor COMMAND function-editor-test -platform offscreen
+    "${PROJECT_SOURCE_DIR}/extra/libs/transform/transform.js")
+if(WIN32)
+    set_tests_properties(function-editor PROPERTIES
+        ENVIRONMENT "QT_PLUGIN_PATH=$<TARGET_FILE_DIR:Qt6::Core>/../plugins"
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+endif()

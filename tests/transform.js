@@ -88,4 +88,26 @@ rejects(() => t.inverse(t.scaling(0)), "singular")
 rejects(() => t.normalMatrix(t.scaling(0)), "singular")
 rejects(() => t.rotation([0, 0, 0], 1), "nonzero")
 rejects(() => t.transformPoint(t.perspective(quarter, 1, 2, 10), [0, 0, 0]), "zero w")
+// Evaluate the documented calls under a Session alias, including sibling calls.
+const assets = app.loadLibrary("assets")
+const directory = assets.getDirectory("libs/transform")
+const source = app.readTextFile(directory + "/transform.js")
+const example = /@returns \{(\w+)\}\s+\* @example (.+)/g
+for (let match; (match = example.exec(source));) {
+  const [, result, call] = match
+  const expression = call.replace(/\b(\w+)\(/g,
+    (match, name) => name in t ? "tr." + match : match)
+  app.session.insert({ type: "Binding", name: call.split("(")[0],
+    editor: { type: "Function", result }, values: [expression] })
+}
+app.session.libraries = ["transform as tr"]
+app.session.insert({ type: "Call", callType: "Evaluate", code: `
+for (const name of Object.keys(tr)) {
+  const binding = $(name)
+  const result = binding.values
+  const size = { mat4: 16, mat3: 9, quat: 4, vec3: 3 }[binding.editor.result]
+  if (result.length !== size || !result.every(Number.isFinite))
+    throw new Error("Invalid defaults for " + name)
+}
 console.log("Transform passed")
+` })

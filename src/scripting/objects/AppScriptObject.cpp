@@ -508,28 +508,19 @@ QJSValue AppScriptObject::loadLibrary(QString name)
         it != mResolvedLibraries.cend())
         return mLoadedLibraries.value(*it);
 
-    const auto extension = FileDialog::getFileExtension(name);
-    auto libDirs = QList<QDir>();
-    auto jsFileName = QString();
-    if (extension == "js") {
-        jsFileName = getAbsolutePath(name);
-    } else {
-        if (name.isEmpty() || QFileInfo(name).fileName() != name
-            || name == "." || name == "..") {
-            throwJsError("Local library paths must end in .js");
-            return QJSValue::UndefinedValue;
-        }
-        libDirs = getApplicationDirectories(LibrariesDir);
-        if (extension.isEmpty())
-            jsFileName = findJsLibrary(name, libDirs);
+    const auto libDirs = getApplicationDirectories(LibrariesDir);
+    const auto jsFileName = resolveLibrary(name, libDirs);
+    if (!jsFileName) {
+        throwJsError("Local library paths must end in .js");
+        return QJSValue::UndefinedValue;
     }
 
     // Aliases of the same JavaScript file share one module object.
-    const auto cacheKey = jsFileName.isEmpty() ? name : jsFileName;
+    const auto cacheKey = jsFileName->isEmpty() ? name : *jsFileName;
     auto library = mLoadedLibraries.value(cacheKey);
     if (library.isUndefined()) {
-        if (!jsFileName.isEmpty())
-            library = loadJsLibrary(jsFileName);
+        if (!jsFileName->isEmpty())
+            library = loadJsLibrary(*jsFileName);
         else
             library = loadNativeLibrary(name, libDirs);
 
@@ -547,8 +538,18 @@ QJSValue AppScriptObject::loadLibrary(QString name)
     return library;
 }
 
-QString AppScriptObject::findJsLibrary(const QString &name, const QList<QDir> &libDirs)
+// An invalid path has no result. An empty filename selects native library lookup.
+std::optional<QString> AppScriptObject::resolveLibrary(const QString &name,
+    const QList<QDir> &libDirs)
 {
+    const auto extension = FileDialog::getFileExtension(name);
+    if (extension == "js")
+        return getAbsolutePath(name);
+    if (name.isEmpty() || QFileInfo(name).fileName() != name || name == "." || name == "..")
+        return std::nullopt;
+    if (!extension.isEmpty())
+        return QString();
+
     const auto file = name + ".js";
     const auto candidates = QStringList{ file, name + "/" + file };
     for (const auto &dir : libDirs) {
@@ -561,7 +562,7 @@ QString AppScriptObject::findJsLibrary(const QString &name, const QList<QDir> &l
             }
         }
     }
-    return { };
+    return QString();
 }
 
 QJSValue AppScriptObject::loadJsLibrary(const QString &fileName)

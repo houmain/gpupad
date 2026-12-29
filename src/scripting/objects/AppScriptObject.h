@@ -9,6 +9,7 @@
 #include <QJsonArray>
 #include <QModelIndex>
 #include <QDir>
+#include <optional>
 
 struct Item;
 struct Shader;
@@ -173,7 +174,7 @@ private:
     QJSValue tryGetEditorObject(const QString &fileName);
     QJSValue getEditorObject(const QString &fileName);
     QJSValue showFileDialog(QString pattern, FileDialog::Options options);
-    QString findJsLibrary(const QString &name, const QList<QDir> &libDirs);
+    std::optional<QString> resolveLibrary(const QString &name, const QList<QDir> &libDirs);
     QJSValue loadJsLibrary(const QString &fileName);
     QJSValue loadNativeLibrary(QString name, QList<QDir> libDirs);
     bool getBinaryData(const QJSValue &data, QByteArray *binary);

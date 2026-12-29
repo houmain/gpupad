@@ -1,6 +1,9 @@
 #include "BindingProperties.h"
 #include "../SessionModel.h"
 #include "PropertiesEditor.h"
+#include "Singletons.h"
+#include "scripting/ScriptEngine.h"
+#include "widgets/FunctionEditor.h"
 #include "TextureData.h"
 #include "ui_BindingProperties.h"
 #include <QColorSpace>
@@ -48,12 +51,14 @@ BindingProperties::BindingProperties(PropertiesEditor *propertiesEditor)
     : QWidget(propertiesEditor)
     , mPropertiesEditor(*propertiesEditor)
     , mUi(new Ui::BindingProperties)
+    , mFunction(new FunctionEditor(this))
 {
     mUi->setupUi(this);
 
     fillComboBox<Binding::BindingType>(mUi->type);
     mUi->editor->addItem(tr("Expressions"), "Expressions");
     mUi->editor->addItem(tr("Color"), "Color");
+    mUi->editor->addItem(tr("Function"), "Function");
     mUi->colorSpace->addItem("sRGB", "sRGB");
     mUi->colorSpace->addItem(tr("Linear"), "Linear");
 
@@ -87,6 +92,8 @@ BindingProperties::BindingProperties(PropertiesEditor *propertiesEditor)
         &BindingProperties::updateWidgets);
     connect(mUi->editor, &DataComboBox::currentDataChanged, this,
         &BindingProperties::updateWidgets);
+    connect(mFunction, &FunctionEditor::valuesChanged, mUi->expressions,
+        &ExpressionMatrix::setValues);
     connect(mUi->texture, &ReferenceComboBox::listRequired, [this]() {
         return mPropertiesEditor.getItemIds(Item::Type::Texture, true);
     });
@@ -186,6 +193,12 @@ int BindingProperties::getBufferStride(QVariant bufferId) const
 QVariantMap BindingProperties::editor() const
 {
     auto result = QVariantMap();
+    if (mUi->editor->currentData() == "Function") {
+        result["type"] = "Function";
+        if (const auto type = mFunction->resultType(); !type.isEmpty())
+            result["result"] = type;
+        return result;
+    }
     if (mUi->editor->currentData() == "Color") {
         result["type"] = "Color";
         if (mUi->colorSpace->currentData() == "Linear")
@@ -199,8 +212,12 @@ QVariantMap BindingProperties::editor() const
 
 void BindingProperties::setEditor(const QVariantMap &editor)
 {
-    mUi->editor->setCurrentData(
-        editor.value("type") == "Color" ? "Color" : "Expressions");
+    const auto type = editor.value("type").toString();
+    mFunction->setResultType(editor.value("result").toString());
+    if (type == "Function" && mUi->editor->currentData() == type)
+        updateWidgets();
+    else
+        mUi->editor->setCurrentData(mUi->editor->findData(type) < 0 ? "Expressions" : type);
     const auto blockSpace = QSignalBlocker(mUi->colorSpace);
     mUi->colorSpace->setCurrentData(
         editor.value("colorSpace") == "Linear" ? "Linear" : "sRGB");
@@ -211,6 +228,9 @@ void BindingProperties::setEditor(const QVariantMap &editor)
 
 void BindingProperties::updateGridControls()
 {
+    if (currentType() == Binding::BindingType::Uniform
+        && mUi->editor->currentData() == "Function")
+        mFunction->setValues(mUi->expressions->values());
     const auto blockRows = QSignalBlocker(mUi->rows);
     const auto blockColumns = QSignalBlocker(mUi->columns);
     const auto blockColor = QSignalBlocker(mUi->color);
@@ -245,11 +265,21 @@ void BindingProperties::updateWidgets()
         (type == Binding::BindingType::AccelerationStructure);
 
     setFormVisibility(mUi->formLayout, mUi->labelEditor, mUi->editorPanel, uniform);
-    mUi->rows->setVisible(!color);
-    mUi->times->setVisible(!color);
-    mUi->columns->setVisible(!color);
+    const auto function = uniform && mUi->editor->currentData() == "Function";
+    mUi->rows->setVisible(!color && !function);
+    mUi->times->setVisible(!color && !function);
+    mUi->columns->setVisible(!color && !function);
+    mUi->formLayout->removeWidget(mFunction);
+    if (function) {
+        const auto &libraries = mPropertiesEditor.model().sessionItem().libraries;
+        mFunction->setSources(
+            Singletons::defaultScriptEngine().sessionLibrarySources(libraries));
+        mFunction->setValues(mUi->expressions->values());
+        mUi->formLayout->addRow(mFunction);
+    }
+    mFunction->setVisible(function);
     setFormVisibility(mUi->formLayout, mUi->labelExpressions, mUi->expressions,
-        uniform && !color);
+        uniform && !color && !function);
     setFormVisibility(mUi->formLayout, mUi->labelColorSpace, mUi->colorSpace,
         color);
     setFormVisibility(mUi->formLayout, mUi->labelColor, mUi->color, color);

@@ -1,5 +1,7 @@
 #include "ScriptEngine.h"
 #include "FileDialog.h"
+#include "FileCache.h"
+#include "Singletons.h"
 #include "ScriptTimeout.h"
 #include "objects/ConsoleScriptObject.h"
 #include "objects/AppScriptObject.h"
@@ -18,6 +20,25 @@
 namespace {
     QMutex gFirstErrorMutex;
     QMap<ItemId, MessagePtr> gFirstError;
+
+    struct SessionLibrary {
+        QString library;
+        QString name;
+
+        explicit SessionLibrary(const QString &entry)
+        {
+            const auto split = entry.lastIndexOf(" as ");
+            library = entry.left(split).trimmed();
+            if (split >= 0) {
+                name = entry.mid(split + 4).trimmed();
+            } else {
+                name = QDir::fromNativeSeparators(library).section('/', -1);
+                if (FileDialog::getFileExtension(name) == "js")
+                    name.chop(3);
+                name.replace('-', '_');
+            }
+        }
+    };
 
     QString expressionFunction(const QString &source)
     {
@@ -300,11 +321,28 @@ void ScriptEngine::beginEvaluation()
         });
 }
 
+QMap<QString, QString> ScriptEngine::sessionLibrarySources(const QStringList &libraries)
+{
+    auto sources = QMap<QString, QString>();
+    const auto dirs = getApplicationDirectories(LibrariesDir);
+    for (const auto &entry : libraries) {
+        const auto [library, name] = SessionLibrary(entry);
+        const auto file = mAppScriptObject->resolveLibrary(library, dirs);
+        auto source = QString();
+        if (file && !file->isEmpty() && mAppScriptObject->isPathAccessible(*file)
+            && Singletons::fileCache().getSource(*file, &source))
+            sources.insert(name, source);
+    }
+    return sources;
+}
+
 void ScriptEngine::loadSessionLibraries(const QStringList &libraries, ItemId itemId)
 {
     const auto guardItem = mAppScriptObject->setCurrentItemId(itemId);
-    for (const auto &entry : libraries)
-        call(mLoadSessionLibrary, { entry }, itemId);
+    for (const auto &entry : libraries) {
+        const auto [library, name] = SessionLibrary(entry);
+        call(mLoadSessionLibrary, { library, name }, itemId);
+    }
 }
 
 void ScriptEngine::prepareExpressions(const QStringList &sources)

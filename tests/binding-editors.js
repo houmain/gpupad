@@ -22,6 +22,11 @@ const tint = app.session.insert({
 tint.editor = { type: "Color", colorSpace: "Linear" }
 check(tint.$values.join() === "0.25,0.5,1,0.4", "Assigning editor metadata preserves authored color values")
 
+const call = "tr.compose([0, 0, 0], [0, app.time, 0], 1)"
+app.session.libraries = ["transform as tr"]
+const model = app.session.insert({
+  type: "Binding", name: "Model", editor: { type: "Function", result: "mat4" }, values: [call]
+})
 app.saveSession("binding-editors.gpjs")
 const saved = JSON.parse(app.readTextFile("binding-editors.gpjs")).items
 check(saved[0].editor?.type === "Expressions" && saved[0].editor.columns === 1, "Preserve explicit editor settings")
@@ -29,6 +34,16 @@ check(!("editor" in saved[2]), "Omit empty editor map")
 check(saved[1].editor.columns === 3 && saved[1].values[5] === "2 * 3", "Save typed grid properties")
 check(saved[3].editor.type === "Color" && saved[3].editor.colorSpace === "Linear",
       "Save color editor settings")
+
+check(saved[4].editor.type === "Function" && saved[4].editor.result === "mat4" &&
+      saved[4].values.length === 1 &&
+      saved[4].values[0] === call, "Save the entire function call")
+model.editor = { type: "Function", result: "quat" }
+check(model.values[0] === call, "Filtering functions preserves the expression")
+model.editor = {}
+check(model.values.length === 1 && model.values[0] === call, "Switch to Expressions")
+model.editor = saved[4].editor
+check(model.values[0] === call, "Switch back to Function")
 
 const copy = app.session.insert(Object.assign({}, saved[1], { id: 0, name: "Copy" }))
 check(copy.editor.columns === 3 && copy.$values.join() === "1,2,3,4,5,6", "Restore grid")

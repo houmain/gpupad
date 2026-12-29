@@ -8,6 +8,7 @@ namespace Ui {
     class BindingProperties;
 }
 
+class FunctionEditor;
 class PropertiesEditor;
 class QDataWidgetMapper;
 
@@ -35,4 +36,5 @@ private:
 
     PropertiesEditor &mPropertiesEditor;
     Ui::BindingProperties *mUi;
+    FunctionEditor *mFunction;
 };
