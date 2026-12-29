@@ -408,8 +408,7 @@ void VKCall::executeTraceRays(VKContext &context, MessageList &messages,
     const auto usedItemsGuard =
         qScopeGuard([&]() { mUsedItems += mPipeline->usedItems(); });
 
-    if (!mPipeline->createRayTracing(context, scriptEngine)
-        || !mPipeline->updateRayTracingShaderBindingTable(scriptEngine)
+    if (!mPipeline->createRayTracing(context)
         || !mPipeline->updateBindings(context, scriptEngine))
         return;
 

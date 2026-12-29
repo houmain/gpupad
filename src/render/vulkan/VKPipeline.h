@@ -21,8 +21,7 @@ public:
         KDGpu::PrimitiveOptions &primitiveOptions, VKTarget *target,
         VKStream *vertexStream);
     bool createCompute(VKContext &context);
-    bool createRayTracing(VKContext &context, ScriptEngine &scriptEngine);
-    bool updateRayTracingShaderBindingTable(ScriptEngine &scriptEngine);
+    bool createRayTracing(VKContext &context);
     bool updateBindings(VKContext &context, ScriptEngine &scriptEngine);
     std::optional<KDGpu::RenderPassCommandRecorder> beginRenderPass(
         VKContext &context, bool flipViewport);
@@ -40,7 +39,7 @@ public:
     const KDGpu::RayTracingShaderBindingTable &rayTracingShaderBindingTable()
         const
     {
-        return mRayTracingShaderBindingTable;
+        return mShaderBindingTables[shaderBindingTableIndex()];
     }
 
 private:
@@ -77,8 +76,16 @@ private:
     bool createLayout(VKContext &context);
     bool hasPushConstants() const;
     bool updatePushConstants(ScriptEngine &scriptEngine);
-    std::vector<std::byte> getRecordData(const Record &record,
-        ScriptEngine &scriptEngine, bool *valid);
+
+    struct ShaderRecord
+    {
+        Record::RecordType type;
+        uint32_t entry;
+        std::vector<std::pair<const Binding *, ShaderRecordLayout>> bindings;
+    };
+    bool addShaderRecord(const Record &record, std::initializer_list<const VKShader *> shaders);
+    size_t shaderBindingTableIndex() const;
+    void updateShaderBindingTable(VKContext &context, ScriptEngine &scriptEngine);
 
     VKProgram &mProgram;
     const ShaderTable *mShaderTable{ };
@@ -93,15 +100,11 @@ private:
     std::vector<KDGpu::BindGroupLayout> mBindGroupLayouts;
     std::map<std::pair<ItemId, bool>, KDGpu::Sampler> mSamplers;
     std::vector<std::unique_ptr<DynamicUniformBuffer>> mDynamicUniformBuffers;
-    uint64_t mUniformFrame{};
-    size_t mUniformIndex{};
+    uint64_t mFrameIndex{};
+    size_t mInvocationIndex{};
     std::vector<std::byte> mPushConstantData;
     KDGpu::PushConstantRange mPushConstantRange{};
-    KDGpu::RayTracingShaderBindingTable mRayTracingShaderBindingTable;
-    const Record *mRayGenerationRecord{};
-    std::vector<const Record *> mMissRecords;
-    std::vector<const Record *> mHitRecords;
-    size_t mRayGenerationRecordDataSize{};
-    size_t mMissRecordDataSize{};
-    size_t mHitRecordDataSize{};
+    std::vector<ShaderRecord> mRecords;
+    KDGpu::RayTracingShaderBindingTableOptions mTableOptions;
+    std::vector<KDGpu::RayTracingShaderBindingTable> mShaderBindingTables;
 };

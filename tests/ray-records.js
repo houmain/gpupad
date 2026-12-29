@@ -38,11 +38,14 @@ void main() {
         + entries[1].localMatrix[1][0]) + slot;
 }
 `)
+app.session.insert({
+  type: "Call", callType: "Evaluate", code: "this.recordBias = (this.recordBias ?? -10) + 10",
+})
 const table = app.session.insert({
   type: "ShaderTable", programId: program.id, items: [{
     type: "Record", recordType: "RayGeneration", shaderId: program.items[0].id,
     items: [{ type: "Binding", name: "Local", values: [
-      "iteration", "1", "2", "30", "4", "5", "6", "7", "8",
+      "iteration", "1", "2", "30 + recordBias", "4", "5", "6", "7", "8",
     ] }],
   }],
 })
@@ -55,10 +58,14 @@ app.session.insert({
     ],
   }],
 })
+let frame = 0
 inspector.updated.connect(() => {
   const actual = new Uint32Array(output.getData())
-  if (actual.join() !== "136,137,138,139")
+  const expected = frame === 0 ? "136,137,138,139" : "146,147,148,149"
+  if (actual.join() !== expected)
     console.error("Unexpected ray results " + actual.join())
+  else if (++frame === 1)
+    app.evaluate()
   else
     console.log("Ray records passed")
 })

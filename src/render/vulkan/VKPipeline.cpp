@@ -416,8 +416,7 @@ bool VKPipeline::createCompute(VKContext &context)
     return mComputePipeline.isValid();
 }
 
-bool VKPipeline::createRayTracing(VKContext &context,
-    ScriptEngine &scriptEngine)
+bool VKPipeline::createRayTracing(VKContext &context)
 {
     if (std::exchange(mCreated, true))
         return mRayTracingPipeline.isValid();
@@ -455,25 +454,22 @@ bool VKPipeline::createRayTracing(VKContext &context,
     for (const auto item : mShaderTable->items)
         mUsedItems += item->id;
 
-    auto rayGenerationGroup = std::optional<size_t>();
-    auto hitGroups = std::vector<size_t>();
-    auto missGroups = std::vector<size_t>();
+    auto hasRayGeneration = false;
     for (const auto item : mShaderTable->items) {
         const auto record = castItem<Record>(item);
         if (!record)
             continue;
         switch (record->recordType) {
         case Record::RecordType::RayGeneration: {
-            if (rayGenerationGroup)
+            if (hasRayGeneration)
                 return fail(record->id,
                     "A shader table must contain exactly one ray-generation "
                     "record");
             const auto shader = getShader(record->shaderId,
                 Shader::ShaderType::RayGeneration, "Ray-generation record");
-            if (!shader)
+            if (!shader || !addShaderRecord(*record, { shader }))
                 return false;
-            rayGenerationGroup = options.shaderGroups.size();
-            mRayGenerationRecord = record;
+            hasRayGeneration = true;
             options.shaderGroups.push_back({
                 .type = KDGpu::RayTracingShaderGroupType::General,
                 .generalShaderIndex = shader->shaderIndex(),
@@ -484,10 +480,8 @@ bool VKPipeline::createRayTracing(VKContext &context,
         case Record::RecordType::Miss: {
             const auto shader = getShader(record->shaderId,
                 Shader::ShaderType::RayMiss, "Miss record");
-            if (!shader)
+            if (!shader || !addShaderRecord(*record, { shader }))
                 return false;
-            missGroups.push_back(options.shaderGroups.size());
-            mMissRecords.push_back(record);
             options.shaderGroups.push_back({
                 .type = KDGpu::RayTracingShaderGroupType::General,
                 .generalShaderIndex = shader->shaderIndex(),
@@ -513,8 +507,8 @@ bool VKPipeline::createRayTracing(VKContext &context,
                 || (record->anyHitShaderId && !anyHit)
                 || (record->closestHitShaderId && !closestHit))
                 return false;
-            hitGroups.push_back(options.shaderGroups.size());
-            mHitRecords.push_back(record);
+            if (!addShaderRecord(*record, { intersection, anyHit, closestHit }))
+                return false;
             options.shaderGroups.push_back({
                 .type = intersection
                     ? KDGpu::RayTracingShaderGroupType::ProceduralHit
@@ -532,69 +526,19 @@ bool VKPipeline::createRayTracing(VKContext &context,
         }
         }
     }
-    if (!rayGenerationGroup)
+    if (!hasRayGeneration)
         return fail(mShaderTable->id,
             "A shader table must contain exactly one ray-generation record");
 
-    auto validRecordData = true;
-    mRayGenerationRecordDataSize =
-        getRecordData(*mRayGenerationRecord, scriptEngine, &validRecordData)
-            .size();
-    for (const auto record : mMissRecords)
-        mMissRecordDataSize = std::max(mMissRecordDataSize,
-            getRecordData(*record, scriptEngine, &validRecordData).size());
-    for (const auto record : mHitRecords)
-        mHitRecordDataSize = std::max(mHitRecordDataSize,
-            getRecordData(*record, scriptEngine, &validRecordData).size());
-    if (!validRecordData)
-        return false;
-
     mRayTracingPipeline = context.device.createRayTracingPipeline(options);
-    if (!mRayTracingPipeline.isValid())
-        return false;
-
-    auto &sbt = mRayTracingShaderBindingTable;
-    sbt = KDGpu::RayTracingShaderBindingTable(&context.device,
-        KDGpu::RayTracingShaderBindingTableOptions{
-            .nbrMissShaders = static_cast<uint32_t>(missGroups.size()),
-            .nbrHitShaders = static_cast<uint32_t>(hitGroups.size()),
-            .rayGenRecordDataSize = mRayGenerationRecordDataSize,
-            .missRecordDataSize = mMissRecordDataSize,
-            .hitRecordDataSize = mHitRecordDataSize,
-        });
-    sbt.addRayGenShaderGroup(mRayTracingPipeline,
-        static_cast<uint32_t>(*rayGenerationGroup));
-    for (auto entry = size_t{ }; entry < hitGroups.size(); ++entry)
-        sbt.addHitShaderGroup(mRayTracingPipeline,
-            static_cast<uint32_t>(hitGroups[entry]),
-            static_cast<uint32_t>(entry));
-    for (auto entry = size_t{ }; entry < missGroups.size(); ++entry)
-        sbt.addMissShaderGroup(mRayTracingPipeline,
-            static_cast<uint32_t>(missGroups[entry]),
-            static_cast<uint32_t>(entry));
-    return true;
+    return mRayTracingPipeline.isValid();
 }
 
-std::vector<std::byte> VKPipeline::getRecordData(const Record &record,
-    ScriptEngine &scriptEngine, bool *valid)
+bool VKPipeline::addShaderRecord(const Record &record,
+    std::initializer_list<const VKShader *> shaders)
 {
-    const auto getShaders = [&]() {
-        auto result = std::vector<const VKShader *>();
-        const auto add = [&](ItemId shaderId) {
-            if (const auto shader = mProgram.getShader(shaderId))
-                result.push_back(shader);
-        };
-        if (record.recordType == Record::RecordType::Hit) {
-            add(record.intersectionShaderId);
-            add(record.anyHitShaderId);
-            add(record.closestHitShaderId);
-        } else {
-            add(record.shaderId);
-        }
-        return result;
-    };
-    const auto shaders = getShaders();
-    auto result = std::vector<std::byte>();
+    auto &slot = mRecords.emplace_back(ShaderRecord{ .type = record.recordType });
+    auto size = size_t{};
     for (const auto item : record.items) {
         const auto binding = castItem<Binding>(item);
         if (!binding)
@@ -603,83 +547,99 @@ std::vector<std::byte> VKPipeline::getRecordData(const Record &record,
         if (binding->bindingType != Binding::BindingType::Uniform) {
             mMessages.insert(binding->id, MessageType::ScriptError,
                 "Shader-table records currently support only Uniform bindings");
-            *valid = false;
-            continue;
+            return false;
         }
 
-        auto incompatibleLayout = false;
-        const auto block = [&]() -> const SpvReflectBlockVariable * {
-            auto found = static_cast<const SpvReflectBlockVariable *>(nullptr);
-            auto foundLayout = ShaderRecordLayout{ };
-            for (const auto shader : shaders)
-                for (const auto candidate :
-                    shader->reflection().shaderRecordBlocks())
-                    if (hasRecordDataBlockName(*candidate, binding->name)) {
-                        const auto candidateLayout =
-                            getShaderRecordLayout(*candidate);
-                        if (found && foundLayout != candidateLayout) {
-                            mMessages.insert(binding->id,
-                                MessageType::ScriptError,
-                                "Record-data block has incompatible layouts");
-                            *valid = false;
-                            incompatibleLayout = true;
-                            return nullptr;
-                        }
-                        found = candidate;
-                        foundLayout = candidateLayout;
-                    }
-            return found;
-        }();
-        if (!block) {
-            if (!incompatibleLayout)
-                mMessages.insert(binding->id, MessageType::ScriptError,
-                    QStringLiteral("No shader record block named '%1'")
-                        .arg(binding->name));
-            *valid = false;
-            continue;
+        auto layout = std::optional<ShaderRecordLayout>();
+        for (const auto shader : shaders) {
+            if (!shader)
+                continue;
+            for (const auto block : shader->reflection().shaderRecordBlocks()) {
+                if (!hasRecordDataBlockName(*block, binding->name))
+                    continue;
+                auto candidate = getShaderRecordLayout(*block);
+                if (layout && *layout != candidate) {
+                    mMessages.insert(binding->id, MessageType::ScriptError,
+                        "Record-data block has incompatible layouts");
+                    return false;
+                }
+                layout = std::move(candidate);
+            }
         }
-
-        const auto layout = getShaderRecordLayout(*block);
-        const auto values = scriptEngine.evaluateUniform(*binding);
-        checkValueCount(values.size(), -1,
-            static_cast<int>(layout.elements.size()), binding->id,
-            scriptEngine.messages());
-        const auto data = packShaderRecordData(layout, values);
-        result.insert(result.end(), data.begin(), data.end());
+        if (!layout) {
+            mMessages.insert(binding->id, MessageType::ScriptError,
+                QStringLiteral("No shader record block named '%1'").arg(binding->name));
+            return false;
+        }
+        size += layout->size;
+        slot.bindings.emplace_back(binding, std::move(*layout));
     }
-    return result;
+
+    auto &options = mTableOptions;
+    switch (slot.type) {
+    case Record::RecordType::RayGeneration:
+        options.rayGenRecordDataSize = size;
+        break;
+    case Record::RecordType::Miss:
+        slot.entry = static_cast<uint32_t>(options.nbrMissShaders++);
+        options.missRecordDataSize = std::max(options.missRecordDataSize, size);
+        break;
+    case Record::RecordType::Hit:
+        slot.entry = static_cast<uint32_t>(options.nbrHitShaders++);
+        options.hitRecordDataSize = std::max(options.hitRecordDataSize, size);
+        break;
+    }
+    return true;
 }
 
-bool VKPipeline::updateRayTracingShaderBindingTable(ScriptEngine &scriptEngine)
+size_t VKPipeline::shaderBindingTableIndex() const
 {
-    auto valid = true;
-    const auto update = [&](const Record &record, size_t capacity,
-                            const auto &write) {
-        const auto data = getRecordData(record, scriptEngine, &valid);
-        if (data.size() > capacity) {
-            mMessages.insert(record.id, MessageType::ScriptError,
-                "Shader-record data grew beyond its allocated size");
-            valid = false;
-            return;
+    const auto &options = mTableOptions;
+    return options.rayGenRecordDataSize || options.missRecordDataSize || options.hitRecordDataSize
+        ? mInvocationIndex : 0;
+}
+
+void VKPipeline::updateShaderBindingTable(VKContext &context, ScriptEngine &scriptEngine)
+{
+    const auto index = shaderBindingTableIndex();
+    const auto create = index == mShaderBindingTables.size();
+    if (create)
+        mShaderBindingTables.emplace_back(&context.device, mTableOptions);
+    auto &table = mShaderBindingTables[index];
+    auto data = std::vector<std::byte>();
+    for (auto group = 0u; group < mRecords.size(); ++group) {
+        const auto &record = mRecords[group];
+        if (!create && record.bindings.empty())
+            continue;
+        data.clear();
+        for (const auto &[binding, layout] : record.bindings) {
+            const auto values = scriptEngine.evaluateUniform(*binding);
+            checkValueCount(values.size(), -1, static_cast<int>(layout.elements.size()),
+                binding->id, scriptEngine.messages());
+            const auto bytes = packShaderRecordData(layout, values);
+            data.insert(data.end(), bytes.begin(), bytes.end());
         }
-        write(std::span<const std::byte>(data));
-    };
-    if (mRayGenerationRecord)
-        update(*mRayGenerationRecord, mRayGenerationRecordDataSize,
-            [&](auto data) {
-                mRayTracingShaderBindingTable.setRayGenRecordData(data);
-            });
-    for (auto i = size_t{ }; i < mMissRecords.size(); ++i)
-        update(*mMissRecords[i], mMissRecordDataSize, [&](auto data) {
-            mRayTracingShaderBindingTable.setMissRecordData(data,
-                static_cast<uint32_t>(i));
-        });
-    for (auto i = size_t{ }; i < mHitRecords.size(); ++i)
-        update(*mHitRecords[i], mHitRecordDataSize, [&](auto data) {
-            mRayTracingShaderBindingTable.setHitRecordData(data,
-                static_cast<uint32_t>(i));
-        });
-    return valid;
+        switch (record.type) {
+        case Record::RecordType::RayGeneration:
+            if (create)
+                table.addRayGenShaderGroup(mRayTracingPipeline, group);
+            if (!data.empty())
+                table.setRayGenRecordData(data);
+            break;
+        case Record::RecordType::Miss:
+            if (create)
+                table.addMissShaderGroup(mRayTracingPipeline, group, record.entry);
+            if (!data.empty())
+                table.setMissRecordData(data, record.entry);
+            break;
+        case Record::RecordType::Hit:
+            if (create)
+                table.addHitShaderGroup(mRayTracingPipeline, group, record.entry);
+            if (!data.empty())
+                table.setHitRecordData(data, record.entry);
+            break;
+        }
+    }
 }
 
 bool VKPipeline::createLayout(VKContext &context)
@@ -760,9 +720,11 @@ bool VKPipeline::createLayout(VKContext &context)
 
 bool VKPipeline::updateBindings(VKContext &context, ScriptEngine &scriptEngine)
 {
-    // Previously recorded dispatches still reference their mapped uniforms.
-    mUniformIndex = mUniformFrame == context.frameIndex ? mUniformIndex + 1 : 0;
-    mUniformFrame = context.frameIndex;
+    // Earlier dispatches still reference both mapped uniforms and shader records.
+    mInvocationIndex = mFrameIndex == context.frameIndex ? mInvocationIndex + 1 : 0;
+    mFrameIndex = context.frameIndex;
+    if (mRayTracingPipeline.isValid())
+        updateShaderBindingTable(context, scriptEngine);
     for (auto &bindGroup : mBindGroups) {
         bindGroup.resources = { };
         bindGroup.bindGroup = { };
@@ -863,9 +825,9 @@ MessageType VKPipeline::updateBindings(VKContext &context,
         } else {
             auto &dynamic =
                 getDynamicUniformBuffer(desc.set, desc.binding, arrayElement);
-            if (dynamic.buffers.size() <= mUniformIndex)
-                dynamic.buffers.resize(mUniformIndex + 1);
-            auto &uniformBuffer = dynamic.buffers[mUniformIndex];
+            if (dynamic.buffers.size() <= mInvocationIndex)
+                dynamic.buffers.resize(mInvocationIndex + 1);
+            auto &uniformBuffer = dynamic.buffers[mInvocationIndex];
             if (!uniformBuffer.isValid()) {
                 uniformBuffer = context.device.createBuffer({
                     .size = desc.block.size,
