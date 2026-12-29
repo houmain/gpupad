@@ -258,7 +258,10 @@ namespace ShaderCompiler {
             }
             shader.setHlslIoMapping(session.shaderLanguage
                 == Session::ShaderLanguage::HLSL);
-            shader.setEnvTargetHlslFunctionality1();
+            // OpenGL matches vertex attributes by HLSL semantic.
+            if (session.renderer == Session::Renderer::OpenGL
+                && session.shaderLanguage == Session::ShaderLanguage::HLSL)
+                shader.setEnvTargetHlslFunctionality1();
             if (getShaderCompilerBool(session,
                     Session::ShaderCompilerSetting::autoSampledTextures))
                 shader.setTextureSamplerTransformMode(
@@ -473,14 +476,7 @@ namespace ShaderCompiler {
 
         auto compiler = spirv_cross::CompilerHLSL(spirv);
 
-        auto common = spirv_cross::CompilerGLSL::Options{
-            .vertex = {
-                .fixup_clipspace = true,
-                .flip_vert_y = true,
-            },
-        };
-        compiler.set_common_options(common);
-
+        // Clip depth follows the renderer. The viewport handles Y orientation.
         compiler.set_hlsl_options({
             .shader_model = 51,
             .point_size_compat = true,

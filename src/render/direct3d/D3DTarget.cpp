@@ -92,7 +92,8 @@ D3DTarget::D3DTarget(const Target &target, D3DRenderSession &renderSession)
 
     mFlipViewport = renderSession.session().flipViewport;
 
-    if (renderSession.session().reverseCulling)
+    // A negative viewport height reverses Direct3D's winding.
+    if (renderSession.session().reverseCulling != mFlipViewport)
         mFrontFace = (mFrontFace == Target::FrontFace::CW
                 ? Target::FrontFace::CCW
                 : Target::FrontFace::CW);

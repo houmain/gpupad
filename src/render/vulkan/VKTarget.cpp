@@ -27,7 +27,9 @@ VKTarget::VKTarget(const Target &target, VKRenderSession &renderSession)
     mUsedItems += target.id;
     mUsedItems += renderSession.session().id;
 
-    if (renderSession.session().reverseCulling)
+    // A positive Vulkan viewport height reverses clip-space winding.
+    const auto &session = renderSession.session();
+    if (session.reverseCulling != !session.flipViewport)
         mFrontFace = (mFrontFace == Target::FrontFace::CW
                 ? Target::FrontFace::CCW
                 : Target::FrontFace::CW);
