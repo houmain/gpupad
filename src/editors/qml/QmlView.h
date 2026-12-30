@@ -52,6 +52,7 @@ private:
     QSize mMinimumSizeHint{ 150, 150 };
 
 #if defined(QMLVIEW_ENABLED)
+    void releaseUnparentedView();
     void updateMinimumSizeHint();
 
     QQuickView *mQuickView{};

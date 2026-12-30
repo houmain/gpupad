@@ -191,6 +191,19 @@ QmlView::QmlView(QString fileName, QScriptEnginePtr enginePtr, QWidget *parent)
 
     qmlEngine->addImportPath(QFileInfo(mFileName).dir().path());
 
+    connect(qmlEngine, &QQmlEngine::warnings, this,
+        [this](const QList<QQmlError> &warnings) {
+            for (const auto &warning : warnings) {
+                auto fileName = toAbsolutePath(warning.url());
+                auto line = warning.line();
+                if (fileName.isEmpty()) {
+                    fileName = mFileName;
+                    line = 0;
+                }
+                mMessages.insert(fileName, line, MessageType::ScriptWarning,
+                    warning.description());
+            }
+        });
     connect(&Singletons::settings(), &Settings::windowThemeChanged, this,
         &QmlView::windowThemeChanged);
 }
@@ -205,8 +218,19 @@ QColor QmlView::backgroundColor() const
     return qApp->palette().alternateBase().color();
 }
 
+void QmlView::releaseUnparentedView()
+{
+    // WindowWidget only transfers ownership to a container when shown.
+    if (mQuickView && !mQuickView->parent()) {
+        mQuickWidget->setWidgetWindow(nullptr);
+        delete mQuickView;
+        mQuickView = nullptr;
+    }
+}
+
 void QmlView::reset()
 {
+    releaseUnparentedView();
     mMessages.clear();
     updateGeometry();
 
@@ -247,23 +271,9 @@ void QmlView::reset()
             }
         });
 
-    connect(mQuickView, &QQuickView::sceneGraphError,
+    connect(mQuickView, &QQuickView::sceneGraphError, this,
         [this](QQuickWindow::SceneGraphError error, const QString &message) {
             mMessages.insert(mFileName, 0, MessageType::ScriptError, message);
-        });
-
-    connect(qmlEngine, &QQmlEngine::warnings,
-        [this](const QList<QQmlError> &warnings) {
-            for (const auto &warning : warnings) {
-                auto fileName = toAbsolutePath(warning.url());
-                auto line = warning.line();
-                if (fileName.isEmpty()) {
-                    fileName = mFileName;
-                    line = 0;
-                }
-                mMessages.insert(fileName, line, MessageType::ScriptWarning,
-                    warning.description());
-            }
         });
 
     Singletons::fileCache().synchronizeEditors();
@@ -291,7 +301,12 @@ void QmlView::updateMinimumSizeHint()
 
 #endif // defined(QMLVIEW_ENABLED)
 
-QmlView::~QmlView() = default;
+QmlView::~QmlView()
+{
+#if defined(QMLVIEW_ENABLED)
+    releaseUnparentedView();
+#endif
+}
 
 bool QmlView::supportsFileName(const QString &fileName)
 {
