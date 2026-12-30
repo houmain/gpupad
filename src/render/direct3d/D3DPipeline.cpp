@@ -673,7 +673,7 @@ bool D3DPipeline::setDescriptors(D3DContext &context,
                             mMessages.insert(mItemId, MessageType::BufferNotSet, key);
                             return false;
                         }
-                        const auto [offset, size] = getBufferBindingOffsetSize(*source);
+                        const auto [offset, size] = source->range();
                         if (offset % D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT
                             || !size || size > D3D12_REQ_CONSTANT_BUFFER_ELEMENT_COUNT * 16) {
                             mMessages.insert(source->bindingItemId, MessageType::CallFailed,
@@ -733,8 +733,7 @@ bool D3DPipeline::setDescriptors(D3DContext &context,
                                    find(mBindings.buffers, elementName)) {
                         buffer =
                             static_cast<D3DBuffer *>(bufferBinding->buffer);
-                        std::tie(bufferOffset, bufferSize) =
-                            getBufferBindingOffsetSize(*bufferBinding);
+                        std::tie(bufferOffset, bufferSize) = bufferBinding->range();
                         useBinding(bufferBinding->bindingItemId);
                         mUsedItems += bufferBinding->blockItemId;
                     }

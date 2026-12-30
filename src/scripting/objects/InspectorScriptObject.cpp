@@ -30,6 +30,8 @@ InspectorScriptObject::InspectorScriptObject(AppScriptObject &app)
             });
         connect(mState.get(), &InspectorState::updated, this,
             &InspectorScriptObject::updated);
+        connect(mState.get(), &InspectorState::callRevealRequested, this,
+            &InspectorScriptObject::callRevealRequested);
     });
 }
 
@@ -46,6 +48,37 @@ QJSValue InspectorScriptObject::duration() const
 {
     return mSnapshot && mSnapshot->duration ? QJSValue(*mSnapshot->duration)
                                             : QJSValue();
+}
+
+QJSValue InspectorScriptObject::resources()
+{
+    auto &engine = mApp.jsEngine();
+    auto result = engine.newArray();
+    const auto snapshot = mSnapshot;
+    if (snapshot) {
+        auto i = 0u;
+        for (const auto &[id, resource] : snapshot->resources) {
+            auto object = new InspectedResourceScriptObject(mApp,
+                std::shared_ptr<const InspectedResource>(snapshot, &resource));
+            QJSEngine::setObjectOwnership(object, QJSEngine::JavaScriptOwnership);
+            result.setProperty(i++, engine.newQObject(object));
+        }
+    }
+    return result;
+}
+
+QJSValue InspectedResourceScriptObject::item() const
+{
+    if (!mApp.isSessionAvailable() || !mApp.threadSessionModel().findItem(itemId()))
+        return QJSValue::UndefinedValue;
+    return mApp.makeItemObject(itemId());
+}
+
+QJsonArray InspectedResourceScriptObject::accesses() const
+{
+    if (!mAccesses)
+        mAccesses = mResource->accessList();
+    return *mAccesses;
 }
 
 QJSValue InspectorScriptObject::calls()
@@ -71,6 +104,18 @@ QJSValue InspectorScriptObject::findCalls(int itemId)
         }
     }
     return result;
+}
+
+void InspectorScriptObject::revealCall(const InspectedCall &call)
+{
+    // Two views may display different snapshots during steady evaluation.
+    Q_EMIT mState->callRevealRequested({ { "callId", call.callId },
+        { "invocations", call.invocations }, { "iterations", call.iterations } });
+}
+
+void InspectedCallScriptObject::reveal()
+{
+    mApp.mInspector->revealCall(*mCall);
 }
 
 InspectedCallScriptObject::InspectedCallScriptObject(AppScriptObject &app,
@@ -144,11 +189,6 @@ QJsonArray InspectedCallScriptObject::bindings() const
 QJsonObject InspectedCallScriptObject::programInterface() const
 {
     return mCall->programInterface;
-}
-
-QJsonArray InspectedCallScriptObject::messages() const
-{
-    return mCall->messages;
 }
 
 QJSValue InspectedCallScriptObject::duration() const

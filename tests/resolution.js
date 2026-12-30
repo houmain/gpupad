@@ -108,7 +108,7 @@ inspector.updated.connect(() => {
       check(previous.bindingId === base.items[0].id, "Overridden member")
       check(previous.referenceIds.join() === [loop.items[1].id, material.items[1].id].join(),
         "Last reference to shared subset wins")
-      check(!call.messages.length, "Unrelated diagnostics")
+      check(call.status === "Executed", "Unrelated diagnostics")
     }
     const nested = inspector.findCalls(outer.items[0].id)
     for (const pair of [leaves, nested]) {
@@ -142,8 +142,7 @@ inspector.updated.connect(() => {
       const nestedError = errors.find(b => b.bindingId === shared.items[0].id)
       check(nestedError.bindingSetIds[0] === shared.id &&
         nestedError.referenceIds[0] === bad.items[1].id, "Nested reference")
-      check(call.messages.length === 2 &&
-        errors.every(b => call.messages.some(m => m.itemId === b.bindingId)), "Diagnostics")
+      check(errors.every(b => app.messages.some(m => m.itemId === b.bindingId)), "Diagnostics")
     }
     console.log("Resolution passed")
   } catch (e) {

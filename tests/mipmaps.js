@@ -80,6 +80,17 @@ check(texture("", "authored.ktx"), [0, 0, 1, 3])
 check(texture("2", "authored.ktx"), [0, 1, 0, 2])
 
 inspector.updated.connect(() => {
+  const accesses = inspector.resources.find(r => r.itemId === textureId).accesses
+  const generated = accesses.filter(a => a.usage === "GenerateMipmaps")
+  if (accesses[1].usage !== "Clear" || accesses[1].levelCount !== 1 ||
+      accesses[2].usage !== "Copy" || accesses[2].otherResourceId !== copy ||
+      accesses[2].levelCount !== 3 || generated.length !== 4 ||
+      generated[0].access !== "Read" || generated[0].baseLevel !== 0 || generated[0].levelCount !== 1 ||
+      generated[1].access !== "Write" || generated[1].baseLevel !== 1 || generated[1].levelCount !== 2 ||
+      generated[0].invocationId !== generated[1].invocationId) {
+    console.error("Unexpected mip access history " + JSON.stringify(accesses))
+    return
+  }
   for (const { result, expected } of checks) {
     const actual = new Float32Array(result.getData())
     if (!expected.every((v, i) => v === actual[i])) {

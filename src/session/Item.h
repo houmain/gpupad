@@ -416,6 +416,7 @@ int getFieldSize(const Field &field);
 int getFieldRowOffset(const Field &field);
 int getBlockStride(const Block &block);
 int getIndirectCommandSize(Call::CallType callType);
+bool isBlendingEnabled(const Attachment &attachment);
 TextureKind getKind(Texture::Target target, Texture::Format format);
 TextureKind getKind(const Texture &texture);
 CallKind getKind(const Call &call);

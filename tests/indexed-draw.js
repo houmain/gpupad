@@ -92,6 +92,24 @@ app.session.insert({
 const expected = perFace ? ["1,0", "0,1", "1,1", "0,0"] : ["1,1", "1,1", "1,0", "0,1"]
 let frame = 0
 inspector.updated.connect(() => {
+  if (frame === 0 && !perFace) {
+    const resources = inspector.resources
+    const meshAccesses = resources.find(r => r.itemId === mesh.id).accesses
+    const vertices = meshAccesses.filter(a => a.usage === "VertexBuffer")
+    const indices = meshAccesses.filter(a => a.usage === "IndexBuffer")
+    const output = resources.find(r => r.itemId === color.id).accesses[1]
+    const depth = resources.find(r => r.itemId === depthStencil.id).accesses[1]
+    if (vertices.length !== 2 || vertices[0].sourceId !== stream.items[0].id ||
+        vertices[0].offset !== 0 || vertices[0].size !== 48 ||
+        indices.length !== 2 || indices[0].offset !== 48 || indices[1].offset !== 60 ||
+        indices[1].size !== 12 || indices[1].sourceId !== mesh.items[1].id ||
+        output.usage !== "ColorAttachment" || output.access !== "Write" ||
+        output.sourceId !== target.items[0].id || depth.usage !== "DepthStencilAttachment" ||
+        depth.access !== "Read" || depth.sourceId !== target.items[1].id) {
+      console.error("Unexpected draw access history " + JSON.stringify(resources))
+      return
+    }
+  }
   const actual = new Float32Array(result.getData()).join()
   if (actual !== expected[frame]) {
     console.error("Expected " + expected[frame] + ", got " + actual)

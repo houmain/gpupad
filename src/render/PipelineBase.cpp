@@ -147,14 +147,6 @@ void PipelineBase::markBufferWrites()
         buffer->markDeviceWrite();
 }
 
-std::pair<uint32_t, uint32_t> PipelineBase::getBufferBindingOffsetSize(
-    const BufferBinding &binding) const
-{
-    const auto size = binding.blockItemId ? binding.size : binding.buffer->size();
-    Q_ASSERT(binding.offset + size <= static_cast<size_t>(binding.buffer->size()));
-    return { binding.offset, size };
-}
-
 bool PipelineBase::applyBufferMemberBindings(std::span<std::byte> bufferData,
     const SpvReflectBlockVariable &block, uint32_t arrayElement,
     const Reflection &reflection, ScriptEngine &scriptEngine,

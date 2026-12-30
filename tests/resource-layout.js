@@ -91,6 +91,19 @@ let index = 0
 inspector.updated.connect(() => {
   const actual = new Int32Array(result.getData())
   const groups = inspector.calls[1].properties.workGroups.value[0]
+  const resources = inspector.resources
+  const texture = resources.find(r => r.itemId === pixels.id)
+  const buffer = resources.find(r => r.itemId === input.id)
+  const offset = index === 5 || index === 7 ? 256 : 0
+  const size = expected[index][2] === 16 ? 52 : 320
+  if (texture.width !== expected[index][0] || texture.levels !== expected[index][1] ||
+      buffer.byteSize !== size || buffer.accesses.length !== 2 ||
+      !buffer.accesses.every(a => a.access === (testRenderer === "OpenGL" ? "ReadWrite" : "Read")) ||
+      !buffer.accesses.some(a => a.offset === offset && a.size === size - offset) ||
+      !buffer.accesses.some(a => a.offset === 0 && a.size === size)) {
+    console.error("Incorrect snapshot layout " + JSON.stringify(resources))
+    return
+  }
   if (actual.join() !== expected[index].join() || groups !== expected[index][0]) {
     console.error("Expected " + expected[index] + ", got " + actual + " with dispatch " + groups)
     return

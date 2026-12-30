@@ -13,6 +13,7 @@ class PipelineBase
 {
 public:
     void setBindings(Bindings &&bindings);
+    const Bindings *bindings() const { return &mBindings; }
     void markBufferWrites();
     std::array<uint32_t, 3> evaluateDispatch(const Call &call,
         ScriptEngine &engine, std::array<uint32_t, 3> localSize = {}) const;
@@ -21,8 +22,6 @@ public:
 protected:
     explicit PipelineBase(ItemId itemId);
 
-    std::pair<uint32_t, uint32_t> getBufferBindingOffsetSize(
-        const BufferBinding &binding) const;
     bool applyBufferMemberBindings(std::span<std::byte> bufferData,
         const SpvReflectBlockVariable &block, uint32_t arrayElement,
         const Reflection &reflection, ScriptEngine &scriptEngine,

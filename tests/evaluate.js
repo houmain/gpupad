@@ -71,7 +71,7 @@ inspector.updated.connect(() => {
         const pair = calls(item)
         check(pair[i].status === "Executed" && pair[1 - i].status === "Failed",
               "Incorrect error attribution")
-        check(pair[1 - i].messages.some(m => m.itemId === item.id), "Missing Evaluate error")
+        check(app.messages.some(m => m.itemId === item.id), "Missing Evaluate error")
       }
       check(source.width === "7", "Session changed during rendering")
       console.log("Evaluate validation passed")

@@ -82,14 +82,11 @@ namespace {
             if (set) {
                 mUsedItems += set->id;
             } else {
-                auto &id = mErrors[reference.id];
-                if (!id) {
-                    auto message = MessageList::makeMessage(reference.id,
-                        MessageType::InvalidBindingSet, {}, {}, 0);
-                    id = message->id;
-                    mMessages.insert(std::move(message));
+                if (!mErrors.contains(reference.id)) {
+                    mMessages.insert(reference.id, MessageType::InvalidBindingSet);
+                    mErrors.insert(reference.id);
                 }
-                result.invalid.append({ &reference, id });
+                result.invalid.append(&reference);
             }
             return set;
         }
@@ -99,7 +96,7 @@ namespace {
         QHash<ItemId, const BindingSet *> mSets;
         QHash<ItemId, const BindingSet *> mTargets;
         QHash<ItemId, ResolvedBindingSet> mResolved;
-        QHash<ItemId, MessageId> mErrors;
+        QSet<ItemId> mErrors;
     };
 
     struct ReachableCalls

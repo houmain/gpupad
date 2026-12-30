@@ -205,13 +205,19 @@ namespace {
     }
 
     SpvReflectDecorationFlags getDecorationFlags(
-        const D3D12_SHADER_INPUT_BIND_DESC &bindDesc)
+        const D3D12_SHADER_INPUT_BIND_DESC &bindDesc,
+        const SpvReflectDescriptorBinding *spirvBinding)
     {
         switch (bindDesc.Type) {
         case D3D_SIT_STRUCTURED:
         case D3D_SIT_BYTEADDRESS: return SPV_REFLECT_DECORATION_NON_WRITABLE;
-        default:                  return { };
+        default: break;
         }
+        // UAV reflection loses the original shader's access qualifiers.
+        if (!spirvBinding)
+            return {};
+        return spirvBinding->decoration_flags
+            & (SPV_REFLECT_DECORATION_NON_READABLE | SPV_REFLECT_DECORATION_NON_WRITABLE);
     }
 
     SpvReflectDescriptorType getDescriptorType(
@@ -516,7 +522,7 @@ Reflection generateSpirvReflection(Shader::ShaderType shaderType,
                     | (array.dims_count > 0 ? SPV_REFLECT_TYPE_FLAG_ARRAY : 0u),
                 .name = bindDesc.Name,
                 .typeName = mappedTypeName,
-                .decorationFlags = getDecorationFlags(bindDesc),
+                .decorationFlags = getDecorationFlags(bindDesc, spirvBinding),
                 .array = array,
                 .userType = getUserType(bindDesc),
                 .block = { .size = bindDesc.NumSamples },
@@ -544,6 +550,8 @@ Reflection generateSpirvReflection(Shader::ShaderType shaderType,
         case D3D_SIT_TEXTURE:
         case D3D_SIT_UAV_RWTYPED: {
             const auto descriptorType = getDescriptorType(bindDesc);
+            const auto spirvBinding =
+                findSpirvDescriptorBinding(spirvReflection, bindDesc.Name);
             const auto integer = bindDesc.ReturnType == D3D_RETURN_TYPE_UINT
                 || bindDesc.ReturnType == D3D_RETURN_TYPE_SINT;
             const auto signedness = bindDesc.ReturnType == D3D_RETURN_TYPE_SINT ? 1u : 0u;
@@ -553,6 +561,7 @@ Reflection generateSpirvReflection(Shader::ShaderType shaderType,
                     | (integer ? SPV_REFLECT_TYPE_FLAG_INT : SPV_REFLECT_TYPE_FLAG_FLOAT)
                     | (array.dims_count > 0 ? SPV_REFLECT_TYPE_FLAG_ARRAY : 0u),
                 .name = bindDesc.Name,
+                .decorationFlags = getDecorationFlags(bindDesc, spirvBinding),
                 .numeric = { .scalar = { .signedness = signedness } },
                 .image = getImageTraits(bindDesc),
                 .array = array,

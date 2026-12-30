@@ -8,7 +8,7 @@ function check(value, message) {
 
 const inspector = app.inspector
 check(app.inspector === inspector, "Unstable inspector")
-check(!inspector.available && !inspector.outdated && !inspector.calls.length,
+check(!inspector.available && !inspector.outdated && !inspector.calls.length && !inspector.resources.length,
   "Reading the inspector started an evaluation")
 
 const dest = app.session.insert({
@@ -74,12 +74,15 @@ check(app.currentItem.id === group.id, "CallGroup activation")
 leaf.items[0].activate()
 check(app.currentItem.id === outer.id, "BindingSet activation")
 
-let retained
+let retained, retainedResource
 inspector.updated.connect(() => {
   try {
     check(inspector.available && !inspector.outdated, "Expected current snapshot")
     const calls = inspector.findCalls(leaf.id)
     if (retained) {
+      check(retainedResource.name === "Dest" && retainedResource.item.name === "Renamed" &&
+        retainedResource.accesses.length === 4 && inspector.resources[0].name === "Renamed",
+        "Retained resource metadata and accesses")
       // Read the retained invocation's details for the first time after the edit.
       const before = retained.properties.workGroups
       const after = calls[0].properties.workGroups
@@ -96,7 +99,21 @@ inspector.updated.connect(() => {
       return
     }
     const all = inspector.calls
+    const resources = inspector.resources
+    check(resources.length === 1 && resources[0].itemId === dest.id, "Unexpected resources")
+    retainedResource = resources[0]
+    const accesses = inspector.resources[0].accesses
+    check(accesses.length === calls.length && accesses.every((a, i) =>
+      a.invocationId === calls[i].id && a.usage === "Image" &&
+      a.sourceId === calls[i].bindings.find(b => b.name === "dest").bindingId),
+      "Only executed leaf invocations should access Dest")
     check(calls.length === 4 && all.length === 12, "Expansion")
+    let selected
+    inspector.callRevealRequested.connect(invocation => selected = invocation)
+    calls[2].reveal()
+    check(selected.callId === leaf.id && selected.invocations[0] === node.id &&
+      selected.iterations.map(it => it.index).join() === "1,0" &&
+      app.currentItem.id === outer.id, "Invocation reveal")
     check(!inspector.findCalls(program.id).length, "Unexpected call")
     for (let i = 0; i < calls.length; ++i) {
       const call = calls[i]
@@ -111,7 +128,7 @@ inspector.updated.connect(() => {
       const skipped = all[call.id].properties.workGroups
       check(skipped.expression === "1" && !("value" in skipped), "Skipped dispatch parameters")
       check(call.interface.stages.length === 1, "Compute interface")
-      check(!call.messages.length, "Unexpected call messages")
+      check(!("messages" in call), "Diagnostics belong to app.messages")
       check(call.status === "Executed" && all[call.id].status === "Skipped", "Status")
       if (i === calls.length - 1) {
         retained = call
@@ -140,6 +157,7 @@ inspector.updated.connect(() => {
       check(uniform.overridden[0].bindingId === node.items[0].id, "Overrides")
     }
     leaf.name = "Changed"
+    dest.name = "Renamed"
     leaf.workGroups = "1"
     check(inspector.outdated && calls[0].name === "Compute", "Snapshot stability")
     inner.items[0].values = ["0.75"]

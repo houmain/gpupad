@@ -74,6 +74,18 @@ int getIndirectCommandSize(Call::CallType callType)
     }
 }
 
+bool isBlendingEnabled(const Attachment &attachment)
+{
+    using BE = Attachment::BlendEquation;
+    using BF = Attachment::BlendFactor;
+    return attachment.blendColorEq != BE::Add
+        || attachment.blendColorSource != BF::One
+        || attachment.blendColorDest != BF::Zero
+        || attachment.blendAlphaEq != BE::Add
+        || attachment.blendAlphaSource != BF::One
+        || attachment.blendAlphaDest != BF::Zero;
+}
+
 TextureKind getKind(Texture::Target target, Texture::Format format)
 {
     auto kind = TextureKind{ };

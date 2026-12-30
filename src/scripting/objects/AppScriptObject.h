@@ -145,6 +145,7 @@ private:
     friend class TextureScriptObject;
     friend class BindingScriptObject;
     friend class InspectedCallScriptObject;
+    friend class InspectedResourceScriptObject;
     friend class InspectorScriptObject;
     using UpdateSessionFunction = std::function<void(SessionModel &)>;
 

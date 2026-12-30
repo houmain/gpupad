@@ -51,6 +51,19 @@ pass.insert({
 const expected = [1, 2, 2, 3, 1, 2]
 let index = 0
 inspector.updated.connect(() => {
+  const resources = inspector.resources
+  const previous = resources.find(r => r.itemId === history.id)
+  const current = resources.find(r => r.itemId === next.id)
+  const reset = index === 0 || index === 4
+  const expectedUses = index === 2 ? "" : reset ? "Clear,Texture,Swap" : "Texture,Swap"
+  const uses = previous ? previous.accesses.map(a => a.usage).join() : ""
+  if (uses !== expectedUses || (index === 2 && current) || (index !== 2 && (
+      previous.accesses[previous.accesses.length - 1].otherResourceId !== next.id ||
+      current.accesses.length !== 2 || current.accesses[1].access !== "Swap" ||
+      current.accesses[1].otherResourceId !== history.id))) {
+    console.error("Unexpected swap history on evaluation " + index)
+    return
+  }
   const actual = new Float32Array(result.getData())[0]
   if (actual !== expected[index])
     console.error("Expected " + expected[index] + " on evaluation " + index + ", got " + actual)

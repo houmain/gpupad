@@ -64,6 +64,13 @@ struct BufferBinding
     ItemId blockItemId;
     uint32_t offset{};
     uint32_t size{};
+
+    std::pair<uint32_t, uint32_t> range() const
+    {
+        const auto length = blockItemId ? size : static_cast<uint32_t>(buffer->size());
+        Q_ASSERT(offset + length <= static_cast<size_t>(buffer->size()));
+        return { offset, length };
+    }
 };
 
 struct SubroutineBinding

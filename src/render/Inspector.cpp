@@ -58,12 +58,12 @@ namespace {
         return result;
     }
 
-    InspectorSnapshot::BindingSource captureSource(const Binding &source,
+    QList<InspectedBinding> captureSource(const Binding &source,
         const ScriptEngine &engine, const ResolvedBindingSet &set)
     {
-        auto result = InspectorSnapshot::BindingSource{};
+        auto result = QList<InspectedBinding>{};
         const auto add = [&](const Binding &binding) {
-            auto &entry = result.entries.emplaceBack(captureBinding(binding, engine));
+            auto &entry = result.emplaceBack(captureBinding(binding, engine));
             if (&source == &binding)
                 return;
             auto setId = binding.parent->id;
@@ -90,11 +90,9 @@ namespace {
                     seen.insert((*it)->id);
                     add(**it);
                 }
-            std::reverse(result.entries.begin(), result.entries.end());
-            for (const auto &[invalid, messageId] : set.invalid) {
+            std::reverse(result.begin(), result.end());
+            for (const auto invalid : set.invalid)
                 add(*invalid);
-                result.errors.append(messageId);
-            }
         }
         return result;
     }
@@ -136,14 +134,6 @@ InspectedCall &InspectorSnapshot::append(const SessionModel &model,
         result.invocations.append(parent.callId);
     }
     result.iterations = iterations;
-    if (result.programId() && !shaderFiles.contains(result.programId())) {
-        auto &files = shaderFiles[result.programId()];
-        if (const auto program = model.findItem<Program>(result.programId()))
-            for (const auto child : program->items)
-                if (auto shader = castItem<Shader>(child);
-                    shader && !shader->fileName.isEmpty())
-                    files.insert(shader->fileName);
-    }
     result.linked = model.sessionItem().renderer == Session::Renderer::OpenGL;
     result.programInterface = interfaces.value(result.programId());
     return result;
@@ -362,6 +352,13 @@ void InspectedCall::addDescriptor(Type type, const QString &key,
         .binding = static_cast<int>(desc.binding) + element,
         .set = linked ? -1 : static_cast<int>(desc.set),
     };
+    if (type == Type::Image || desc.descriptor_type == SPV_REFLECT_DESCRIPTOR_TYPE_STORAGE_BUFFER) {
+        variable.storage = true;
+        variable.access = (desc.decoration_flags & SPV_REFLECT_DECORATION_NON_WRITABLE)
+            ? ResourceAccess::Read
+            : (desc.decoration_flags & SPV_REFLECT_DECORATION_NON_READABLE)
+            ? ResourceAccess::Write : ResourceAccess::ReadWrite;
+    }
     if (type == Type::AccelerationStructure)
         variable.type = QStringLiteral("accelerationStructure");
     else if (type == Type::Buffer) {
@@ -407,9 +404,10 @@ void InspectorSnapshot::captureBindings(InspectedCall &call,
                 it = bindingSources.insert(id,
                     captureSource(*source, engine, resolvedSets.value(id)));
             }
-            call.bindingSources.append(it->entries);
-            for (auto error : it->errors)
-                call.messageIds.insert(error);
+            call.bindingSources.append(*it);
+            if (const auto set = resolvedSets.constFind(id);
+                set != resolvedSets.cend() && !set->invalid.empty() && call.status != "Skipped")
+                call.status = "Failed";
         }
 
     // Only the renderer knows which entries survived merging the scopes.
@@ -542,23 +540,225 @@ QJsonArray InspectedCall::bindings() const
     return result;
 }
 
-void InspectedCall::addMessage(const Message &message)
+void InspectedResource::capture(const TextureBase &texture)
 {
-    auto entry = QJsonObject{ { "itemId", message.itemId },
-        { "severity", getMessageSeverityText(message) },
-        { "text", getMessageText(message) } };
-    entry["id"] = static_cast<qint64>(message.id);
-    if (!message.fileName.isEmpty())
-        entry["fileName"] = message.fileName;
-    if (message.line)
-        entry["line"] = message.line;
-    messages.append(entry);
-    if (getMessageSeverity(message) == MessageSeverity::Error)
-        status = "Failed";
-    const auto type = missingBindingType(message.type);
-    if (type && !message.text.isEmpty()
-        && !missingBindings.contains({ *type, message.text }))
-        missingBindings.append({ *type, message.text });
+    target = enumName(texture.target());
+    format = enumName(texture.format());
+    width = texture.width();
+    height = texture.height();
+    depth = texture.depth();
+    layers = texture.layers();
+    levels = texture.levels();
+    samples = texture.samples();
+    if (!texture.data().isNull())
+        byteSize = qint64(texture.data().getDataSize()) * samples;
+}
+
+void InspectedResource::capture(const BufferBase &buffer)
+{
+    byteSize = buffer.size();
+}
+
+QJsonArray InspectedResource::accessList() const
+{
+    static const char *const modes[] = { "Read", "Write", "ReadWrite", "Swap" };
+    auto result = QJsonArray();
+    for (const auto &a : accesses) {
+        auto entry = QJsonObject{ { "invocationId", a.invocationId },
+            { "access", modes[a.access] }, { "usage", a.usage }, { "sourceId", a.sourceId } };
+        if (a.otherResourceId)
+            entry["otherResourceId"] = a.otherResourceId;
+        if (!target.isEmpty()) {
+            entry["baseLevel"] = a.view.baseLevel;
+            entry["levelCount"] = a.view.levelCount;
+            entry["baseLayer"] = a.view.baseLayer;
+            entry["layerCount"] = a.view.layerCount;
+        } else {
+            entry["offset"] = a.offset;
+            entry["size"] = a.size;
+        }
+        result.append(entry);
+    }
+    return result;
+}
+
+namespace {
+    using Access = ResourceAccess;
+
+    template <typename Resource>
+    void captureTransfer(const InspectedCall &call, Resource resource)
+    {
+        using C = Call::CallType;
+        const auto texture = call.type == C::ClearTexture || call.type == C::GenerateMipmaps
+            || call.type == C::CopyTexture || call.type == C::SwapTextures;
+        const auto id = texture ? call.textureId : call.bufferId;
+        if (!id)
+            return;
+        auto &dest = resource(id);
+        auto view = TextureView{ 0, 1, 0, dest.layers };
+        if (call.type == C::GenerateMipmaps) {
+            if (dest.levels > 1) {
+                dest.accesses.append({ call.id, Access::Read, "GenerateMipmaps", call.callId, 0, view });
+                view.baseLevel = 1;
+                view.levelCount = dest.levels - 1;
+                dest.accesses.append({ call.id, Access::Write, "GenerateMipmaps", call.callId, 0, view });
+            }
+        } else if (call.type == C::ClearTexture || call.type == C::ClearBuffer) {
+            dest.accesses.append({ call.id, Access::Write, "Clear", call.callId, 0, view, 0, dest.byteSize });
+        } else if (const auto other = texture ? call.fromTextureId : call.fromBufferId) {
+            auto &source = resource(other);
+            const auto swap = call.type == C::SwapTextures || call.type == C::SwapBuffers;
+            const auto usage = swap ? "Swap" : "Copy";
+            view.levelCount = std::min(dest.levels, source.levels);
+            const auto size = std::min(dest.byteSize, source.byteSize);
+            source.accesses.append({ call.id, swap ? Access::Swap : Access::Read,
+                usage, call.callId, id, view, 0, size });
+            dest.accesses.append({ call.id, swap ? Access::Swap : Access::Write,
+                usage, call.callId, other, view, 0, size });
+        }
+    }
+
+    std::pair<Access::Mode, bool> bindingAccess(const InspectedCall &call,
+        Type type, const QString &name)
+    {
+        const auto variables = call.variables.constFind({ type, name });
+        auto mode = Access::ReadWrite;
+        auto storage = false;
+        if (variables != call.variables.cend() && !variables->empty()) {
+            mode = variables->first().access;
+            for (const auto &v : *variables) {
+                storage |= v.storage;
+                if (mode != v.access)
+                    mode = Access::ReadWrite;
+            }
+        }
+        return { mode, storage };
+    }
+
+    Access::Mode attachmentAccess(const Attachment &a, TextureKind kind)
+    {
+        if (kind.color) {
+            const auto target = castItem<Target>(a.parent);
+            return isBlendingEnabled(a) || target->logicOperation != Target::LogicOperation::NoLogicOperation
+                ? Access::ReadWrite : Access::Write;
+        }
+        using Op = Attachment::StencilOperation;
+        const auto stencilWrite = kind.stencil
+            && ((a.stencilFrontWriteMask && (a.stencilFrontFailOp != Op::Keep
+                    || a.stencilFrontDepthFailOp != Op::Keep || a.stencilFrontDepthPassOp != Op::Keep))
+                || (a.stencilBackWriteMask && (a.stencilBackFailOp != Op::Keep
+                    || a.stencilBackDepthFailOp != Op::Keep || a.stencilBackDepthPassOp != Op::Keep)));
+        return (kind.depth && a.depthWrite) || stencilWrite ? Access::ReadWrite : Access::Read;
+    }
+
+    qint64 parameterValue(const InspectedCall &call, CallParameter id, int fallback = 0)
+    {
+        for (const auto &p : call.parameters)
+            if (p.id == id && p.value)
+                return static_cast<qint64>(*p.value);
+        return fallback;
+    }
+} // namespace
+
+void InspectorSnapshot::captureAccesses(const InspectedCall &call, const SessionModel &model,
+    const Bindings *bindings, const EvaluatedProperties &properties,
+    const QSet<ItemId> &usedItems,
+    const std::function<void(InspectedResource &)> &capture)
+{
+    const auto resource = [&](ItemId id) -> InspectedResource & {
+        auto [it, inserted] = resources.try_emplace(id);
+        auto &r = it->second;
+        if (inserted) {
+            r.itemId = id;
+            if (auto item = model.findItem(id))
+                r.name = item->name;
+            capture(r);
+        }
+        return r;
+    };
+
+    if (!call.kind.usesBindings())
+        return captureTransfer(call, resource);
+
+    if (!bindings)
+        return;
+
+    // The pipeline owns the merged bindings. Only count views it actually used.
+    for (const auto &[name, b] : bindings->textures)
+        if (auto view = call.textureViews.constFind(b.bindingItemId); view != call.textureViews.cend())
+            resource(b.texture->itemId()).accesses.append(
+                { call.id, Access::Read, "Texture", b.bindingItemId, 0, *view });
+    for (const auto &[name, b] : bindings->images) {
+        const auto view = call.textureViews.constFind(b.bindingItemId);
+        if (view == call.textureViews.cend())
+            continue;
+        auto &r = resource(b.texture->itemId());
+        const auto mode = bindingAccess(call, Type::Image, name).first;
+        auto access = Access{ call.id, mode, "Image", b.bindingItemId, 0, *view };
+        if (b.texture->target() == Texture::Target::TargetBuffer)
+            access.size = r.byteSize;
+        r.accesses.append(access);
+    }
+    for (const auto &[name, b] : bindings->buffers) {
+        if (!call.usedBindings.contains(b.bindingItemId) || !b.buffer->itemId())
+            continue;
+        const auto [mode, storage] = bindingAccess(call, Type::Buffer, name);
+        const auto [offset, size] = b.range();
+        resource(b.buffer->itemId()).accesses.append({ call.id, mode,
+            storage ? "StorageBuffer" : "UniformBuffer", b.bindingItemId, 0, {}, offset, size });
+    }
+
+    const auto blockAccess = [&](const Block &block, Access access) {
+        const auto layout = properties.blocks.value(block.id);
+        access.offset = std::max(0, layout.offset);
+        access.size = qint64(std::max(0, layout.rowCount)) * getBlockStride(block);
+        resource(block.parent->id).accesses.append(access);
+    };
+
+    const auto &ids = call.resources.values;
+    if (call.kind.draw) {
+        if (auto target = model.findItem<Target>(ids.targetId))
+            for (auto item : target->items) {
+                const auto a = castItem<Attachment>(item);
+                const auto view = call.textureViews.constFind(item->id);
+                if (!a || view == call.textureViews.cend())
+                    continue;
+                if (auto texture = model.findItem<Texture>(a->textureId)) {
+                    const auto kind = getKind(*texture);
+                    if (kind.color && !a->colorWriteMask)
+                        continue;
+                    resource(texture->id).accesses.append({ call.id, attachmentAccess(*a, kind),
+                        kind.color ? "ColorAttachment" : "DepthStencilAttachment", a->id, 0, *view });
+                }
+            }
+        if (auto stream = model.findItem<Stream>(ids.vertexStreamId))
+            for (auto item : stream->items)
+                if (auto a = castItem<Attribute>(item); a && usedItems.contains(a->id))
+                    if (auto field = model.findItem<Field>(a->fieldId))
+                        blockAccess(*castItem<Block>(field->parent),
+                            { call.id, Access::Read, "VertexBuffer", a->id });
+        if (call.kind.indexed)
+            if (auto block = model.findItem<Block>(ids.indexBufferBlockId)) {
+                auto access = Access{ call.id, Access::Read, "IndexBuffer", block->id };
+                if (call.kind.indirect)
+                    blockAccess(*block, access);
+                else {
+                    // A row may hold several indices. Draw offsets count indices.
+                    const auto indexSize = IndexLayout::elementSize(*block);
+                    access.offset = std::max(0, properties.blocks.value(block->id).offset)
+                        + parameterValue(call, CallParameter::First) * indexSize;
+                    access.size = parameterValue(call, CallParameter::Count) * indexSize;
+                    resource(block->parent->id).accesses.append(access);
+                }
+            }
+    }
+    if (call.kind.indirect)
+        if (auto block = model.findItem<Block>(call.indirectBufferBlockId)) {
+            auto access = Access{ call.id, Access::Read, "IndirectBuffer", block->id };
+            access.offset = std::max(0, properties.blocks.value(block->id).offset);
+            access.size = parameterValue(call, CallParameter::DrawCount, 1) * getIndirectCommandSize(call.type);
+            resource(block->parent->id).accesses.append(access);
+        }
 }
 
 void InspectorSnapshot::finish()
@@ -566,30 +766,39 @@ void InspectorSnapshot::finish()
     auto captured = QSet<MessageId>();
     for (const auto &call : std::as_const(calls))
         captured.unite(call.messageIds);
-    const auto diagnostics = MessageList::getMessagesSnapshot();
+    // Only errors and missing uniforms affect the status of a call or binding.
+    const auto messages = MessageList::getMessagesSnapshot();
+    auto diagnostics = QList<const Message *>();
+    for (const auto &message : messages)
+        if (message.type == MessageType::UniformNotSet
+            || getMessageSeverity(message) == MessageSeverity::Error)
+            diagnostics.append(&message);
     for (auto &call : calls) {
         if (call.status == "Skipped")
             continue;
         for (auto &use : call.effectiveBindings)
             if (call.usedBindings.contains(use.id))
                 use.status = InspectedCall::BindingUse::Bound;
-        for (const auto &message : diagnostics) {
-            const auto shader = !message.fileName.isEmpty()
-                && shaderFiles.value(call.programId()).contains(message.fileName);
+        for (const auto diagnostic : diagnostics) {
+            const auto &message = *diagnostic;
             const auto local = call.messageIds.contains(message.id);
-            if (!shader && !local && (captured.contains(message.id)
+            if (!local && (captured.contains(message.id)
                     || (!message.callPath.isEmpty() && message.callPath != call.path)))
                 continue;
             const auto binding = call.usedBindings.contains(message.itemId);
-            if (local || shader || binding || message.itemId == call.callId
-                || (message.itemId && message.itemId == call.programId())) {
-                if (binding
-                    && getMessageSeverity(message) == MessageSeverity::Error)
+            if (!local && !binding && message.itemId != call.callId
+                && (!message.itemId || message.itemId != call.programId()))
+                continue;
+            if (getMessageSeverity(message) == MessageSeverity::Error) {
+                call.status = "Failed";
+                if (binding)
                     for (auto &use : call.effectiveBindings)
                         if (use.id == message.itemId)
                             use.status = InspectedCall::BindingUse::Invalid;
-                call.addMessage(message);
             }
+            if (auto type = missingBindingType(message.type); type && !message.text.isEmpty()
+                && !call.missingBindings.contains({ *type, message.text }))
+                call.missingBindings.append({ *type, message.text });
         }
         call.usedBindings.clear();
         call.messageIds.clear();
@@ -611,8 +820,13 @@ void InspectorSnapshot::finish()
         else
             total.reset();
     }
+    // Diagnostics can change a Call's status after its resources were bound.
+    for (auto &[id, resource] : resources)
+        resource.accesses.removeIf([&](const ResourceAccess &access) {
+            return calls.at(access.invocationId - 1).status != "Executed";
+        });
+    std::erase_if(resources, [](const auto &entry) { return entry.second.accesses.empty(); });
     bindingSources.clear();
     interfaces.clear();
-    shaderFiles.clear();
     queries.clear();
 }

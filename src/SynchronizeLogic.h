@@ -5,6 +5,7 @@
 #include "render/ShareHandle.h"
 #include "render/EvaluatedProperties.h"
 #include <QObject>
+#include <QJsonObject>
 #include <QSet>
 #include <QScopedValueRollback>
 #include <optional>
@@ -27,6 +28,7 @@ public:
 Q_SIGNALS:
     void changed(std::shared_ptr<const InspectorSnapshot> snapshot, bool outdated);
     void updated();
+    void callRevealRequested(const QJsonObject &invocation);
 };
 
 class SessionModel;

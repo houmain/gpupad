@@ -10,6 +10,7 @@ struct IndexLayout
 {
     IndexLayout() = default;
     IndexLayout(const Block &block, BlockLayout layout, QSet<ItemId> &usedItems);
+    static int elementSize(const Block &block);
 
     int indexSize{};
     int offset{};

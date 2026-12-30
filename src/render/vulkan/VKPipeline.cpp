@@ -820,8 +820,7 @@ MessageType VKPipeline::updateBindings(VKContext &context,
 
             buffer.prepareUniformBuffer(context);
 
-            const auto [offset, size] =
-                getBufferBindingOffsetSize(*bufferBinding);
+            const auto [offset, size] = bufferBinding->range();
             setBindGroupResource(desc.set, isVariableLengthArray,
                 {
                     .binding = desc.binding,
@@ -888,8 +887,7 @@ MessageType VKPipeline::updateBindings(VKContext &context,
 
         } else if (bufferBinding) {
             buffer = static_cast<VKBuffer *>(bufferBinding->buffer);
-            std::tie(offset, size) =
-                getBufferBindingOffsetSize(*bufferBinding);
+            std::tie(offset, size) = bufferBinding->range();
             useBinding(bufferBinding->bindingItemId);
             mUsedItems += buffer->usedItems();
         }

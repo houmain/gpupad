@@ -1,18 +1,6 @@
 #include "D3DTarget.h"
 
 namespace {
-    bool isBlendingEnabled(const Attachment &attachment)
-    {
-        using BE = Attachment::BlendEquation;
-        using BF = Attachment::BlendFactor;
-        return attachment.blendColorEq != BE::Add
-            || attachment.blendColorSource != BF::One
-            || attachment.blendColorDest != BF::Zero
-            || attachment.blendAlphaEq != BE::Add
-            || attachment.blendAlphaSource != BF::One
-            || attachment.blendAlphaDest != BF::Zero;
-    }
-
     bool supportsIndependentStencil(ID3D12Device &device)
     {
 #if defined(D3D12_SDK_VERSION) && D3D12_SDK_VERSION >= 606

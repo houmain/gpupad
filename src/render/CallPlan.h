@@ -1,10 +1,8 @@
 #pragma once
 
-#include "message/Message.h"
 #include "session/Item.h"
 #include <QHash>
 #include <QSet>
-#include <utility>
 
 class MessageList;
 class SessionModel;
@@ -14,7 +12,7 @@ struct ResolvedBindingSet
 {
     QList<const Binding *> members;
     QHash<ItemId, const Binding *> parents;
-    QList<std::pair<const Binding *, MessageId>> invalid;
+    QList<const Binding *> invalid;
 };
 
 // The plan borrows items from the session model for one evaluation.

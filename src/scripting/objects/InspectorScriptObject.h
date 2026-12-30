@@ -1,5 +1,6 @@
 #pragma once
 
+#include "render/Inspector.h"
 #include <QJSValue>
 #include <QJsonArray>
 #include <QJsonObject>
@@ -8,8 +9,6 @@
 
 class AppScriptObject;
 class InspectorState;
-struct InspectorSnapshot;
-struct InspectedCall;
 
 class InspectorScriptObject final : public QObject
 {
@@ -20,6 +19,7 @@ class InspectorScriptObject final : public QObject
     Q_PROPERTY(double time READ time NOTIFY changed)
     Q_PROPERTY(QJSValue duration READ duration NOTIFY changed)
     Q_PROPERTY(QJSValue calls READ calls NOTIFY changed)
+    Q_PROPERTY(QJSValue resources READ resources NOTIFY changed)
 public:
     explicit InspectorScriptObject(AppScriptObject &app);
     bool available() const { return bool(mSnapshot); }
@@ -28,17 +28,61 @@ public:
     double time() const;
     QJSValue duration() const;
     QJSValue calls();
+    QJSValue resources();
     Q_INVOKABLE QJSValue findCalls(int itemId);
+    void revealCall(const InspectedCall &call);
 
 Q_SIGNALS:
     void updated();
     void changed();
+    void callRevealRequested(const QJsonObject &invocation);
 
 private:
     AppScriptObject &mApp;
     std::shared_ptr<InspectorState> mState;
     std::shared_ptr<const InspectorSnapshot> mSnapshot;
     bool mOutdated{};
+};
+
+class InspectedResourceScriptObject final : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(int itemId READ itemId CONSTANT)
+    Q_PROPERTY(QJSValue item READ item)
+    Q_PROPERTY(QString name READ name CONSTANT)
+    Q_PROPERTY(QString type READ type CONSTANT)
+    Q_PROPERTY(qint64 byteSize READ byteSize CONSTANT)
+    Q_PROPERTY(QString target READ target CONSTANT)
+    Q_PROPERTY(QString format READ format CONSTANT)
+    Q_PROPERTY(int width READ width CONSTANT)
+    Q_PROPERTY(int height READ height CONSTANT)
+    Q_PROPERTY(int depth READ depth CONSTANT)
+    Q_PROPERTY(int levels READ levels CONSTANT)
+    Q_PROPERTY(int layers READ layers CONSTANT)
+    Q_PROPERTY(int samples READ samples CONSTANT)
+    Q_PROPERTY(QJsonArray accesses READ accesses CONSTANT)
+public:
+    InspectedResourceScriptObject(AppScriptObject &app, std::shared_ptr<const InspectedResource> resource)
+        : mApp(app), mResource(std::move(resource)) { }
+    int itemId() const { return mResource->itemId; }
+    QJSValue item() const;
+    QString name() const { return mResource->name; }
+    QString type() const { return target().isEmpty() ? "Buffer" : "Texture"; }
+    qint64 byteSize() const { return mResource->byteSize; }
+    QString target() const { return mResource->target; }
+    QString format() const { return mResource->format; }
+    int width() const { return mResource->width; }
+    int height() const { return mResource->height; }
+    int depth() const { return mResource->depth; }
+    int levels() const { return mResource->levels; }
+    int layers() const { return mResource->layers; }
+    int samples() const { return mResource->samples; }
+    QJsonArray accesses() const;
+
+private:
+    AppScriptObject &mApp;
+    std::shared_ptr<const InspectedResource> mResource;
+    mutable std::optional<QJsonArray> mAccesses;
 };
 
 // The shared snapshot keeps an invocation valid even across updates. Large
@@ -60,12 +104,12 @@ class InspectedCallScriptObject final : public QObject
     Q_PROPERTY(QJsonObject properties READ properties CONSTANT)
     Q_PROPERTY(QJsonArray bindings READ bindings CONSTANT)
     Q_PROPERTY(QJsonObject interface READ programInterface CONSTANT)
-    Q_PROPERTY(QJsonArray messages READ messages CONSTANT)
 public:
     InspectedCallScriptObject(AppScriptObject &app,
         std::shared_ptr<const InspectedCall> call);
     int id() const;
     int callId() const;
+    Q_INVOKABLE void reveal();
     int parentId() const;
     QString name() const;
     QString callType() const;
@@ -78,7 +122,6 @@ public:
     QJsonObject properties() const;
     QJsonArray bindings() const;
     QJsonObject programInterface() const;
-    QJsonArray messages() const;
 
 private:
     AppScriptObject &mApp;

@@ -1,19 +1,5 @@
 #include "VKTarget.h"
 
-namespace {
-    bool isBlendingEnabled(const Attachment &attachment)
-    {
-        using BE = Attachment::BlendEquation;
-        using BF = Attachment::BlendFactor;
-        return attachment.blendColorEq != BE::Add
-            || attachment.blendColorSource != BF::One
-            || attachment.blendColorDest != BF::Zero
-            || attachment.blendAlphaEq != BE::Add
-            || attachment.blendAlphaSource != BF::One
-            || attachment.blendAlphaDest != BF::Zero;
-    }
-} // namespace
-
 VKTarget::VKTarget(const Target &target, VKRenderSession &renderSession)
     : mDevice(renderSession.device())
     , mItemId(target.id)

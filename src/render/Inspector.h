@@ -7,6 +7,8 @@
 #include <QJsonObject>
 #include <QHash>
 #include <QSet>
+#include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -18,6 +20,35 @@ class SessionModel;
 class ScriptEngine;
 struct Bindings;
 struct ResolvedBindingSet;
+struct EvaluatedProperties;
+class BufferBase;
+
+struct ResourceAccess
+{
+    enum Mode { Read, Write, ReadWrite, Swap };
+    int invocationId;
+    Mode access;
+    const char *usage;
+    ItemId sourceId;
+    ItemId otherResourceId{};
+    TextureView view{};
+    qint64 offset{};
+    qint64 size{};
+};
+
+struct InspectedResource
+{
+    ItemId itemId{};
+    QString name;
+    QString target, format;
+    int width{}, height{}, depth{}, layers{}, levels{}, samples{};
+    qint64 byteSize{};
+    QList<ResourceAccess> accesses;
+
+    void capture(const TextureBase &texture);
+    void capture(const BufferBase &buffer);
+    QJsonArray accessList() const;
+};
 
 // Value data only. No pointers to the command queue or the mutable session
 // may survive publication on the main thread.
@@ -64,6 +95,8 @@ struct InspectedCall
         int arrayStride{};
         int matrixStride{};
         bool rowMajor{};
+        bool storage{};
+        ResourceAccess::Mode access{ ResourceAccess::Read };
 
         bool operator==(const Variable &) const = default;
         QJsonObject toJson() const;
@@ -111,7 +144,6 @@ struct InspectedCall
     using BindingKey = std::pair<Binding::BindingType, QString>;
     QHash<BindingKey, QList<Variable>> variables;
     QList<BindingKey> missingBindings;
-    QJsonArray messages;
     bool linked{};
     QJsonObject programInterface;
     std::optional<double> duration;
@@ -124,7 +156,6 @@ struct InspectedCall
     QString callType() const;
     QJsonObject properties() const;
     QJsonArray bindings() const;
-    void addMessage(const Message &message);
     void captureProperties(const SessionModel &model, const Call &call,
         const ResolvedCallResources &resolved);
     void setParameter(CallParameter id, double value);
@@ -153,19 +184,13 @@ T inspectParameter(CallParameter id, T value)
 
 struct InspectorSnapshot
 {
-    struct BindingSource
-    {
-        QList<InspectedBinding> entries;
-        QList<MessageId> errors;
-    };
-
     int frame{};
     double time{};
     std::optional<double> duration;
     QList<InspectedCall> calls;
-    QHash<ItemId, BindingSource> bindingSources;
+    std::map<ItemId, InspectedResource> resources;
+    QHash<ItemId, QList<InspectedBinding>> bindingSources;
     QHash<ItemId, QJsonObject> interfaces;
-    QHash<ItemId, QSet<QString>> shaderFiles;
     QList<int> parents;
     QJsonArray iterations;
     QList<int> queries;
@@ -175,5 +200,9 @@ struct InspectorSnapshot
     void captureBindings(InspectedCall &call, const SessionModel &model,
         const QList<Bindings> &scopes, const Bindings &merged,
         const QHash<ItemId, ResolvedBindingSet> &sets, const ScriptEngine &engine);
+    void captureAccesses(const InspectedCall &call, const SessionModel &model,
+        const Bindings *bindings, const EvaluatedProperties &properties,
+        const QSet<ItemId> &usedItems,
+        const std::function<void(InspectedResource &)> &capture);
     void finish();
 };

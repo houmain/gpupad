@@ -598,8 +598,7 @@ MessageType GLCall::applyBinding(const SpvReflectDescriptorBinding &desc,
             mUsedItems += bufferBinding->blockItemId;
             mUsedItems += buffer.usedItems();
 
-            const auto [offset, size] =
-                getBufferBindingOffsetSize(*bufferBinding);
+            const auto [offset, size] = bufferBinding->range();
 
             const auto [target, bindingPoint] =
                 mProgram->getDescriptorBindingPoint(desc, arrayElement);
@@ -636,8 +635,7 @@ MessageType GLCall::applyBinding(const SpvReflectDescriptorBinding &desc,
             buffer = &mProgram->printf().getInitializedBuffer(gl);
         } else if (const auto bufferBinding = find(mBindings.buffers, name)) {
             buffer = static_cast<GLBuffer *>(bufferBinding->buffer);
-            std::tie(offset, size) =
-                getBufferBindingOffsetSize(*bufferBinding);
+            std::tie(offset, size) = bufferBinding->range();
             useBinding(bufferBinding->bindingItemId);
             mUsedItems += buffer->usedItems();
         }

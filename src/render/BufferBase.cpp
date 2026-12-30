@@ -3,17 +3,24 @@
 #include "EvaluatedProperties.h"
 #include "FileDialog.h"
 
+int IndexLayout::elementSize(const Block &block)
+{
+    auto size = 0;
+    for (auto item : block.items)
+        if (auto field = castItem<Field>(item))
+            size += getFieldSize(*field);
+    return size;
+}
+
 IndexLayout::IndexLayout(const Block &block, BlockLayout layout,
     QSet<ItemId> &usedItems)
-    : offset(std::max(0, layout.offset))
+    : indexSize(elementSize(block))
+    , offset(std::max(0, layout.offset))
 {
     usedItems += block.parent->id;
     usedItems += block.id;
     for (auto item : block.items)
-        if (auto field = castItem<Field>(item)) {
-            indexSize += getFieldSize(*field);
-            usedItems += field->id;
-        }
+        usedItems += item->id;
     if (indexSize > 0)
         count = std::max(0, layout.rowCount) * (getBlockStride(block) / indexSize);
 }

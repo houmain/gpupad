@@ -22,6 +22,7 @@ public:
     D3DProgram *program() { return mProgram; }
     D3DTarget *target() { return mTarget; }
     D3DStream *vertexStream() { return mVertexStream; }
+    const Bindings *bindings() const { return mPipeline ? mPipeline->bindings() : nullptr; }
     const QSet<ItemId> &usedItems() const { return mUsedItems; }
 
     void setProgram(D3DProgram *program);

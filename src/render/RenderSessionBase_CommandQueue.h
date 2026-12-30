@@ -443,6 +443,15 @@ void RenderSessionBase::executeLeafCall(CommandQueue &queue,
 
     if (timing)
         self.endTimeQuery(query);
+    if (inspected)
+        mInspector->captureAccesses(*inspected, mSessionModelCopy, call.bindings(),
+            mProperties, call.usedItems(), [&](InspectedResource &resource) {
+                // Texture buffers share their ID with the underlying Buffer.
+                if (auto buffer = find(queue.buffers, resource.itemId))
+                    resource.capture(*buffer);
+                else if (auto texture = find(queue.textures, resource.itemId))
+                    resource.capture(*texture);
+            });
     if (inspected && !inspected->programInterface.isEmpty())
         mInspector->interfaces.insert(inspected->programId(), inspected->programInterface);
     if (executeOn == Call::ExecuteOn::EveryEvaluation)

@@ -51,10 +51,37 @@ void main() {
     { name: "writtenImage", bindingType: "Image", textureId: outputId }])
 inspector.updated.connect(() => {
   if (invalid) {
+    if (inspector.resources.some(r => r.accesses.some(a =>
+      inspector.calls[a.invocationId - 1].status !== "Executed"))) {
+      console.error("Failed invocation recorded an access")
+      return
+    }
     console.log("View validation passed")
     return
   }
   const data = new Float32Array(result.getData())
+  const resources = inspector.resources
+  const texture = resources.find(r => r.itemId === textureId)
+  const accesses = texture.accesses
+  const imageAccess = testRenderer === "OpenGL" ? "ReadWrite" : "Write"
+  if (texture.type !== "Texture" || texture.target !== "Target2DArray" ||
+      texture.format !== "RGBA8_UNorm" || texture.width !== 8 || texture.height !== 4 ||
+      texture.layers !== 3 || texture.levels !== 4 || texture.samples !== 1 ||
+      texture.byteSize !== (32 + 8 + 2 + 1) * 3 * 4 ||
+      accesses.length !== 4 || accesses[1].invocationId !== inspector.calls[1].id ||
+      accesses[1].access !== "Read" || accesses[1].baseLayer !== 1 || accesses[1].layerCount !== 1 ||
+      accesses[1].baseLevel !== 1 || accesses[1].levelCount !== 1 ||
+      accesses[2].baseLevel !== 2 || accesses[2].layerCount !== 3 || accesses[2].access !== imageAccess) {
+    console.error("Unexpected texture metadata or ranges " + JSON.stringify(texture))
+    return
+  }
+  const buffer = resources.find(r => r.itemId === result.id)
+  const storage = buffer.accesses[0]
+  if (buffer.type !== "Buffer" || buffer.byteSize !== 16 || storage.usage !== "StorageBuffer" ||
+      storage.offset !== 0 || storage.size !== 16 || storage.access !== "ReadWrite") {
+    console.error("Unexpected storage range " + JSON.stringify(buffer))
+    return
+  }
   const b = inspector.calls[1].bindings.find(b => b.name === "pixels")
   if (data.join() !== "1,2,1,1" || !b || b.baseLevel !== 1 || b.levelCount !== 1 ||
       b.baseLayer !== 1 || b.layerCount !== 1)
