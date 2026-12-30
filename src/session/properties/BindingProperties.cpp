@@ -10,9 +10,47 @@
 #include <QColorSpace>
 #include <QColorTransform>
 #include <QDataWidgetMapper>
+#include <QDoubleValidator>
 #include <QSignalBlocker>
+#include <algorithm>
+#include <array>
+#include <cmath>
 
 namespace {
+    struct SliderRow
+    {
+        QLabel *label;
+        QSlider *slider;
+        QLineEdit *value;
+    };
+
+    auto sliderRows(Ui::BindingProperties *ui)
+    {
+        return std::array<SliderRow, 4>{ {
+            { ui->labelX, ui->sliderX, ui->valueX },
+            { ui->labelY, ui->sliderY, ui->valueY },
+            { ui->labelZ, ui->sliderZ, ui->valueZ },
+            { ui->labelW, ui->sliderW, ui->valueW },
+        } };
+    }
+
+    QStringList options(const QLineEdit *edit)
+    {
+        auto result = edit->text().split(',');
+        for (auto &option : result)
+            option = option.trimmed();
+        result.removeAll(QString());
+        return result;
+    }
+
+    double sliderSpan(Ui::BindingProperties *ui)
+    {
+        const auto span = std::max(0.0,
+            ui->maximum->text().toDouble() - ui->minimum->text().toDouble());
+        const auto step = ui->step->text().toDouble();
+        return step > 0 ? std::floor(span / step + 1e-10) * step : span;
+    }
+
     QColor valuesToColor(const QStringList &values, bool linear)
     {
         auto clamp = [](const auto &value) {
@@ -61,6 +99,9 @@ BindingProperties::BindingProperties(PropertiesEditor *propertiesEditor)
     mUi->editor->addItem(tr("Expressions"), "Expressions");
     mUi->editor->addItem(tr("Property"), "Property");
     mUi->editor->addItem(tr("Function"), "Function");
+    mUi->editor->addItem(tr("Range"), "Range");
+    mUi->editor->addItem(tr("Toggle"), "Toggle");
+    mUi->editor->addItem(tr("Choice"), "Choice");
     mUi->editor->addItem(tr("Color"), "Color");
     mUi->colorSpace->addItem("sRGB", "sRGB");
     mUi->colorSpace->addItem(tr("Linear"), "Linear");
@@ -69,7 +110,7 @@ BindingProperties::BindingProperties(PropertiesEditor *propertiesEditor)
         spin->setRange(1, ExpressionMatrix::MaxDimension);
         spin->setKeyboardTracking(false);
         spin->setFixedWidth(spin->fontMetrics().horizontalAdvance("00") + 24);
-        connect(spin, &QSpinBox::valueChanged, this, &BindingProperties::resizeGrid);
+        connect(spin, &QSpinBox::valueChanged, this, &BindingProperties::resizeValues);
     }
     auto panel = mUi->editorPanel;
     connect(panel, &UniformEditor::valuesChanged, this, &BindingProperties::showValues);
@@ -79,6 +120,32 @@ BindingProperties::BindingProperties(PropertiesEditor *propertiesEditor)
         [panel](const QString &expression) { panel->values = { expression }; });
     connect(mFunction, &FunctionEditor::valuesChanged, panel,
         [panel](const QStringList &values) { panel->values = values; });
+    auto validator = new QDoubleValidator(this);
+    validator->setLocale(QLocale::c());
+    for (auto field : { mUi->minimum, mUi->maximum, mUi->step }) {
+        field->setValidator(validator);
+        connect(field, &QLineEdit::textEdited, this, &BindingProperties::showValues);
+    }
+    const auto rows = sliderRows(mUi);
+    for (int i = 0; i < 4; ++i) {
+        const auto [label, slider, value] = rows[i];
+        value->setValidator(validator);
+        value->setFixedWidth(fontMetrics().horizontalAdvance("-0.000000") + 16);
+        connect(slider, &QSlider::valueChanged, this, [this, i, slider](int tick) {
+            if (slider->maximum())
+                setSliderValue(i, mUi->minimum->text().toDouble()
+                    + tick * sliderSpan(mUi) / slider->maximum());
+        });
+        connect(value, &QLineEdit::editingFinished, this, [this, i, value] {
+            if (value->isModified())
+                setSliderValue(i, value->text().toDouble());
+        });
+    }
+    connect(mUi->options, &QLineEdit::textEdited, this, &BindingProperties::showValues);
+    connect(mUi->choice, &QComboBox::activated, panel,
+        [panel](int index) { panel->values = { QString::number(index) }; });
+    connect(mUi->toggle, &QCheckBox::clicked, panel,
+        [panel](bool checked) { panel->values = { checked ? "1" : "0" }; });
     connect(mUi->colorSpace, &DataComboBox::currentDataChanged, this,
         [this, panel](const QVariant &space) {
             const auto rgb = colorToValues(mUi->color->color(), space == "Linear");
@@ -203,6 +270,16 @@ QVariantMap BindingProperties::editor() const
     if (editor == "Function") {
         if (const auto type = mFunction->resultType(); !type.isEmpty())
             result["result"] = type;
+    } else if (editor == "Range") {
+        if (const auto min = mUi->minimum->text().toDouble(); min != 0)
+            result["min"] = min;
+        if (const auto max = mUi->maximum->text().toDouble(); max != 1)
+            result["max"] = max;
+        if (const auto step = mUi->step->text().toDouble(); step > 0)
+            result["step"] = step;
+    } else if (editor == "Choice") {
+        if (const auto labels = options(mUi->options); !labels.empty())
+            result["options"] = labels;
     } else if (editor == "Color" && mUi->colorSpace->currentData() == "Linear") {
         result["colorSpace"] = "Linear";
     } else if (editor == "Expressions" && mUi->columns->value() != 1) {
@@ -222,6 +299,16 @@ void BindingProperties::setEditor(const QVariantMap &editor)
         editor.value("colorSpace") == "Linear" ? "Linear" : "sRGB");
     mUi->columns->setValue(editor.value("columns", 1).toInt());
     mFunction->setResultType(editor.value("result").toString());
+    const auto setNumber = [](QLineEdit *edit, double value) {
+        if (edit->text().toDouble() != value || (!edit->hasFocus() && !edit->hasAcceptableInput()))
+            edit->setText(QString::number(value, 'g', 15));
+    };
+    setNumber(mUi->minimum, editor.value("min", 0).toDouble());
+    setNumber(mUi->maximum, editor.value("max", 1).toDouble());
+    setNumber(mUi->step, editor.value("step", 0).toDouble());
+    const auto labels = editor.value("options").toStringList();
+    if (options(mUi->options) != labels)
+        mUi->options->setText(labels.join(", "));
     updateEditor();
 }
 
@@ -238,17 +325,96 @@ void BindingProperties::showValues()
     } else if (editor == "Color") {
         const auto block = QSignalBlocker(mUi->color);
         mUi->color->setColor(valuesToColor(values, mUi->colorSpace->currentData() == "Linear"));
-    } else {
+    } else if (editor == "Expressions") {
         const auto block = QSignalBlocker(mUi->rows);
         mUi->expressions->setGrid(mUi->columns->value(), values);
         mUi->rows->setValue(mUi->expressions->model()->rowCount());
+    } else {
+        showControls();
     }
 }
 
-void BindingProperties::resizeGrid()
+void BindingProperties::setSliderValue(int index, double value)
 {
-    const auto columns = mUi->columns->value();
     auto &values = mUi->editorPanel->values;
+    if (index >= values.size() || mUi->editor->currentData() != "Range")
+        return;
+    const auto min = mUi->minimum->text().toDouble();
+    value = std::clamp(value, min, min + sliderSpan(mUi));
+    if (const auto step = mUi->step->text().toDouble(); step > 0)
+        value = min + std::round((value - min) / step) * step;
+    if (std::abs(value) < 1e-12)
+        value = 0;
+    values[index] = QString::number(value, 'g', 15);
+    showValues();
+}
+
+void BindingProperties::showControls()
+{
+    const auto editor = mUi->editor->currentData();
+    const auto &values = mUi->editorPanel->values;
+    const auto slider = editor == "Range";
+    if (slider) {
+        const auto block = QSignalBlocker(mUi->rows);
+        mUi->rows->setValue(values.size());
+    }
+    const auto valid = !values.empty() && values.size() <= (slider ? 4 : 1)
+        && std::all_of(values.begin(), values.end(), [](const QString &text) {
+            auto ok = false;
+            const auto v = text.toDouble(&ok);
+            return ok && std::isfinite(v);
+        });
+    mUi->toggle->setVisible(valid && editor == "Toggle");
+    mUi->choice->setVisible(valid && editor == "Choice");
+    mUi->invalidValue->setVisible(!valid);
+    if (!valid)
+        mUi->invalidValue->setText(tr("%1\nEdit in Expressions").arg(values.join(", ")));
+    else if (editor == "Toggle")
+        mUi->toggle->setChecked(values.first().toDouble() != 0);
+    else if (editor == "Choice") {
+        auto choice = mUi->choice;
+        choice->clear();
+        choice->addItems(options(mUi->options));
+        const auto index = values.first().toDouble();
+        const auto selected = index >= 0 && index < choice->count() && std::floor(index) == index;
+        choice->setPlaceholderText(tr("Value %1").arg(values.first()));
+        choice->setCurrentIndex(selected ? static_cast<int>(index) : -1);
+        choice->setEnabled(choice->count() > 0);
+    }
+
+    const auto span = sliderSpan(mUi);
+    const auto step = mUi->step->text().toDouble();
+    const auto ticks = step > 0 ? qRound(std::min(span / step, 1000000.0)) : 1000000;
+    const auto rows = sliderRows(mUi);
+    for (int i = 0; i < 4; ++i) {
+        const auto &row = rows[i];
+        const auto visible = valid && slider && i < values.size();
+        row.label->setVisible(visible && values.size() > 1);
+        row.slider->setVisible(visible);
+        row.value->setVisible(visible);
+        if (!visible)
+            continue;
+        const auto block = QSignalBlocker(row.slider);
+        row.slider->setEnabled(span > 0);
+        row.value->setEnabled(span > 0);
+        row.slider->setRange(0, ticks);
+        row.slider->setSingleStep(step > 0 ? 1 : ticks / 100);
+        row.slider->setPageStep(std::max(1, ticks / 10));
+        const auto offset = values[i].toDouble() - mUi->minimum->text().toDouble();
+        const auto position = span > 0 ? std::clamp(offset / span, 0.0, 1.0) : 0;
+        row.slider->setValue(qRound(position * ticks));
+        row.value->setText(values[i]);
+    }
+}
+
+void BindingProperties::resizeValues()
+{
+    auto &values = mUi->editorPanel->values;
+    if (mUi->editor->currentData() == "Range") {
+        values.resize(mUi->rows->value(), QStringLiteral("0"));
+        return showControls();
+    }
+    const auto columns = mUi->columns->value();
     values.resize(mUi->rows->value() * columns, QStringLiteral("0"));
     mUi->expressions->setGrid(columns, values);
 }
@@ -261,7 +427,12 @@ void BindingProperties::updateEditor()
     const auto expressions = uniform && mUi->editor->currentData() == "Expressions";
     const auto property = uniform && mUi->editor->currentData() == "Property";
     const auto function = uniform && mUi->editor->currentData() == "Function";
-    mUi->rows->setVisible(expressions);
+    const auto slider = uniform && mUi->editor->currentData() == "Range";
+    const auto block = QSignalBlocker(mUi->rows);
+    mUi->rows->setMaximum(slider ? 4 : ExpressionMatrix::MaxDimension);
+    mUi->rows->setToolTip(slider ? tr("Components") : tr("Rows"));
+    mUi->rows->setAccessibleName(mUi->rows->toolTip());
+    mUi->rows->setVisible(expressions || slider);
     mUi->times->setVisible(expressions);
     mUi->columns->setVisible(expressions);
     setFormVisibility(mUi->formLayout, nullptr, mFunction, function);
@@ -281,6 +452,14 @@ void BindingProperties::updateEditor()
     setFormVisibility(mUi->formLayout, mUi->labelColorSpace, mUi->colorSpace,
         color);
     setFormVisibility(mUi->formLayout, mUi->labelColor, mUi->color, color);
+    const auto choice = uniform && mUi->editor->currentData() == "Choice";
+    const auto toggle = uniform && mUi->editor->currentData() == "Toggle";
+    setFormVisibility(mUi->formLayout, mUi->labelMinimum, mUi->minimum, slider);
+    setFormVisibility(mUi->formLayout, mUi->labelMaximum, mUi->maximum, slider);
+    setFormVisibility(mUi->formLayout, mUi->labelStep, mUi->step, slider);
+    setFormVisibility(mUi->formLayout, mUi->labelOptions, mUi->options, choice);
+    setFormVisibility(mUi->formLayout, mUi->labelControl, mUi->controlPanel,
+        slider || choice || toggle);
     showValues();
 }
 

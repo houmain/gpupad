@@ -89,6 +89,130 @@
        </layout>
       </widget>
      </item>
+     <item row="20" column="0">
+      <widget class="QLabel" name="labelMinimum">
+       <property name="text"><string>Minimum</string></property>
+      </widget>
+     </item>
+     <item row="20" column="1">
+      <widget class="QLineEdit" name="minimum">
+       <property name="text"><string notr="true">0</string></property>
+      </widget>
+     </item>
+     <item row="21" column="0">
+      <widget class="QLabel" name="labelMaximum">
+       <property name="text"><string>Maximum</string></property>
+      </widget>
+     </item>
+     <item row="21" column="1">
+      <widget class="QLineEdit" name="maximum">
+       <property name="text"><string notr="true">1</string></property>
+      </widget>
+     </item>
+     <item row="22" column="0">
+      <widget class="QLabel" name="labelStep">
+       <property name="text"><string>Step</string></property>
+      </widget>
+     </item>
+     <item row="22" column="1">
+      <widget class="QLineEdit" name="step">
+       <property name="text"><string notr="true">0</string></property>
+       <property name="toolTip"><string>Use 0 for continuous adjustment</string></property>
+      </widget>
+     </item>
+     <item row="23" column="0">
+      <widget class="QLabel" name="labelOptions">
+       <property name="text"><string>Options</string></property>
+      </widget>
+     </item>
+     <item row="23" column="1">
+      <widget class="QLineEdit" name="options">
+       <property name="placeholderText"><string>Comma-separated options</string></property>
+      </widget>
+     </item>
+     <item row="24" column="0">
+      <widget class="QLabel" name="labelControl">
+       <property name="text"><string>Value</string></property>
+      </widget>
+     </item>
+     <item row="24" column="1">
+      <widget class="QWidget" name="controlPanel">
+       <layout class="QGridLayout" name="controlLayout" columnstretch="0,1,0">
+        <property name="leftMargin"><number>0</number></property>
+        <property name="topMargin"><number>0</number></property>
+        <property name="rightMargin"><number>0</number></property>
+        <property name="bottomMargin"><number>0</number></property>
+        <property name="horizontalSpacing"><number>4</number></property>
+        <property name="verticalSpacing"><number>2</number></property>
+        <item row="0" column="0">
+         <widget class="QLabel" name="labelX">
+          <property name="text"><string>X</string></property>
+         </widget>
+        </item>
+        <item row="0" column="1">
+         <widget class="QSlider" name="sliderX">
+          <property name="orientation"><enum>Qt::Horizontal</enum></property>
+         </widget>
+        </item>
+        <item row="0" column="2">
+         <widget class="QLineEdit" name="valueX"/>
+        </item>
+        <item row="1" column="0">
+         <widget class="QLabel" name="labelY">
+          <property name="text"><string>Y</string></property>
+         </widget>
+        </item>
+        <item row="1" column="1">
+         <widget class="QSlider" name="sliderY">
+          <property name="orientation"><enum>Qt::Horizontal</enum></property>
+         </widget>
+        </item>
+        <item row="1" column="2">
+         <widget class="QLineEdit" name="valueY"/>
+        </item>
+        <item row="2" column="0">
+         <widget class="QLabel" name="labelZ">
+          <property name="text"><string>Z</string></property>
+         </widget>
+        </item>
+        <item row="2" column="1">
+         <widget class="QSlider" name="sliderZ">
+          <property name="orientation"><enum>Qt::Horizontal</enum></property>
+         </widget>
+        </item>
+        <item row="2" column="2">
+         <widget class="QLineEdit" name="valueZ"/>
+        </item>
+        <item row="3" column="0">
+         <widget class="QLabel" name="labelW">
+          <property name="text"><string>W</string></property>
+         </widget>
+        </item>
+        <item row="3" column="1">
+         <widget class="QSlider" name="sliderW">
+          <property name="orientation"><enum>Qt::Horizontal</enum></property>
+         </widget>
+        </item>
+        <item row="3" column="2">
+         <widget class="QLineEdit" name="valueW"/>
+        </item>
+        <item row="4" column="0" colspan="3">
+         <widget class="QCheckBox" name="toggle"/>
+        </item>
+        <item row="5" column="0" colspan="3">
+         <widget class="QComboBox" name="choice">
+          <property name="sizeAdjustPolicy"><enum>QComboBox::AdjustToMinimumContentsLengthWithIcon</enum></property>
+         </widget>
+        </item>
+        <item row="6" column="0" colspan="3">
+         <widget class="QLabel" name="invalidValue">
+          <property name="textFormat"><enum>Qt::PlainText</enum></property>
+          <property name="wordWrap"><bool>true</bool></property>
+         </widget>
+        </item>
+       </layout>
+      </widget>
+     </item>
      <item row="19" column="0">
       <widget class="QLabel" name="labelColorSpace">
        <property name="text">

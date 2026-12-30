@@ -37,6 +37,19 @@ const property = app.session.insert({
   type: "Binding", name: "FromVector", editor: { type: "Property" }, values: ['$("Vector").values']
 })
 check(property.$values.join() === "1,2,3", "Use an item property as the whole Uniform")
+const offset = app.session.insert({
+  type: "Binding", name: "Offset", editor: { type: "Range", min: -1, max: 2, step: 0.125 },
+  values: ["-0.5000", "1e-4"]
+})
+const enabled = app.session.insert({
+  type: "Binding", name: "Enabled", editor: { type: "Toggle" }, values: ["1"]
+})
+const mode = app.session.insert({
+  type: "Binding", name: "Mode", editor: { type: "Choice", options: ["Shaded", "Reflections", "Confidence"] },
+  values: ["2"]
+})
+check(offset.$values.join() === "-0.5,0.0001" && enabled.$value === 1 && mode.$value === 2,
+      "Controls do not constrain Uniform evaluation")
 app.saveSession("binding-editors.gpjs")
 const saved = JSON.parse(app.readTextFile("binding-editors.gpjs")).items
 check(saved[0].editor?.type === "Expressions" && saved[0].editor.columns === 1, "Preserve explicit editor settings")
@@ -53,6 +66,26 @@ check(instance.transform === instanceCall && !("editor" in instance),
       "Store an Instance transform as a single expression")
 check(saved[6].editor.type === "Property" && saved[6].values[0] === '$("Vector").values',
       "Save a Property reference as an expression")
+check(saved[7].editor.type === "Range" && saved[7].editor.min === -1 &&
+      saved[7].editor.max === 2 && saved[7].editor.step === 0.125 &&
+      saved[7].values.join() === "-0.5000,1e-4", "Save Range settings and exact expressions")
+check(saved[8].editor.type === "Toggle" && saved[8].values[0] === "1", "Save Toggle")
+check(saved[9].editor.type === "Choice" &&
+      saved[9].editor.options.join() === "Shaded,Reflections,Confidence" && saved[9].values[0] === "2",
+      "Save Choice labels and selection")
+const restored = app.session.insert(Object.assign({}, saved[9], { id: 0, name: "Restored" }))
+check(restored.editor.options[restored.$value] === "Confidence", "Restore Choice options")
+restored.editor = { type: "Choice", options: ["Shaded"] }
+check(restored.value === "2" && restored.$value === 2, "Removing a label preserves the stored index")
+offset.editor = { type: "Range", min: 1, max: 3 }
+check(offset.values.join() === "-0.5000,1e-4", "A new range does not clamp existing components")
+offset.values = [...offset.values, "0", "0"]
+check(offset.$values.join() === "-0.5,0.0001,0,0" && offset.editor.min === 1,
+      "A Range uses the length of the component list")
+for (const type of ["Range", "Toggle", "Choice"]) {
+  property.editor = { type }
+  check(property.value === '$("Vector").values', "Changing to " + type + " preserves formulas")
+}
 property.editor = {}
 check(property.values[0] === '$("Vector").values', "Changing the editor preserves a reference")
 model.editor = { type: "Function", result: "quat" }

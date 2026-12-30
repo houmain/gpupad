@@ -30,7 +30,9 @@ private:
     void setEditor(const QVariantMap &editor);
     void updateEditor();
     void showValues();
-    void resizeGrid();
+    void showControls();
+    void setSliderValue(int index, double value);
+    void resizeValues();
     void updateWidgets();
     int getTextureStride(QVariant textureId) const;
     int getBufferStride(QVariant blockId) const;
