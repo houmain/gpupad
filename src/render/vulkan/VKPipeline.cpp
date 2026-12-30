@@ -309,9 +309,10 @@ bool VKPipeline::updatePushConstants(ScriptEngine &scriptEngine)
                 buffer.reload();
                 const auto &bufferData = buffer.data();
                 auto &constantData = mPushConstantData;
-                const auto size = std::min(constantData.size(),
-                    static_cast<size_t>(bufferData.size()));
-                std::memcpy(constantData.data(), bufferData.constData(), size);
+                const auto [offset, range] = bufferBinding->range();
+                const auto size = std::min<size_t>(constantData.size(), range);
+                if (size)
+                    std::memcpy(constantData.data(), bufferData.constData() + offset, size);
                 if (size < constantData.size())
                     std::memset(mPushConstantData.data() + size, 0x00,
                         constantData.size() - size);

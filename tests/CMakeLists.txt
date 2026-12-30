@@ -89,6 +89,7 @@ endif()
 if(GPUPAD_ENABLE_VULKAN)
     add_renderer_tests(Vulkan)
     if(GPUPAD_ENABLE_GLSLANG)
+        add_gpupad_test(Vulkan push-constants "Push constants")
         add_gpupad_test(Vulkan ray-records "Ray records")
         set_tests_properties(Vulkan.ray-records PROPERTIES
             SKIP_REGULAR_EXPRESSION "Raytracing not available")
