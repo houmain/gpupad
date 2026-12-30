@@ -95,6 +95,15 @@ inspector.updated.connect(() => {
       check(old.status === "Bound" && old.overridden[0].values[0] === 1,
         "Retained binding history")
       check(old.variables[0].type === "float", "Retained shader metadata")
+      // Change selection while the render thread is alive, then leave an
+      // item selected when the session is cleared during shutdown.
+      const previous = selectionChanges
+      for (let i = 0; i < 200; ++i) {
+        leaf.select()
+        outer.select()
+      }
+      check(selectionChanges === previous + 400 && app.currentItem.id === outer.id,
+        "Selection updates after evaluation")
       console.log("Inspector passed")
       return
     }

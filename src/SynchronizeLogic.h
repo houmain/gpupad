@@ -91,6 +91,8 @@ public:
 
 Q_SIGNALS:
     void itemSelected(ItemId id, bool activate);
+    void currentItemChanged();
+    void selectionChanged();
     void waitingForSync();
     void evaluationModeChanged(EvaluationMode mode);
     void outputChanged(QVariant output);

@@ -98,6 +98,12 @@ SynchronizeLogic::SynchronizeLogic(QObject *parent)
         &SynchronizeLogic::handleEvaluateTimout);
     connect(mProcessSourceTimer, &QTimer::timeout, this,
         &SynchronizeLogic::processSource);
+    // Keep QItemSelection's persistent indexes on the model thread when
+    // notifying script engines on other threads.
+    connect(mSessionSelection, &QItemSelectionModel::currentChanged, this,
+        &SynchronizeLogic::currentItemChanged);
+    connect(mSessionSelection, &QItemSelectionModel::selectionChanged, this,
+        &SynchronizeLogic::selectionChanged);
     // Drop persistent selection indexes before recursively removing the tree.
     connect(&mModel, &SessionModel::aboutToClear, mSessionSelection,
         &QItemSelectionModel::clear);

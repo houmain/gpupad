@@ -18,7 +18,6 @@
 #include "editors/EditorManager.h"
 #include "editors/qml/QmlView.h"
 #include <QApplication>
-#include <QItemSelectionModel>
 #include <QDirIterator>
 #include <QFile>
 #include <QSaveFile>
@@ -147,11 +146,10 @@ AppScriptObject::AppScriptObject(const ScriptEnginePtr &enginePtr)
         connect(&Singletons::settings(), &Settings::windowThemeChanged, this,
             &AppScriptObject::paletteChanged);
 
-        auto &selection = Singletons::synchronizeLogic().sessionSelection();
-        connect(&selection, &QItemSelectionModel::currentChanged, this,
-            &AppScriptObject::currentItemChanged);
-        connect(&selection, &QItemSelectionModel::selectionChanged, this,
-            &AppScriptObject::selectionChanged);
+        connect(&Singletons::synchronizeLogic(), &SynchronizeLogic::currentItemChanged,
+            this, &AppScriptObject::currentItemChanged);
+        connect(&Singletons::synchronizeLogic(), &SynchronizeLogic::selectionChanged,
+            this, &AppScriptObject::selectionChanged);
 
         auto &inputState = Singletons::inputState();
         mFrame = inputState.frameIndex();
