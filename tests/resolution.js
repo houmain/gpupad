@@ -1,6 +1,6 @@
 // gpupad --headless --strict --verbose tests/resolution.js
 // Also run with --set broken 1 before the filename. Expect two BindingSet
-// errors and "Resolution passed" in that run.
+// errors, a missing Image binding and "Resolution passed" in that run.
 function check(ok, message) {
   if (!ok) throw new Error(message)
 }
@@ -64,7 +64,7 @@ const invoke = { type: "Call", callType: "Invoke", callGroupId: outer.id }
 app.session.insert(Object.assign({}, invoke))
 const second = app.session.insert(Object.assign({ programId: program.id }, invoke))
 
-let bad, shared, hidden
+let bad, shared, hidden, missing
 if (invalid) {
   hidden = app.session.insert({
     type: "Group", inlineScope: false, items: [{ type: "BindingSet" }],
@@ -73,6 +73,16 @@ if (invalid) {
   bad = app.session.insert({
     type: "Call", callType: "Compute", programId: program.id,
     items: [reference(hidden.id), reference(shared.id)],
+  })
+  const write = app.session.insert({ type: "Program", items: [{ shaderType: "Compute" }] })
+  write.items[0].setSource(`#version 450
+layout(local_size_x=1) in;
+layout(rgba8,binding=0) uniform writeonly image2D absent;
+void main() { imageStore(absent, ivec2(0), vec4(1)); }
+`)
+  missing = app.session.insert({
+    type: "Call", callType: "Compute", programId: write.id,
+    items: [{ name: "absent", bindingType: "Uniform", values: ["1"] }],
   })
 }
 
@@ -118,6 +128,12 @@ inspector.updated.connect(() => {
         p.indexBufferBlockId.value === indices.id, "Invocation index buffer")
     }
     if (invalid) {
+      const sameName = inspector.findCalls(missing.id)[0].bindings.filter(b => b.name === "absent")
+      const image = sameName.find(b => b.bindingType === "Image")
+      const uniform = sameName.find(b => b.bindingType === "Uniform")
+      check(sameName.length === 2 && image?.status === "Missing" &&
+        image.variables?.[0].type === "image2D" && uniform?.status === "Additional" &&
+        !uniform.variables, "Separate namespaces " + JSON.stringify(sameName))
       const call = inspector.findCalls(bad.id)[0]
       const errors = call.bindings.filter(b => b.status === "Invalid")
       check(call.status === "Failed" && errors.length === 2, "Broken references")

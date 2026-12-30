@@ -310,6 +310,7 @@ static UniformBlockMember getBufferMemberLayout(const SpvReflectBlockVariable &m
     if (!stride)
         stride = scalarSize * (rowMajor ? columns : rows);
     return {
+        .description = member.type_description,
         .type = type,
         .offset = static_cast<int>(member.offset),
         .rows = rows,

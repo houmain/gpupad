@@ -1,5 +1,6 @@
 
 #include "VKPipeline.h"
+#include "render/Inspector.h"
 #include "VKBuffer.h"
 #include "VKProgram.h"
 #include "VKStream.h"
@@ -290,6 +291,10 @@ bool VKPipeline::updatePushConstants(ScriptEngine &scriptEngine)
         for (const auto &block : reflection.pushConstantBlocks()) {
             if (const auto bufferBinding = find(mBindings.buffers,
                     block.type_description->type_name)) {
+                if (auto call = InspectedCall::current)
+                    call->addVariable(Binding::BindingType::Buffer,
+                        block.type_description->type_name,
+                        { .stage = getReflectionStage(reflection), .type = "Push constants" });
                 if (!bufferBinding->buffer) {
                     mMessages.insert(mItemId, MessageType::BufferNotSet,
                         block.type_description->type_name);
@@ -796,8 +801,14 @@ MessageType VKPipeline::updateBindings(VKContext &context,
     uint32_t arrayElement,
     bool isVariableLengthArray, ScriptEngine &scriptEngine)
 {
+    using Type = Binding::BindingType;
+    const auto inspect = [&](Type type, const char *name) {
+        if (auto call = InspectedCall::current)
+            call->addDescriptor(type, name, reflection, desc);
+    };
     switch (desc.descriptor_type) {
     case SPV_REFLECT_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
+        inspect(Type::Buffer, desc.type_description->type_name);
         if (const auto bufferBinding =
                 find(mBindings.buffers, desc.type_description->type_name)) {
             if (!bufferBinding->buffer)
@@ -846,7 +857,7 @@ MessageType VKPipeline::updateBindings(VKContext &context,
             const auto guard = qScopeGuard([&] { uniformBuffer.unmap(); });
 
             if (!applyBufferMemberBindings(bufferData, desc.block, arrayElement,
-                    reflection, scriptEngine))
+                    reflection, scriptEngine, desc.set, desc.binding))
                 return MessageType::BufferNotSet;
 
             setBindGroupResource(desc.set, false,
@@ -863,10 +874,14 @@ MessageType VKPipeline::updateBindings(VKContext &context,
         auto buffer = std::add_pointer_t<VKBuffer>();
         auto offset = uint32_t{ };
         auto size = static_cast<uint32_t>(KDGpu::WholeSize);
-        auto bufferBinding =
-            find(mBindings.buffers, desc.type_description->type_name);
-        if (!bufferBinding)
+        auto name = desc.type_description->type_name;
+        auto bufferBinding = find(mBindings.buffers, name);
+        if (!bufferBinding) {
             bufferBinding = find(mBindings.buffers, desc.name);
+            if (bufferBinding)
+                name = desc.name;
+        }
+        inspect(Type::Buffer, name);
         if (desc.type_description->type_name
             == PrintfBase::bufferBindingName()) {
             buffer = &mProgram.printf().getInitializedBuffer(context);
@@ -902,6 +917,7 @@ MessageType VKPipeline::updateBindings(VKContext &context,
     } break;
 
     case SPV_REFLECT_DESCRIPTOR_TYPE_SAMPLER: {
+        inspect(Type::Sampler, desc.name);
         const auto binding = find(mBindings.samplers, desc.name);
         if (!binding || !binding->sampler)
             return MessageType::SamplerNotSet;
@@ -919,6 +935,7 @@ MessageType VKPipeline::updateBindings(VKContext &context,
 
     case SPV_REFLECT_DESCRIPTOR_TYPE_SAMPLED_IMAGE:
     case SPV_REFLECT_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER: {
+        inspect(Type::Texture, desc.name);
         const auto binding = find(mBindings.textures, desc.name);
         if (!binding || !binding->texture)
             return MessageType::TextureNotSet;
@@ -960,6 +977,7 @@ MessageType VKPipeline::updateBindings(VKContext &context,
     }
 
     case SPV_REFLECT_DESCRIPTOR_TYPE_STORAGE_IMAGE: {
+        inspect(Type::Image, desc.name);
         const auto imageBinding = find(mBindings.images, desc.name);
         if (!imageBinding)
             return MessageType::ImageNotSet;
@@ -987,6 +1005,7 @@ MessageType VKPipeline::updateBindings(VKContext &context,
     }
 
     case SPV_REFLECT_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER: {
+        inspect(Type::Image, desc.name);
         const auto imageBinding = find(mBindings.images, desc.name);
         if (!imageBinding)
             return MessageType::ImageNotSet;
@@ -1020,6 +1039,7 @@ MessageType VKPipeline::updateBindings(VKContext &context,
     }
 
     case SPV_REFLECT_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR: {
+        inspect(Type::AccelerationStructure, desc.name);
         const auto binding = find(mBindings.accelerationStructures, desc.name);
         auto accelerationStructure = (binding
                 ? static_cast<VKAccelerationStructure *>(

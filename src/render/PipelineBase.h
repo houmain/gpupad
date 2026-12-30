@@ -25,7 +25,8 @@ protected:
         const BufferBinding &binding) const;
     bool applyBufferMemberBindings(std::span<std::byte> bufferData,
         const SpvReflectBlockVariable &block, uint32_t arrayElement,
-        const Reflection &reflection, ScriptEngine &scriptEngine);
+        const Reflection &reflection, ScriptEngine &scriptEngine,
+        int set = -1, int slot = -1);
     void useBinding(ItemId id);
     void useSampler(ItemId bindingId, const Sampler &sampler);
     void addWritableBuffer(BufferBase *buffer);

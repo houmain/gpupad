@@ -91,6 +91,7 @@ inspector.updated.connect(() => {
       check(old.values[0] === 0.25 && current.values[0] === 0.75, "Snapshot uniform values")
       check(old.status === "Bound" && old.overridden[0].values[0] === 1,
         "Retained binding history")
+      check(old.variables[0].type === "float", "Retained shader metadata")
       console.log("Inspector passed")
       return
     }
@@ -124,8 +125,15 @@ inspector.updated.connect(() => {
       check(parentImage.status === "Additional" &&
         call.bindings.find(b => b.name === "dest").status === "Bound",
         "Shared image has invocation-specific status")
+      const stage = app.session.renderer === "OpenGL" ? "Linked" : "Compute"
+      const image = call.bindings.find(b => b.name === "dest").variables
+      check(!parentImage.variables && image.length === 1 && image[0].stage === stage &&
+        image[0].type === "image2D" && image[0].binding === 0, "Image reflection " + JSON.stringify(image))
       const uniform = call.bindings.find(b => b.name === "Params.amount")
       check(uniform.status === "Bound" && uniform.values[0] === 0.25, "Evaluated uniform")
+      const variable = uniform.variables[0]
+      check(variable.stage === stage && variable.type === "float" && variable.offset === 0 &&
+        variable.binding >= 0 && !uniform.overridden[0].variables, "Uniform reflection")
       check(uniform.bindingSetIds.join() === [outer.id, inner.id].join(), "Nested sets")
       check(uniform.referenceIds.join() === [leaf.items[0].id, outer.items[0].id].join(),
         "References")

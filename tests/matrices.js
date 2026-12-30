@@ -124,6 +124,14 @@ inspector.updated.connect(() => {
   ]
   const buffers = inspector.calls[1].interface.stages[0].buffers
   const { members } = buffers.find(b => (b.name || b.type) === "Params")
+  const bindings = inspector.calls[1].bindings
+  const rows = bindings.find(b => b.name === "Params.rows").variables[0]
+  const pair = bindings.find(b => b.name === "Params.pair").variables[0]
+  if (rows.type !== "mat3x2" || rows.offset !== 64 || !rows.matrixStride ||
+      pair.type !== "mat3x2" || pair.arraySize !== 2 || !pair.arrayStride ||
+      !rows.rowMajor || pair.arrayStride !== (pair.rowMajor ? 2 : 3) * pair.matrixStride ||
+      (glsl && pair.rowMajor))
+    console.error("Unexpected binding layout " + JSON.stringify([rows, pair]))
   const types = members.map(m => m.type).join()
   if (types !== "mat4,mat3x2,mat3x2," + (doubles ? "dmat2" : "mat2") ||
       members[2].array?.[0] !== 2)

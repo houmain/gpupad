@@ -12,6 +12,8 @@
 #include <utility>
 
 class Reflection;
+struct SpvReflectDescriptorBinding;
+struct UniformBlockMember;
 class SessionModel;
 class ScriptEngine;
 struct Bindings;
@@ -47,6 +49,24 @@ struct InspectedCall
         const char *name;
         QString expression;
         std::optional<double> value;
+    };
+
+    struct Variable
+    {
+        QString stage;
+        QString type;
+        int binding{ -1 };
+        int set{ -1 };
+        int location{ -1 };
+        int dataType{};
+        int arraySize{};
+        int offset{ -1 };
+        int arrayStride{};
+        int matrixStride{};
+        bool rowMajor{};
+
+        bool operator==(const Variable &) const = default;
+        QJsonObject toJson() const;
     };
 
     struct BindingUse
@@ -86,8 +106,13 @@ struct InspectedCall
     // Each inner list shares one authored binding or expanded set reference.
     QList<QList<InspectedBinding>> bindingSources;
     QList<BindingUse> effectiveBindings;
-    QList<std::pair<QString, QString>> missingBindings;
+    // Use the same namespace and exact lookup key as the pipeline, including
+    // missing inputs that have no session item ID.
+    using BindingKey = std::pair<Binding::BindingType, QString>;
+    QHash<BindingKey, QList<Variable>> variables;
+    QList<BindingKey> missingBindings;
     QJsonArray messages;
+    bool linked{};
     QJsonObject programInterface;
     std::optional<double> duration;
     QSet<ItemId> usedBindings;
@@ -105,7 +130,14 @@ struct InspectedCall
     void setParameter(CallParameter id, double value);
     void setDrawParameters(double first, double count, double instanceCount,
         double baseVertex, double baseInstance, double drawCount);
-    void addReflection(const Reflection &reflection, bool linked = false);
+    void addReflection(const Reflection &reflection);
+    void addVariable(Binding::BindingType type, const QString &key, Variable variable);
+    void addDescriptor(Binding::BindingType type, const QString &key,
+        const Reflection &reflection, const SpvReflectDescriptorBinding &descriptor,
+        int element = 0);
+    void addMember(const QString &key, const Reflection &reflection,
+        int set, int slot, const UniformBlockMember &member,
+        int first, int count);
 
     // Scoped to the backend execute() call, including pipeline binding.
     static thread_local InspectedCall *current;

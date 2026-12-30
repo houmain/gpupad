@@ -179,7 +179,7 @@ void GLCall::execute(GLContext &context, Bindings &&bindings,
         if (validateShaderTypes() && mProgram->bind(context)) {
             if (auto inspected = InspectedCall::current;
                 inspected && inspected->programInterface.isEmpty()) {
-                inspected->addReflection(mProgram->reflection(), true);
+                inspected->addReflection(mProgram->reflection());
                 auto uniforms = QJsonArray();
                 for (const auto &uniform : mProgram->uniforms())
                     uniforms.append(QJsonObject{ { "name", uniform.name },
@@ -537,8 +537,22 @@ bool GLCall::updateBindings(GLContext &gl, ScriptEngine &scriptEngine)
 
         auto arrayElement = uint32_t{ };
         forEachArrayElementRec(desc, 0, arrayElement,
-            [&](const SpvReflectDescriptorBinding &desc, uint32_t arrayElement,
+            [&](SpvReflectDescriptorBinding desc, uint32_t arrayElement,
                 bool *variableLengthArrayDone) {
+                if (auto call = InspectedCall::current) {
+                    using Type = Binding::BindingType;
+                    if (isBufferBinding(desc.descriptor_type)) {
+                        // Each array element has its own block binding point.
+                        if (desc.array.dims_count)
+                            desc.binding = mProgram->getDescriptorBindingPoint(desc, arrayElement).index;
+                        call->addDescriptor(Type::Buffer, desc.type_description->type_name,
+                            reflection, desc);
+                    } else {
+                        call->addDescriptor(desc.descriptor_type == SPV_REFLECT_DESCRIPTOR_TYPE_STORAGE_IMAGE
+                                ? Type::Image : Type::Texture,
+                            desc.name, reflection, desc, arrayElement);
+                    }
+                }
                 const auto message = applyBinding(desc, arrayElement,
                     (variableLengthArrayDone ? true : false), gl, scriptEngine);
 
@@ -603,7 +617,7 @@ MessageType GLCall::applyBinding(const SpvReflectDescriptorBinding &desc,
                 reinterpret_cast<std::byte *>(buffer.writableData().data()),
                 buffer.size());
             if (!applyBufferMemberBindings(bufferData, desc.block, arrayElement,
-                    mProgram->reflection(), scriptEngine))
+                    mProgram->reflection(), scriptEngine, desc.set, desc.binding))
                 return MessageType::BufferNotSet;
 
             const auto [target, bindingPoint] =
@@ -695,9 +709,19 @@ MessageType GLCall::applyBinding(const SpvReflectDescriptorBinding &desc,
 void GLCall::applyUniformBindings(const GLProgram::Uniform &uniform,
     GLContext &gl, ScriptEngine &scriptEngine)
 {
+    const auto inspect = [&](const QString &key) {
+        if (auto call = InspectedCall::current)
+            call->addVariable(Binding::BindingType::Uniform, key, {
+                .stage = QStringLiteral("Linked"),
+                .location = uniform.location,
+                .dataType = static_cast<int>(uniform.dataType),
+                .arraySize = uniform.arraySize,
+            });
+    };
     const auto &uniforms = mBindings.uniforms;
     if (const auto binding = uniforms.find(uniform.name);
         binding != uniforms.end()) {
+        inspect(binding.key());
         applyUniformBinding(uniform, *binding, -1, uniform.arraySize, gl,
             scriptEngine);
         useBinding(binding->bindingItemId);
@@ -714,6 +738,7 @@ void GLCall::applyUniformBindings(const GLProgram::Uniform &uniform,
             const auto [offset, count] = getValuesOffsetCount(uniformIndices,
                 bindingIndices, uniform.arraySize);
             if (count) {
+                inspect(it.key());
                 applyUniformBinding(uniform, *it, offset, count, gl,
                     scriptEngine);
                 useBinding(it->bindingItemId);
@@ -721,8 +746,10 @@ void GLCall::applyUniformBindings(const GLProgram::Uniform &uniform,
             bindingSet = true;
         }
 
-    if (!bindingSet)
+    if (!bindingSet) {
+        inspect(baseName);
         mMessages.insert(mCall.id, MessageType::UniformNotSet, baseName);
+    }
 }
 
 void GLCall::applyUniformBinding(const GLProgram::Uniform &uniform,
@@ -874,6 +901,9 @@ void GLCall::selectSubroutines(GLContext &gl)
     for (const auto &[stage, subroutines] : mProgram->stageSubroutines()) {
         auto subroutineIndices = std::vector<GLuint>();
         for (const auto &subroutine : subroutines) {
+            if (auto call = InspectedCall::current)
+                call->addVariable(Binding::BindingType::Subroutine, subroutine.name,
+                    { .stage = QStringLiteral("Linked"), .type = QStringLiteral("subroutine") });
             const auto binding = [&]() -> const SubroutineBinding * {
                 for (const auto &[name, binding] : mBindings.subroutines)
                     if (name == subroutine.name)

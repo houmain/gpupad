@@ -75,11 +75,23 @@ inspector.updated.connect(() => {
       const bindings = call.bindings
       for (const binding of bindings) {
         const status = binding.name === "Params.weights[3]" ? "Additional" : "Bound"
+        check(!!binding.variables === (status === "Bound"), "Reflection for " + binding.name)
         check(binding.status === status, "Unexpected binding status for " + binding.name)
       }
+      const slots = [0, 1].map(j =>
+        bindings.find(b => b.name === part + "[" + j + "].data").variables[0].binding)
+      if (app.session.renderer === "Direct3D")
+        check(slots.join() === "2,3", "Constant buffer registers " + slots)
+      if (app.session.renderer === "Vulkan")
+        check(slots.join() === "2,2", "Descriptor array binding " + slots)
       const weights = bindings.filter(b => b.name === "Params.weights[1]")
       check(weights.length === 1, "Duplicate effective weight")
       const weight = weights[0]
+      const array = bindings.find(b => b.name === "Params.weights").variables[0]
+      const element = weight.variables[0]
+      check(array.arraySize === 3 && array.arrayStride === 16 &&
+        element.offset === array.offset + array.arrayStride && element.type === "float",
+        "Indexed uniform reflection")
       check(weight.values[0] === [21, 22, 26][i], "Wrong effective weight")
       if (i === 0)
         check(weight.overridden[0].values[0] === 22, "Wrong inherited weight")

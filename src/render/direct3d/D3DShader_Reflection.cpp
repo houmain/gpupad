@@ -168,36 +168,26 @@ namespace {
     SpvReflectImageTraits getImageTraits(
         const D3D12_SHADER_INPUT_BIND_DESC &bindDesc)
     {
-        enum Flag : uint32_t {
-            Sampled = 1 << 0,
-            Arrayed = 2 << 1,
-            MS = 1 << 2,
-            Depth = 1 << 3,
-        };
-        const auto make = [](SpvDim dim, uint32_t flags) {
+        const auto make = [&](SpvDim dim, bool arrayed = false, bool ms = false) {
             return SpvReflectImageTraits{
                 .dim = dim,
-                .depth = (flags & Depth ? 1u : 0),
-                .arrayed = (flags & Arrayed ? 1u : 0),
-                .ms = (flags & MS ? 1u : 0),
-                .sampled = (flags & Sampled ? 1u : 0),
+                .arrayed = arrayed,
+                .ms = ms,
+                .sampled = bindDesc.Type == D3D_SIT_TEXTURE ? 1u : 2u,
                 .image_format = SpvImageFormatUnknown,
             };
         };
         switch (bindDesc.Dimension) {
-        case D3D_SRV_DIMENSION_TEXTURE1D: return make(SpvDim1D, Sampled);
-        case D3D_SRV_DIMENSION_TEXTURE1DARRAY:
-            return make(SpvDim1D, Sampled | Arrayed);
-        case D3D_SRV_DIMENSION_TEXTURE2D: return make(SpvDim2D, Sampled);
-        case D3D_SRV_DIMENSION_TEXTURE2DARRAY:
-            return make(SpvDim2D, Sampled | Arrayed);
-        case D3D_SRV_DIMENSION_TEXTURE2DMS: return make(SpvDim2D, Sampled | MS);
-        case D3D_SRV_DIMENSION_TEXTURE2DMSARRAY:
-            return make(SpvDim2D, Sampled | MS | Arrayed);
-        case D3D_SRV_DIMENSION_TEXTURE3D:   return make(SpvDim3D, Sampled);
-        case D3D_SRV_DIMENSION_TEXTURECUBE: return make(SpvDimCube, Sampled);
-        case D3D_SRV_DIMENSION_TEXTURECUBEARRAY:
-            return make(SpvDim1D, Sampled | Arrayed);
+        case D3D_SRV_DIMENSION_BUFFER: return make(SpvDimBuffer);
+        case D3D_SRV_DIMENSION_TEXTURE1D: return make(SpvDim1D);
+        case D3D_SRV_DIMENSION_TEXTURE1DARRAY: return make(SpvDim1D, true);
+        case D3D_SRV_DIMENSION_TEXTURE2D: return make(SpvDim2D);
+        case D3D_SRV_DIMENSION_TEXTURE2DARRAY: return make(SpvDim2D, true);
+        case D3D_SRV_DIMENSION_TEXTURE2DMS: return make(SpvDim2D, false, true);
+        case D3D_SRV_DIMENSION_TEXTURE2DMSARRAY: return make(SpvDim2D, true, true);
+        case D3D_SRV_DIMENSION_TEXTURE3D: return make(SpvDim3D);
+        case D3D_SRV_DIMENSION_TEXTURECUBE: return make(SpvDimCube);
+        case D3D_SRV_DIMENSION_TEXTURECUBEARRAY: return make(SpvDimCube, true);
         }
         Q_ASSERT(!"not handled");
         return { };
@@ -552,11 +542,18 @@ Reflection generateSpirvReflection(Shader::ShaderType shaderType,
             break;
 
         case D3D_SIT_TEXTURE:
+        case D3D_SIT_UAV_RWTYPED: {
+            const auto descriptorType = getDescriptorType(bindDesc);
+            const auto integer = bindDesc.ReturnType == D3D_RETURN_TYPE_UINT
+                || bindDesc.ReturnType == D3D_RETURN_TYPE_SINT;
+            const auto signedness = bindDesc.ReturnType == D3D_RETURN_TYPE_SINT ? 1u : 0u;
             builder->descriptorsBindings.push_back(DescriptorBinding{
-                .descriptorType = SPV_REFLECT_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
-                .typeFlags = SPV_REFLECT_TYPE_FLAG_EXTERNAL_SAMPLED_IMAGE
+                .descriptorType = descriptorType,
+                .typeFlags = getDescriptorTypeFlags(descriptorType)
+                    | (integer ? SPV_REFLECT_TYPE_FLAG_INT : SPV_REFLECT_TYPE_FLAG_FLOAT)
                     | (array.dims_count > 0 ? SPV_REFLECT_TYPE_FLAG_ARRAY : 0u),
                 .name = bindDesc.Name,
+                .numeric = { .scalar = { .signedness = signedness } },
                 .image = getImageTraits(bindDesc),
                 .array = array,
                 .userType = getUserType(bindDesc),
@@ -565,6 +562,7 @@ Reflection generateSpirvReflection(Shader::ShaderType shaderType,
                 .count = bindDesc.BindCount,
             });
             break;
+        }
         }
     }
     return Reflection(std::move(builder));

@@ -76,9 +76,16 @@ inspector.updated.connect(() => {
     if (values.length !== 4 || !expected.every((v, i) => Math.abs(values[i] - v) < 0.005))
       throw new Error("Unexpected samples " + values.join())
     const bindings = inspector.calls[0].bindings
+    const buffer = bindings.find(b => b.name === "Result")
+    if (!buffer.variables?.[0].type)
+      throw new Error("Missing buffer type " + JSON.stringify(buffer))
     for (const input of inputs) {
       const b = bindings.find(b => b.name === input.name)
-      if (!b || b.status !== "Bound" || b.bindingType !== input.bindingType ||
+      const type = input.bindingType === "Sampler" ? "sampler" : separate || testRenderer === "Direct3D"
+        ? "texture2D" : "sampler2D"
+      if (!b?.variables?.some(v => v.type === type && v.binding >= 0))
+        throw new Error("Missing " + type + " for " + JSON.stringify(b))
+      if (b.status !== "Bound" || b.bindingType !== input.bindingType ||
           b.textureId !== input.textureId || b.samplerId !== (input.samplerId || 0) ||
           b.samplerUsed !== (input.name !== "pixels"))
         throw new Error("Unexpected binding " + JSON.stringify(b))

@@ -157,21 +157,28 @@ std::pair<uint32_t, uint32_t> PipelineBase::getBufferBindingOffsetSize(
 
 bool PipelineBase::applyBufferMemberBindings(std::span<std::byte> bufferData,
     const SpvReflectBlockVariable &block, uint32_t arrayElement,
-    const Reflection &reflection, ScriptEngine &scriptEngine)
+    const Reflection &reflection, ScriptEngine &scriptEngine,
+    int set, int slot)
 {
     const auto members = reflection.uniformBlockMembers(block, arrayElement);
     const auto &uniforms = mBindings.uniforms;
     auto memberSet = false;
     for (const auto &member : members) {
         auto bound = false;
-        const auto apply = [&](const UniformBinding &binding, ElementRange range) {
+        const auto inspect = [&](const QString &key, ElementRange range) {
+            if (auto call = InspectedCall::current)
+                call->addMember(key, reflection, set, slot, member, range.first, range.count);
+        };
+        const auto apply = [&](const auto &it, ElementRange range) {
+            const auto &binding = *it;
+            inspect(it.key(), range);
             writeUniform(bufferData, member, binding, range, scriptEngine);
             useBinding(binding.bindingItemId);
             bound = true;
         };
 
         if (const auto it = uniforms.find(member.name); it != uniforms.end())
-            apply(*it, { 0, member.arraySize });
+            apply(it, { 0, member.arraySize });
 
         // Apply indexed overrides after the whole array, in map order.
         if (!member.dimensions.empty()) {
@@ -180,11 +187,13 @@ bool PipelineBase::applyBufferMemberBindings(std::span<std::byte> bufferData,
                 it != uniforms.end() && it.key().startsWith(prefix); ++it) {
                 const auto suffix = QStringView(it.key()).mid(member.name.size());
                 if (const auto range = arrayRange(member, suffix))
-                    apply(*it, *range);
+                    apply(it, *range);
             }
         }
-        if (!bound)
+        if (!bound) {
+            inspect(member.name, { 0, member.arraySize });
             mMessages.insert(mItemId, MessageType::UniformNotSet, member.name);
+        }
         memberSet |= bound;
     }
     return members.empty() || memberSet

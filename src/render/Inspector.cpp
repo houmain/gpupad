@@ -99,16 +99,17 @@ namespace {
         return result;
     }
 
-    QString missingBindingType(MessageType type)
+    std::optional<Type> missingBindingType(MessageType type)
     {
         switch (type) {
-        case MessageType::UniformNotSet:    return "Uniform";
+        case MessageType::UniformNotSet:    return Type::Uniform;
         case MessageType::TextureSamplerNotSet:
-        case MessageType::TextureNotSet:    return "Texture";
-        case MessageType::SamplerNotSet:    return "Sampler";
-        case MessageType::BufferNotSet:     return "Buffer";
-        case MessageType::ImageNotSet:      return "Image";
-        case MessageType::SubroutineNotSet: return "Subroutine";
+        case MessageType::TextureNotSet:    return Type::Texture;
+        case MessageType::SamplerNotSet:    return Type::Sampler;
+        case MessageType::BufferNotSet:     return Type::Buffer;
+        case MessageType::ImageNotSet:      return Type::Image;
+        case MessageType::SubroutineNotSet: return Type::Subroutine;
+        case MessageType::AccelerationStructureNotAssigned: return Type::AccelerationStructure;
         default:                            return {};
         }
     }
@@ -143,6 +144,7 @@ InspectedCall &InspectorSnapshot::append(const SessionModel &model,
                     shader && !shader->fileName.isEmpty())
                     files.insert(shader->fileName);
     }
+    result.linked = model.sessionItem().renderer == Session::Renderer::OpenGL;
     result.programInterface = interfaces.value(result.programId());
     return result;
 }
@@ -301,7 +303,7 @@ void InspectedCall::setDrawParameters(double first, double count,
     setParameter(CallParameter::DrawCount, drawCount);
 }
 
-void InspectedCall::addReflection(const Reflection &reflection, bool linked)
+void InspectedCall::addReflection(const Reflection &reflection)
 {
     if (!reflection)
         return;
@@ -312,6 +314,80 @@ void InspectedCall::addReflection(const Reflection &reflection, bool linked)
         stage["stage"] = "Linked";
     stages.append(stage);
     programInterface["stages"] = stages;
+}
+
+QJsonObject InspectedCall::Variable::toJson() const
+{
+    auto result = QJsonObject{ { "stage", stage } };
+    if (!type.isEmpty())
+        result["type"] = type;
+    if (binding >= 0)
+        result["binding"] = binding;
+    if (set >= 0)
+        result["set"] = set;
+    if (location >= 0)
+        result["location"] = location;
+    if (dataType)
+        result["dataType"] = dataType;
+    if (arraySize > 1)
+        result["arraySize"] = arraySize;
+    if (offset >= 0)
+        result["offset"] = offset;
+    if (arrayStride)
+        result["arrayStride"] = arrayStride;
+    if (matrixStride) {
+        result["matrixStride"] = matrixStride;
+        result["rowMajor"] = rowMajor;
+    }
+    return result;
+}
+
+void InspectedCall::addVariable(Type type, const QString &key, Variable variable)
+{
+    auto &list = variables[{ category(type), key }];
+    // OpenGL exposes both the array and each element as standalone uniforms.
+    if (variable.location >= 0)
+        for (const auto &v : std::as_const(list))
+            if (v.location <= variable.location && variable.location < v.location + v.arraySize)
+                return;
+    if (!list.contains(variable))
+        list.append(std::move(variable));
+}
+
+void InspectedCall::addDescriptor(Type type, const QString &key,
+    const Reflection &reflection, const SpvReflectDescriptorBinding &desc, int element)
+{
+    auto variable = Variable{
+        .stage = linked ? QStringLiteral("Linked") : getReflectionStage(reflection),
+        .binding = static_cast<int>(desc.binding) + element,
+        .set = linked ? -1 : static_cast<int>(desc.set),
+    };
+    if (type == Type::AccelerationStructure)
+        variable.type = QStringLiteral("accelerationStructure");
+    else if (type == Type::Buffer) {
+        variable.type = getBufferBlockTypeName(desc.block);
+        if (variable.type.isEmpty())
+            variable.type = QString::fromUtf8(desc.type_description->type_name);
+    } else
+        variable.type = getReflectionType(desc);
+    addVariable(type, key, std::move(variable));
+}
+
+void InspectedCall::addMember(const QString &key, const Reflection &reflection,
+    int set, int slot, const UniformBlockMember &member,
+    int first, int count)
+{
+    addVariable(Type::Uniform, key, {
+        .stage = linked ? QStringLiteral("Linked") : getReflectionStage(reflection),
+        .type = getReflectionType(*member.description),
+        .binding = slot,
+        .set = linked ? -1 : set,
+        .arraySize = count,
+        .offset = member.offset + first * member.arrayStride,
+        .arrayStride = member.arrayStride,
+        .matrixStride = member.columns > 1 ? std::max(member.rowStride, member.columnStride) : 0,
+        .rowMajor = member.rowStride > member.columnStride,
+    });
 }
 
 void InspectorSnapshot::captureBindings(InspectedCall &call,
@@ -401,8 +477,16 @@ QJsonArray InspectedCall::bindings() const
     for (const auto &use : effectiveBindings)
         effective.insert(use.id, use.status);
 
-    using Key = std::pair<Type, QString>;
-    auto history = QMap<Key, QList<const InspectedBinding *>>();
+    const auto attachVariables = [&](QJsonObject &entry, const BindingKey &key) {
+        const auto it = variables.constFind(key);
+        if (it == variables.cend())
+            return;
+        auto list = QJsonArray();
+        for (const auto &variable : *it)
+            list.append(variable.toJson());
+        entry["variables"] = list;
+    };
+    auto history = QMap<BindingKey, QList<const InspectedBinding *>>();
     for (const auto &source : bindingSources)
         for (const auto &entry : source) {
             // Invalid set references with the same label remain distinct.
@@ -411,7 +495,7 @@ QJsonArray InspectedCall::bindings() const
             else
                 history[{ category(entry.type), entry.name }].append(&entry);
         }
-    for (const auto &entries : std::as_const(history)) {
+    for (const auto &[key, entries] : std::as_const(history).asKeyValueRange()) {
         // The same binding can be reached through multiple set references.
         auto index = entries.size() - 1;
         for (auto i = entries.size(); i > 0; --i)
@@ -421,6 +505,7 @@ QJsonArray InspectedCall::bindings() const
             }
         const auto &winner = *entries.at(index);
         auto entry = winner.toJson();
+        attachVariables(entry, key);
         if (auto it = textureViews.constFind(winner.id); it != textureViews.cend()) {
             entry["baseLevel"] = it->baseLevel;
             entry["levelCount"] = it->levelCount;
@@ -434,6 +519,8 @@ QJsonArray InspectedCall::bindings() const
         case BindingUse::Additional: entry["status"] = "Additional"; break;
         case BindingUse::Invalid:    entry["status"] = "Invalid"; break;
         }
+        if (missingBindings.contains(key))
+            entry["status"] = "Invalid";
         if (entries.size() > 1) {
             auto overridden = QJsonArray();
             for (auto i = 0; i < entries.size(); ++i)
@@ -444,21 +531,13 @@ QJsonArray InspectedCall::bindings() const
         result.append(entry);
     }
 
-    for (const auto &[name, type] : missingBindings) {
-        auto i = 0;
-        for (; i < result.size(); ++i) {
-            auto binding = result.at(i).toObject();
-            if (binding["name"] == name && binding["bindingType"] == type) {
-                if (binding.contains("bindingId")) {
-                    binding["status"] = "Invalid";
-                    result[i] = binding;
-                }
-                break;
-            }
-        }
-        if (i == result.size())
-            result.append(QJsonObject{ { "name", name },
-                { "bindingType", type }, { "status", "Missing" } });
+    for (const auto &key : missingBindings) {
+        if (history.contains(key))
+            continue;
+        auto entry = QJsonObject{ { "name", key.second },
+            { "bindingType", enumName(key.first) }, { "status", "Missing" } };
+        attachVariables(entry, key);
+        result.append(entry);
     }
     return result;
 }
@@ -477,8 +556,9 @@ void InspectedCall::addMessage(const Message &message)
     if (getMessageSeverity(message) == MessageSeverity::Error)
         status = "Failed";
     const auto type = missingBindingType(message.type);
-    if (!type.isEmpty())
-        missingBindings.append({ message.text, type });
+    if (type && !message.text.isEmpty()
+        && !missingBindings.contains({ *type, message.text }))
+        missingBindings.append({ *type, message.text });
 }
 
 void InspectorSnapshot::finish()

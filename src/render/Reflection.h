@@ -9,6 +9,7 @@
 struct UniformBlockMember
 {
     QString name;
+    const SpvReflectTypeDescription *description;
     Field::DataType type;
     int offset;
     int rows;
@@ -146,6 +147,9 @@ QString getBufferBlockTypeName(const SpvReflectBlockVariable &block);
 void restoreHlslMatrix(SpvReflectNumericTraits &numeric,
     SpvReflectDecorationFlags &flags);
 
+QString getReflectionStage(const Reflection &reflection);
+QString getReflectionType(const SpvReflectDescriptorBinding &binding);
+QString getReflectionType(const SpvReflectTypeDescription &type);
 QString getJsonString(const Reflection &reflection);
 
 inline uint32_t alignUp(uint32_t offset, uint32_t align)

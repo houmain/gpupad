@@ -65,7 +65,13 @@ app.session.insert({
 })
 inspector.updated.connect(() => {
   const values = new Uint32Array(output.getData())
-  if (values.join() !== "101,202,303,404")
+  const bindings = inspector.calls[0].bindings
+  const scale = bindings.find(b => b.name === "Camera.scale").variables
+  const bias = bindings.find(b => b.name === "Camera.bias").variables
+  if (scale.length !== 1 || scale[0].stage !== "RayGeneration" || scale[0].offset !== 0 ||
+      bias.length !== 1 || bias[0].stage !== "RayMiss" || bias[0].offset !== 4)
+    console.error("Unexpected shared constant reflection " + JSON.stringify(bindings))
+  else if (values.join() !== "101,202,303,404")
     console.error("Unexpected shared constants " + values.join())
   else
     console.log("Ray constants passed")

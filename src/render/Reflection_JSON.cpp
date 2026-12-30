@@ -305,6 +305,9 @@ namespace {
         auto json = binding.block.type_description
             ? getJson(binding.block)
             : getJson(*binding.type_description);
+        if (binding.descriptor_type == SPV_REFLECT_DESCRIPTOR_TYPE_SAMPLED_IMAGE
+            || binding.descriptor_type == SPV_REFLECT_DESCRIPTOR_TYPE_SAMPLER)
+            json["type"] = getReflectionType(binding);
         if (binding.name && *binding.name)
             json["name"] = binding.name;
         if (!static_cast<bool>(binding.accessed))
@@ -380,6 +383,27 @@ namespace {
     }
 
 } // namespace
+
+QString getReflectionStage(const Reflection &reflection)
+{
+    return QString::fromLatin1(getStageName(reflection->shader_stage));
+}
+
+QString getReflectionType(const SpvReflectDescriptorBinding &binding)
+{
+    if (binding.descriptor_type == SPV_REFLECT_DESCRIPTOR_TYPE_SAMPLER)
+        return QStringLiteral("sampler");
+    if (binding.descriptor_type == SPV_REFLECT_DESCRIPTOR_TYPE_SAMPLED_IMAGE) {
+        const auto type = getTypeDesc(*binding.type_description);
+        return QStringLiteral("%1texture%2").arg(type.prefix, type.dims);
+    }
+    return getItemTypeName(*binding.type_description);
+}
+
+QString getReflectionType(const SpvReflectTypeDescription &type)
+{
+    return getItemTypeName(type);
+}
 
 QString getJsonString(const Reflection &reflection)
 {
