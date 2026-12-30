@@ -121,6 +121,18 @@ SynchronizeLogic::SynchronizeLogic(QObject *parent)
     });
     connect(&Singletons::fileCache(), &FileCache::fileChanged, this,
         &SynchronizeLogic::handleFileChanged);
+    connect(&Singletons::fileCache(), &FileCache::videoFrameChanged, this,
+        [this](const QString &fileName) {
+            if (mEvaluationMode != EvaluationMode::Automatic || !mRenderSession)
+                return;
+            const auto used = mRenderSession->usedItems();
+            mModel.forEachItem<Texture>([&](const Texture &texture) {
+                if (texture.sourceType == Texture::SourceType::Video
+                    && texture.fileName == fileName
+                    && (mRenderSession->updating() || used.contains(texture.id)))
+                    triggerAutomaticEvaluation();
+            });
+        });
     connect(&Singletons::editorManager(), &EditorManager::editorRenamed, this,
         &SynchronizeLogic::handleEditorFileRenamed);
     connect(&Singletons::editorManager(), &EditorManager::viewportSizeChanged,

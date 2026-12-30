@@ -25,12 +25,14 @@ struct MediaSource
     }
     MediaSource(QString fileName, Texture::SourceType type,
         Texture::Target target, QSize resolution)
-        : fileName(fileName)
-        , type(type)
-        , target(type != Texture::SourceType::NoSource ? target : Texture::Target::Target2D)
-        , width(type != Texture::SourceType::NoSource ? std::max(resolution.width(), 1) : 0)
-        , height(type != Texture::SourceType::NoSource ? 1 : 0)
+        : MediaSource(fileName, type)
     {
+        // Only audio decoding depends on the destination texture.
+        if (isAudioSource(type)) {
+            this->target = target;
+            width = std::max(resolution.width(), 1);
+            height = 1;
+        }
     }
 
     QSize resolution() const { return QSize(width, height); }

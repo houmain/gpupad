@@ -21,6 +21,9 @@ namespace {
             || FileDialog::isEmptyOrUntitled(texture.fileName))
             return std::nullopt;
 
+        if (texture.sourceType == Texture::SourceType::Video)
+            return MediaSource{ texture.fileName, texture.sourceType };
+
         const auto width = std::max(1,
             Singletons::defaultScriptEngine().evaluateInt(texture.width,
                 texture.id));

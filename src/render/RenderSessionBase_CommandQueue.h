@@ -499,7 +499,8 @@ void RenderSessionBase::finishCommandQueue(CommandQueue &commandQueue) noexcept
             texture.finishDownload();
             if (!texture.data().isNull())
                 mMediaFrameWriter->writeTexture(texture.data());
-        } else if (!recording() && texture.deviceCopyModified()) {
+        } else if (!recording() && texture.deviceCopyModified()
+            && texture.sourceType() == Texture::SourceType::NoSource) {
             synchronizeLogic.handleTextureDeviceDataChanged(texture.itemId(),
                 texture.data(), texture.shareHandle(), texture.samples());
         }

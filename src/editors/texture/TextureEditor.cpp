@@ -397,10 +397,11 @@ void TextureEditor::replace(TextureData texture, bool emitFileChanged)
     if (mTexture.width() == width && mTexture.height() == height)
         mZoomToFit = true;
 
-    if (emitFileChanged || !FileDialog::isEmptyOrUntitled(mFileName))
-        setModified(true);
-
-    Singletons::fileCache().handleEditorFileChanged(mFileName, emitFileChanged);
+    if (!FileDialog::isMediaFileName(mFileName)) {
+        if (emitFileChanged || !FileDialog::isEmptyOrUntitled(mFileName))
+            setModified(true);
+        Singletons::fileCache().handleEditorFileChanged(mFileName, emitFileChanged);
+    }
 
     if (qApp->focusWidget() == this)
         updateEditorToolBar();

@@ -31,7 +31,7 @@ namespace {
     };
     const auto VideoFileExtensions = std::initializer_list<const char *>{
 #if defined(MULTIMEDIA_ENABLED)
-        "mp4", "webm", "mkv", "ogv", "mpg", "wmv", "mov", "avi"
+        "mp4", "webm", "mkv", "ogv", "mpg", "wmv", "mov", "avi", "y4m"
 #endif
     };
     const auto CameraFileExtensions = std::initializer_list<const char *>{

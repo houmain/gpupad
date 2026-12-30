@@ -215,7 +215,7 @@ void TextureBase::reload(bool forWriting)
             MediaSource{ mFileName, mSourceType, mTarget, resolution },
             &fileData)) {
         // check if cache still matches the file before conversion
-        if (!mFileData.isSharedWith(fileData)) {
+        if (!fileData.isNull() && !mFileData.isSharedWith(fileData)) {
             mFileData = fileData;
             // The editor can publish our own CPU copy after a GPU write.
             // Reorienting it would upload stale pixels over the current result.

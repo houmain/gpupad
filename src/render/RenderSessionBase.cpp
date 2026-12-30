@@ -364,6 +364,7 @@ void RenderSessionBase::configured()
 void RenderSessionBase::finish()
 {
     Q_ASSERT(onMainThread());
+    Singletons::fileCache().releaseVideoFrames();
 
     if (mEvaluationType == EvaluationType::Reset) {
         mLastResetMessages.clear();

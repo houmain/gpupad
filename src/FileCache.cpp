@@ -453,30 +453,43 @@ bool FileCache::getTexture(const MediaSource &source,
     Q_ASSERT(isNativeCanonicalFilePath(source.fileName));
     QMutexLocker lock(&mMutex);
 
-    if (const auto it = mTextures.find(source); it != mTextures.end()) {
-        *texture = it->second;
-        return true;
-    }
-
     const auto &fileName = source.fileName;
-    addFileSystemWatch(fileName);
-    if (source.type != Texture::SourceType::NoSource
-        && !FileDialog::isEmptyOrUntitled(fileName)) {
-        auto item = Texture();
-        item.sourceType = source.type;
-        initializeTextureSource(item);
-        texture->create(source.target, item.format, source.width, source.height,
-            1, 1);
-        texture->clear();
-        mTextures.emplace(source, *texture);
-        Q_EMIT mediaRequested(source);
-        return true;
+    auto it = mTextures.find(source);
+    if (it == mTextures.end()) {
+        addFileSystemWatch(fileName);
+        auto data = TextureData{};
+        if (source.type != Texture::SourceType::NoSource
+            && !FileDialog::isEmptyOrUntitled(fileName)) {
+            // Video dimensions are unknown until the first decoded frame.
+            if (isAudioSource(source.type)) {
+                auto item = Texture();
+                item.sourceType = source.type;
+                initializeTextureSource(item);
+                data.create(source.target, item.format, source.width,
+                    source.height, 1, 1);
+                data.clear();
+            }
+            Q_EMIT mediaRequested(source);
+        } else if (!loadTexture(fileName, &data)) {
+            return false;
+        }
+        it = mTextures.emplace(source, std::move(data)).first;
     }
 
-    if (!loadTexture(fileName, texture))
-        return false;
-    mTextures.emplace(source, *texture);
+    // A decoded frame can arrive between GenerateMipmaps and a draw.
+    // Keep the first frame read by the renderer until the evaluation ends.
+    if (source.type == Texture::SourceType::Video && !onMainThread())
+        *texture = mRenderVideoFrames.try_emplace(fileName, it->second)
+                       .first->second;
+    else
+        *texture = it->second;
     return true;
+}
+
+void FileCache::releaseVideoFrames()
+{
+    QMutexLocker lock(&mMutex);
+    mRenderVideoFrames.clear();
 }
 
 void FileCache::updateSource(const QString &fileName, QString source)
@@ -751,6 +764,7 @@ void FileCache::handleMediaTextureLoaded(MediaSource source,
     Q_ASSERT(onMainThread());
     Q_ASSERT(!texture.isNull());
     const auto fileName = source.fileName;
+    const auto video = source.type == Texture::SourceType::Video;
     QMutexLocker lock(&mMutex);
     mTextures[std::move(source)] = std::move(texture);
     lock.unlock();
@@ -758,7 +772,8 @@ void FileCache::handleMediaTextureLoaded(MediaSource source,
     if (auto editor = Singletons::editorManager().getEditor(fileName))
         editor->load();
 
-    Q_EMIT fileChanged(fileName);
+    if (video)
+        Q_EMIT videoFrameChanged(fileName);
 }
 
 void FileCache::handleBinaryReloaded(const QString &fileName, QByteArray binary)

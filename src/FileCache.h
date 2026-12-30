@@ -44,9 +44,11 @@ public:
     void handleEditorSave(const QString &fileName);
     void setSessionFileWatch(const QString &fileName);
     void synchronizeEditors();
+    void releaseVideoFrames();
 
 Q_SIGNALS:
     void fileChanged(const QString &fileName);
+    void videoFrameChanged(const QString &fileName);
     void mediaRequested(MediaSource source) const;
     void reloadSource(const QString &fileName, QPrivateSignal);
     void reloadTexture(const QString &fileName, QPrivateSignal);
@@ -81,6 +83,7 @@ private:
     quint64 mInvalidation = 0;
     mutable QMap<QString, QString> mSources;
     mutable std::map<MediaSource, TextureData> mTextures;
+    mutable std::map<QString, TextureData> mRenderVideoFrames;
     mutable QMap<QString, QByteArray> mBinaries;
     mutable QMap<QString, bool> mFileSystemWatchesToAdd;
 
