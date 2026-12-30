@@ -11,8 +11,11 @@ const video = app.session.insert({
   type: "Texture", fileName, sourceType: "Video", format: "RGBA8_UNorm",
   width: "16", height: "16", levels: "0",
 })
-const editor = video.openEditor()
-if (!editor.close()) throw new Error("Could not close the video editor")
+// Both files must have finished conversion, even if one is referenced twice.
+if (!app.writeBinaryFile("other.y4m", bytes)) throw new Error("Write second video")
+const other = app.session.insert({ type: "Texture", fileName: "other.y4m", sourceType: "Video" })
+app.session.insert({ type: "Texture", fileName, sourceType: "Video" })
+let editor
 const result = app.session.insert({
   type: "Buffer", items: [{ type: "Block", items: [{ type: "Field" }] }],
 })
@@ -34,7 +37,7 @@ app.session.insert({
     { name: "Result", bindingType: "Buffer", bufferId: result.id },
   ],
 })
-let dark = false, light = false, edited = false
+let edited = false
 app.session.trackItems(video.id, false, (item, action) => {
   if (action === "modified") edited = true
 })
@@ -44,10 +47,21 @@ inspector.updated.connect(() => {
     console.error("Video changed during evaluation", base, mip)
     return
   }
-  dark = dark || (base > 0 && base < 0.5)
-  light = light || base > 0.5
+  if (!editor) {
+    const first = new Uint8Array(other.getData())
+    if (inspector.frame !== 0 || !(base > 0 && base < 0.5) ||
+        !(first[0] > 0 && first[0] < 128)) {
+      console.error("Expected two dark frames on the first evaluation", inspector.frame, base, first[0])
+      return
+    }
+    editor = video.openEditor()
+    if (!editor.close()) {
+      console.error("Could not close the video editor")
+      return
+    }
+  }
   if (editor.close()) console.error("Generating mipmaps reopened the video editor")
-  else if (dark && light) console.log("Video frames passed")
+  else if (base > 0.5) console.log("Video frames passed")
   else if (inspector.frame < 100) app.evaluate()
   else console.error("Video did not advance", base)
 })

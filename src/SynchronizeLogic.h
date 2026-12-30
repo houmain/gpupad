@@ -127,7 +127,7 @@ private:
     void updateBinaryEditor(const Buffer &buffer, BinaryEditor &editor);
     void handleEvaluateTimout();
     void evaluate(EvaluationType evaluationType);
-    bool waitForAudioSources(EvaluationType &evaluationType);
+    void waitForMediaSources(EvaluationType &evaluationType);
     void handlePreparingEvaluation(bool &itemsChanged, EvaluationType &type);
     void handleEvaluated();
     void processSource();
@@ -148,7 +148,7 @@ private:
 
     QTimer *mEvaluationTimer{};
     EvaluationType mPendingEvaluationType{};
-    bool mWaitingForAudioSources{};
+    bool mWaitingForMediaSources{};
     EvaluationMode mEvaluationMode{};
     bool mRenderSessionInvalidated{};
     QSet<ItemId> mModifiedItems;

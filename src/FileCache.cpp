@@ -766,7 +766,8 @@ void FileCache::handleMediaTextureLoaded(MediaSource source,
     const auto fileName = source.fileName;
     const auto video = source.type == Texture::SourceType::Video;
     QMutexLocker lock(&mMutex);
-    mTextures[std::move(source)] = std::move(texture);
+    if (mTextures.insert_or_assign(std::move(source), std::move(texture)).second)
+        addFileSystemWatch(fileName);
     lock.unlock();
 
     if (auto editor = Singletons::editorManager().getEditor(fileName))

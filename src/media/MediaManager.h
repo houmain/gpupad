@@ -3,6 +3,7 @@
 #include "MediaSource.h"
 #include <QByteArray>
 #include <QObject>
+#include <QSet>
 #include <cstdint>
 #include <map>
 #include <chrono>
@@ -22,26 +23,24 @@ public:
 
     void unloadAll();
     void unloadFile(const QString &fileName);
-    void unloadFiles(std::function<bool(const QString &)> predicate);
     void seek(double time);
     void pause();
     void handleMediaRequested(MediaSource source);
-    bool prepareAudioSources(bool itemsChanged);
+    bool prepareMediaSources(bool itemsChanged);
     void prepareAudioFrame(uint64_t sampleBase);
     QByteArray audioSamples(const MediaSource &source, uint64_t sampleBase,
         int frameCount) const;
     bool hasAudio() const;
 
 Q_SIGNALS:
-    void audioSourcesReady();
+    void mediaSourcesReady();
 
 private:
-    void handleStreamReady(MediaStream *mediaStream);
+    void handleStreamReady(MediaStream *stream);
     MediaStream *addMediaStreamOnce(MediaSource source);
-    void removeUnusedMediaStreams();
-    bool areAudioSourcesReady() const;
     void seekToTargetTime();
 
+    QSet<MediaStream *> mPendingSources;
     std::map<MediaSource, std::unique_ptr<MediaStream>> mMediaStreams;
     std::map<std::pair<QString, int>, std::shared_ptr<DecodedAudio>> mDecodedAudio;
     std::chrono::milliseconds mTargetTime{ };

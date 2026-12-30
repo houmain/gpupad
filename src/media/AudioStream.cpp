@@ -20,7 +20,7 @@ void AudioStream::setDecodedAudio(std::shared_ptr<DecodedAudio> audio)
     if (mDecodedAudio)
         disconnect(mDecodedAudio.get(), nullptr, this, nullptr);
     mDecodedAudio = std::move(audio);
-    setReady(false);
+    startLoading();
     connect(mDecodedAudio.get(), &DecodedAudio::finished, this,
         [this] { publishFrame(0); });
     if (mDecodedAudio->isFinished())

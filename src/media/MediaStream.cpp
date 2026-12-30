@@ -16,9 +16,17 @@ MediaStream::MediaStream(MediaSource source, QObject *parent)
 void MediaStream::presentFrame(const QVideoFrame &frame)
 {
     Q_ASSERT(onMainThread());
-    setSize(frame.width(), frame.height());
-    if (mCurrentFrame == frame)
+    if (!frame.isValid() || mCurrentFrame == frame)
         return;
+    if (!hasFrame() && !isReady()) {
+        // The decoder delivers a frame before the background loader has
+        // converted it into a texture that can be sampled.
+        mFirstFrame = connect(&Singletons::fileCache(),
+            &FileCache::videoFrameChanged, this, [this](const QString &fileName) {
+                if (fileName == mSource.fileName)
+                    finishLoading();
+            });
+    }
     mCurrentFrame = frame;
     Singletons::fileCache().updateMediaTexture(mSource, frame);
 }
@@ -27,33 +35,16 @@ void MediaStream::presentTexture(TextureData texture)
 {
     Q_ASSERT(onMainThread());
     Q_ASSERT(!texture.isNull());
-    setSize(texture.width(), texture.height());
     Singletons::fileCache().updateMediaTexture(mSource, std::move(texture));
+    finishLoading();
 }
 
 void MediaStream::finishLoading()
 {
-    setReady(true);
-}
-
-void MediaStream::setReady(bool ready)
-{
-    if (!ready) {
-        mWidth = 0;
-        mHeight = 0;
-        mCurrentFrame = { };
-    }
-    if (std::exchange(mReady, ready) != ready)
-        Q_EMIT readyChanged();
-}
-
-void MediaStream::setSize(int width, int height)
-{
-    if (!mWidth) {
-        mWidth = width;
-        mHeight = height;
-    }
-    finishLoading();
+    if (std::exchange(mReady, true))
+        return;
+    disconnect(mFirstFrame);
+    Q_EMIT loadingFinished();
 }
 
 #endif // defined(MULTIMEDIA_ENABLED)

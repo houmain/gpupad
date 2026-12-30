@@ -17,27 +17,23 @@ public:
 
     const MediaSource &source() const { return mSource; }
     const QString &fileName() const { return mSource.fileName; }
-    int width() const { return mWidth; }
-    int height() const { return mHeight; }
     bool isReady() const { return mReady; }
     virtual void seek(std::chrono::milliseconds targetTime) = 0;
 
 Q_SIGNALS:
-    void readyChanged();
+    void loadingFinished();
 
 protected:
+    bool hasFrame() const { return mCurrentFrame.isValid(); }
     void presentFrame(const QVideoFrame &frame);
     void presentTexture(TextureData texture);
     void finishLoading();
-    void setReady(bool ready);
+    void startLoading() { mReady = false; }
 
 private:
-    void setSize(int width, int height);
-
     MediaSource mSource;
-    int mWidth{ };
-    int mHeight{ };
     QVideoFrame mCurrentFrame;
+    QMetaObject::Connection mFirstFrame;
     bool mReady{ };
 };
 

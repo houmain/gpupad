@@ -13,6 +13,7 @@
 #include "scripting/ScriptEngine.h"
 #include "session/SessionModel.h"
 #include <algorithm>
+#include <set>
 
 namespace {
     std::optional<MediaSource> getMediaSource(const Texture &texture)
@@ -59,18 +60,6 @@ void MediaManager::unloadFile(const QString &fileName)
         [&](const auto &entry) { return entry.first.first == fileName; });
 }
 
-void MediaManager::unloadFiles(std::function<bool(const QString &)> predicate)
-{
-    for (auto it = mMediaStreams.begin(); it != mMediaStreams.end();)
-        if (predicate(it->first.fileName)) {
-            it = mMediaStreams.erase(it);
-        } else {
-            ++it;
-        }
-    std::erase_if(mDecodedAudio,
-        [&](const auto &entry) { return predicate(entry.first.first); });
-}
-
 MediaStream *MediaManager::addMediaStreamOnce(MediaSource source)
 {
     Q_ASSERT(onMainThread());
@@ -88,11 +77,10 @@ MediaStream *MediaManager::addMediaStreamOnce(MediaSource source)
     } else {
         mediaStream = std::make_unique<VideoPlayer>(source);
     }
-    connect(mediaStream.get(), &MediaStream::readyChanged, this,
-        [this, mediaStream = mediaStream.get()] {
-            if (mediaStream->isReady())
-                handleStreamReady(mediaStream);
-        });
+    auto stream = mediaStream.get();
+    const auto finished = [this, stream] { handleStreamReady(stream); };
+    connect(stream, &MediaStream::loadingFinished, this, finished);
+    connect(stream, &QObject::destroyed, this, finished);
 
     mediaStream->seek(mTargetTime);
 
@@ -105,52 +93,47 @@ void MediaManager::handleMediaRequested(MediaSource source)
     addMediaStreamOnce(source);
 }
 
-bool MediaManager::prepareAudioSources(bool itemsChanged)
+bool MediaManager::prepareMediaSources(bool itemsChanged)
 {
     Q_ASSERT(onMainThread());
     const auto &session = Singletons::sessionModel();
     const auto sampleRate = std::max(1, session.sessionItem().audioSampleRate);
+    auto used = std::set<MediaSource>();
     mHasAudio = false;
     session.forEachItem<Texture>([&](const Texture &texture) {
-        if (!isAudioSource(texture.sourceType))
-            return;
         const auto source = getMediaSource(texture);
         if (!source)
             return;
-        mHasAudio = true;
-        auto stream = qobject_cast<AudioStream *>(addMediaStreamOnce(*source));
-        if (!stream)
+        if (itemsChanged && !used.insert(*source).second)
             return;
-        auto &audio = mDecodedAudio[{ source->fileName, sampleRate }];
-        if (!audio)
-            audio =
-                std::make_shared<DecodedAudio>(source->fileName, sampleRate);
-        stream->setDecodedAudio(audio);
-    });
-    if (itemsChanged)
-        removeUnusedMediaStreams();
-    return areAudioSourcesReady();
-}
+        if (source->type == Texture::SourceType::Video
+            && FileDialog::isCameraFileName(source->fileName))
+            return;
 
-void MediaManager::removeUnusedMediaStreams()
-{
-    std::erase_if(mMediaStreams, [&](const auto &entry) {
-        const auto &source = entry.first;
-        if (source.type == Texture::SourceType::Video
-            && Singletons::editorManager().getTextureEditor(source.fileName))
-            return false;
-        auto used = false;
-        Singletons::sessionModel().forEachItem<Texture>(
-            [&](const Texture &texture) {
-                if (texture.fileName == source.fileName)
-                    if (texture.sourceType == source.type)
-                        used = (getMediaSource(texture) == source);
-            });
-        if (used)
-            return false;
-        Singletons::fileCache().invalidateMedia(source);
-        return true;
+        auto stream = addMediaStreamOnce(*source);
+        if (auto audioStream = qobject_cast<AudioStream *>(stream)) {
+            mHasAudio = true;
+            auto &audio = mDecodedAudio[{ source->fileName, sampleRate }];
+            if (!audio)
+                audio = std::make_shared<DecodedAudio>(source->fileName, sampleRate);
+            audioStream->setDecodedAudio(audio);
+        }
+        if (!stream->isReady())
+            mPendingSources.insert(stream);
     });
+    if (itemsChanged) {
+        std::erase_if(mMediaStreams, [&](const auto &entry) {
+            const auto &source = entry.first;
+            if (used.contains(source) || (source.type == Texture::SourceType::Video
+                    && Singletons::editorManager().getTextureEditor(source.fileName)))
+                return false;
+            Singletons::fileCache().invalidateMedia(source);
+            return true;
+        });
+        std::erase_if(mDecodedAudio,
+            [](const auto &entry) { return entry.second.use_count() == 1; });
+    }
+    return mPendingSources.isEmpty();
 }
 
 void MediaManager::prepareAudioFrame(uint64_t sampleBase)
@@ -165,21 +148,11 @@ void MediaManager::prepareAudioFrame(uint64_t sampleBase)
     }
 }
 
-void MediaManager::handleStreamReady(MediaStream *mediaStream)
+void MediaManager::handleStreamReady(MediaStream *stream)
 {
-    Q_ASSERT(onMainThread() && mediaStream);
-    const auto it = mMediaStreams.find(mediaStream->source());
-    if (it == mMediaStreams.end() || it->second.get() != mediaStream)
-        return;
-
-    Singletons::fileCache().invalidateMedia(mediaStream->source());
-    const auto audioSource = isAudioSource(it->first.type);
-    if (!mediaStream->width()) {
-        it->second.release()->deleteLater();
-        mMediaStreams.erase(it);
-    }
-    if (audioSource && areAudioSourcesReady())
-        Q_EMIT audioSourcesReady();
+    Q_ASSERT(onMainThread());
+    if (mPendingSources.remove(stream) && mPendingSources.isEmpty())
+        Q_EMIT mediaSourcesReady();
 }
 
 void MediaManager::seekToTargetTime()
@@ -224,15 +197,6 @@ bool MediaManager::hasAudio() const
     return mHasAudio;
 }
 
-bool MediaManager::areAudioSourcesReady() const
-{
-    Q_ASSERT(onMainThread());
-    return std::none_of(mMediaStreams.begin(), mMediaStreams.end(),
-        [](const auto &entry) {
-            return isAudioSource(entry.first.type) && !entry.second->isReady();
-        });
-}
-
 #else // !defined(MULTIMEDIA_ENABLED)
 
 class MediaStream
@@ -241,11 +205,8 @@ class MediaStream
 
 void MediaManager::unloadAll() { }
 void MediaManager::unloadFile(const QString &fileName) { }
-void MediaManager::unloadFiles(std::function<bool(const QString &)> predicate)
-{
-}
 void MediaManager::handleMediaRequested(MediaSource) { }
-bool MediaManager::prepareAudioSources(bool itemsChanged)
+bool MediaManager::prepareMediaSources(bool itemsChanged)
 {
     return true;
 }

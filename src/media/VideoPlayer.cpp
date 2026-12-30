@@ -4,6 +4,7 @@
 #  include "TextureData.h"
 #  include "FileDialog.h"
 #  include <QVideoSink>
+#  include <QTimer>
 
 namespace {
     const auto MaxQueuedFrames = 4;
@@ -25,26 +26,35 @@ VideoPlayer::VideoPlayer(MediaSource source, QObject *parent)
     : MediaStream(source, parent)
 {
     mPlayer = new QMediaPlayer(this);
-    mSink = new QVideoSink();
+    mSink = new QVideoSink(this);
     connect(mPlayer, &QMediaPlayer::mediaStatusChanged, this,
         &VideoPlayer::handleStatusChanged);
     connect(mSink, &QVideoSink::videoFrameChanged, this,
         &VideoPlayer::handleFrameDecoded);
-    mPlayer->setSource(QUrl::fromLocalFile(source.fileName));
+    connect(mPlayer, &QMediaPlayer::errorOccurred, this,
+        [this] { finishLoading(); });
     mPlayer->setLoops(QMediaPlayer::Once);
     mPlayer->setPlaybackRate(DecodeSpeed);
     mPlayer->setVideoSink(mSink);
+    mPlayer->setSource(QUrl::fromLocalFile(source.fileName));
+
+    // Some backends can stall without reporting an error. Allow a late
+    // frame to arrive through the normal playback path.
+    QTimer::singleShot(std::chrono::seconds(5), this,
+        [this] { finishLoading(); });
 }
 
 void VideoPlayer::handleStatusChanged(QMediaPlayer::MediaStatus status)
 {
     if (status == QMediaPlayer::InvalidMedia) {
-        mPlayer->deleteLater();
-        mPlayer = nullptr;
         finishLoading();
     } else if (status == QMediaPlayer::LoadedMedia) {
+        if (!mPlayer->hasVideo())
+            return finishLoading();
         mPlayer->play();
     } else if (status == QMediaPlayer::EndOfMedia) {
+        if (!hasFrame())
+            return finishLoading();
         mPlayer->setPosition(0);
         ++mLoopCount;
     }
@@ -52,7 +62,7 @@ void VideoPlayer::handleStatusChanged(QMediaPlayer::MediaStatus status)
 
 void VideoPlayer::handleFrameDecoded(QVideoFrame frame)
 {
-    const auto firstFrame = !width();
+    const auto firstFrame = !hasFrame();
     if (firstFrame) {
         mDuration = std::chrono::milliseconds(mPlayer->duration());
 
@@ -102,7 +112,7 @@ void VideoPlayer::seek(std::chrono::milliseconds time)
 
 void VideoPlayer::updateTargetTime()
 {
-    if (!mPlayer || !mDuration.count())
+    if (!mDuration.count())
         return;
     const auto time = mTargetTime;
 

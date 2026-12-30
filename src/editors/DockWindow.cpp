@@ -13,8 +13,11 @@
 QDockWidget *getTabBarDock(QTabBar *tabBar, int index)
 {
     // source: https://bugreports.qt.io/browse/QTBUG-39489
-    return reinterpret_cast<QDockWidget *>(
+    // A tab can outlive its dock until the next layout update.
+    auto dock = reinterpret_cast<QDockWidget *>(
         tabBar->tabData(index).toULongLong());
+    auto parent = tabBar->parentWidget();
+    return parent && parent->children().contains(dock) ? dock : nullptr;
 }
 
 DockWindow::DockWindow(QWidget *parent) : QMainWindow(parent) { }

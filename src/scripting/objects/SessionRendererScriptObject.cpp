@@ -70,17 +70,6 @@ public:
             return;
         }
 
-        auto &mediaManager = Singletons::mediaManager();
-        QObject::connect(&mediaManager, &MediaManager::audioSourcesReady,
-            &mObject, [this] {
-                if (mClosed)
-                    return;
-                mWaitingForAudioSources = false;
-                if (mRequestPending)
-                    startRequest();
-            });
-        mWaitingForAudioSources = !mediaManager.prepareAudioSources(true);
-
         auto &frameWriter = mRenderSession->mediaFrameWriter();
         frameWriter.setRecording(mTextureId);
         QObject::connect(&frameWriter, &MediaFrameWriter::frameReady, &mObject,
@@ -99,24 +88,22 @@ public:
             [this] {
                 QTimer::singleShot(0, &mObject, [this] { rendered(); });
             });
-
     }
 
     ~State()
     {
-        mDestroying = true;
-        cleanup();
+        close();
     }
 
     void requestFrame(const QVariantMap &request)
     {
         if (mClosed)
             return emitError(mObject.tr("The session renderer is finished."));
-        if (mRequestPending || mRendering) {
-            return emitError(
-                mObject.tr("A frame request is already being processed."),
-                false);
-        }
+        if (mRequestPending)
+            return Q_EMIT mObject.frameReady(MediaFrame(
+                mObject.tr("A frame request is already being processed.")));
+        if (!mStartupError.isEmpty())
+            return emitError(mStartupError);
 
         mRequest = {
             .time = request.value("time").toDouble(),
@@ -134,29 +121,27 @@ public:
         }
 
         mRequestPending = true;
-        if (!mWaitingForAudioSources || !mStartupError.isEmpty())
-            startRequest();
+        auto &media = Singletons::mediaManager();
+        if (!mRenderedFrameCount && !media.prepareMediaSources(true)) {
+            QObject::connect(&media, &MediaManager::mediaSourcesReady, &mObject,
+                [this] { startRequest(); },
+                Qt::ConnectionType(Qt::QueuedConnection | Qt::SingleShotConnection));
+            return;
+        }
+        startRequest();
     }
 
     void close()
     {
-        if (mClosed && mCleanedUp)
-            return;
         mClosed = true;
-        mRequestPending = false;
         cleanup();
     }
 
 private:
     void startRequest()
     {
-        if (mClosed || !mRequestPending || mRendering)
+        if (mClosed)
             return;
-        if (!mStartupError.isEmpty())
-            return emitError(mStartupError);
-        if (!mRenderSession)
-            return emitError(
-                mObject.tr("The session renderer is unavailable."));
 
         mRenderedFrame = { };
         mFrameReceived = false;
@@ -175,14 +160,12 @@ private:
             .audioSampleRate = mSampleRate,
             .isFinish = mRequest.isFinish,
         });
-        mRendering = true;
         mRenderSession->update();
     }
 
     void rendered()
     {
-        mRendering = false;
-        if (mClosed || !mRequestPending)
+        if (mClosed)
             return;
         if (!mFrameReceived)
             return emitError(mObject.tr(
@@ -198,19 +181,16 @@ private:
         Q_EMIT mObject.frameReady(frame);
     }
 
-    void emitError(QString error, bool close = true)
+    void emitError(QString error)
     {
-        mRequestPending = false;
-        if (close) {
-            mClosed = true;
-            scheduleCleanup();
-        }
+        mClosed = true;
+        scheduleCleanup();
         Q_EMIT mObject.frameReady(MediaFrame(std::move(error)));
     }
 
     void scheduleCleanup()
     {
-        if (mCleanupScheduled || mDestroying)
+        if (mCleanupScheduled || mCleanedUp)
             return;
         mCleanupScheduled = true;
         QTimer::singleShot(0, &mObject, [this] {
@@ -255,11 +235,8 @@ private:
     double mPreviousTime{ };
     int mPreviousFrameIndex{ };
     bool mRequestPending{ };
-    bool mRendering{ };
     bool mFrameReceived{ };
-    bool mWaitingForAudioSources{ };
     bool mClosed{ };
-    bool mDestroying{ };
     bool mCleanedUp{ };
     bool mCleanupScheduled{ };
     bool mOwnsEvaluationState{ };

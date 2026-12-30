@@ -559,13 +559,11 @@ void SynchronizeLogic::handleFileItemRenamed(const FileItem &item,
 
 void SynchronizeLogic::triggerEvaluation(EvaluationType type, int delayMs)
 {
-    if (mWaitingForAudioSources) {
+    if (mWaitingForMediaSources || mEvaluationTimer->isActive()) {
         mPendingEvaluationType = std::max(mPendingEvaluationType, type);
-    } else if (!mEvaluationTimer->isActive()) {
+    } else {
         mPendingEvaluationType = type;
         mEvaluationTimer->start(delayMs);
-    } else {
-        mPendingEvaluationType = std::max(mPendingEvaluationType, type);
     }
 }
 
@@ -580,39 +578,33 @@ void SynchronizeLogic::handleEvaluateTimout()
     evaluate(mPendingEvaluationType);
 }
 
-bool SynchronizeLogic::waitForAudioSources(EvaluationType &evaluationType)
+void SynchronizeLogic::waitForMediaSources(EvaluationType &evaluationType)
 {
-    if (mWaitingForAudioSources) {
-        mPendingEvaluationType =
-            std::max(mPendingEvaluationType, evaluationType);
-        return false;
-    }
-
     auto &mediaManager = Singletons::mediaManager();
-    if (mediaManager.prepareAudioSources(mRenderSessionInvalidated))
-        return true;
+    if (mediaManager.prepareMediaSources(mRenderSessionInvalidated))
+        return;
 
     mPendingEvaluationType = (mEvaluationTimer->isActive()
             ? std::max(mPendingEvaluationType, evaluationType)
             : evaluationType);
     mEvaluationTimer->stop();
-    const auto waiting = QScopedValueRollback(mWaitingForAudioSources, true);
+    const auto waiting = QScopedValueRollback(mWaitingForMediaSources, true);
 
     // Synchronous callers must be able to finish the submitted render after
-    // evaluate() returns. Audio decoding needs main-thread event delivery.
+    // evaluate() returns. Media decoding needs main-thread event delivery.
     auto eventLoop = QEventLoop();
-    connect(&mediaManager, &MediaManager::audioSourcesReady, &eventLoop,
+    connect(&mediaManager, &MediaManager::mediaSourcesReady, &eventLoop,
         &QEventLoop::quit);
     eventLoop.exec();
 
     evaluationType = mPendingEvaluationType;
-    return true;
 }
 
 void SynchronizeLogic::evaluate(EvaluationType evaluationType)
 {
-    if (!waitForAudioSources(evaluationType))
-        return;
+    if (mWaitingForMediaSources)
+        return triggerEvaluation(evaluationType);
+    waitForMediaSources(evaluationType);
 
     // The event loop may have processed a renderer change or session reset.
     const auto sessionRenderer = Singletons::sessionRenderer();
@@ -649,11 +641,6 @@ void SynchronizeLogic::handlePreparingEvaluation(bool &itemsChanged,
     if (timeSeeked && mEvaluationType != EvaluationType::Reset)
         mRenderSession->synchronizeSoundToAppTime();
 
-    if (itemsChanged)
-        Singletons::mediaManager().unloadFiles([](const QString &fileName) {
-            return (!Singletons::editorManager().getTextureEditor(fileName)
-                && !Singletons::sessionModel().findFileItem(fileName));
-        });
     Singletons::mediaManager().seek(inputState.time());
 
     mPendingInspector = mInspector;

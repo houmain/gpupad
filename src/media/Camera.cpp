@@ -128,7 +128,7 @@ Camera::Camera(MediaSource source, QObject *parent)
     mCamera = new QCamera(device, this);
     connect(mCamera, &QCamera::errorOccurred, this,
         [this](QCamera::Error error) {
-            if (error != QCamera::NoError && !width())
+            if (error != QCamera::NoError && !hasFrame())
                 finishLoading();
         });
 
@@ -148,7 +148,7 @@ void Camera::handleFrameDecoded(QVideoFrame frame)
 {
     // immediately present when advancing, otherwise present on next seek
     mNextFrame = frame;
-    if (!width() || mAdvancing)
+    if (!hasFrame() || mAdvancing)
         presentFrame(std::exchange(mNextFrame, { }));
     mAdvancing = false;
 }
