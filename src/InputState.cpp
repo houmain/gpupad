@@ -2,6 +2,7 @@
 #include "InputState.h"
 #include <QDateTime>
 #include <QSet>
+#include <limits>
 
 InputState::InputState()
 {
@@ -45,8 +46,19 @@ void InputState::update(EvaluationType evaluationType,
     updateButtonStates(mNextMouseButtonStates, mMouseButtonStates);
     updateButtonStates(mNextKeyStates, mKeyStates);
 
+    const auto timeSeeked = std::exchange(mTimeSeeked, false);
+    if (std::exchange(mHoldPosition, false) && evaluationType != EvaluationType::Reset) {
+        mLastUpdateTime = {};
+        // A time assignment already emitted the delta. A frame-only edit
+        // or a pause leaves time unchanged for this evaluation.
+        if (!timeSeeked)
+            Q_EMIT timeChanged(mTime);
+        return;
+    }
+
     const auto now = Clock::now();
-    mFrameIndex += 1;
+    if (mFrameIndex < std::numeric_limits<int>::max())
+        ++mFrameIndex;
     switch (evaluationType) {
     case EvaluationType::Reset:
         mFrameIndex = 0;
@@ -57,7 +69,7 @@ void InputState::update(EvaluationType evaluationType,
         // do not advance time
         break;
 
-    case EvaluationType::Manual: mTime += mManualTimeStep; break;
+    case EvaluationType::Manual: mTime += 1.0 / 60; break;
 
     case EvaluationType::Steady:
         if (soundTime.has_value()) {
@@ -84,26 +96,24 @@ void InputState::setFlipCoordY(bool flipCoordY)
 
 void InputState::setFrameIndex(int frameIndex)
 {
+    holdPosition();
     if (std::exchange(mFrameIndex, frameIndex) != frameIndex)
         Q_EMIT frameIndexChanged(mFrameIndex);
 }
 
 void InputState::setTime(double time)
 {
-    if (std::exchange(mTime, time) != time) {
-        mTimeSeeked = true;
-        Q_EMIT timeChanged(mTime);
-    }
-}
-
-bool InputState::resetTimeSeeked()
-{
-    return std::exchange(mTimeSeeked, false);
+    holdPosition();
+    mTimeSeeked = true;
+    mTime = time;
+    Q_EMIT timeChanged(mTime);
 }
 
 void InputState::reset()
 {
+    mHoldPosition = false;
     mTimeSeeked = false;
+    mLastUpdateTime = {};
     mFrameIndex = 0;
     mTime = 0;
 }

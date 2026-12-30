@@ -121,6 +121,7 @@ AppScriptObject::AppScriptObject(const ScriptEnginePtr &enginePtr)
         mMainThreadObject->moveToThread(QApplication::instance()->thread());
 
     dispatchToMainThread([&]() {
+        mEvaluationMode = Singletons::synchronizeLogic().evaluationMode();
         connect(&Singletons::synchronizeLogic(),
             &SynchronizeLogic::evaluationModeChanged, this,
             &AppScriptObject::handleEvaluationModeChanged);

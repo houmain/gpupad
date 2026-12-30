@@ -287,8 +287,9 @@ void SynchronizeLogic::setEvaluationMode(EvaluationMode mode)
     if (mEvaluationMode == mode)
         return;
 
-    // manual evaluation after steady evaluation
+    // Refresh manual-only outputs on stop without advancing the playhead.
     if (mEvaluationMode == EvaluationMode::Steady) {
+        Singletons::inputState().holdPosition();
         manualEvaluation();
     }
 
@@ -622,16 +623,10 @@ void SynchronizeLogic::handlePreparingEvaluation(bool &itemsChanged,
 
     auto &inputState = Singletons::inputState();
 
-    if (mEvaluationType == EvaluationType::Reset) {
-        inputState.update(mEvaluationType);
-    } else {
-        const auto timeSeeked = inputState.resetTimeSeeked();
-        const auto soundTime =
-            (timeSeeked ? inputState.time() : mRenderSession->soundTime());
-        inputState.update(mEvaluationType, soundTime);
-        if (timeSeeked)
-            mRenderSession->synchronizeSoundToAppTime();
-    }
+    const auto timeSeeked = inputState.timeSeeked();
+    inputState.update(mEvaluationType, mRenderSession->soundTime());
+    if (timeSeeked && mEvaluationType != EvaluationType::Reset)
+        mRenderSession->synchronizeSoundToAppTime();
 
     if (itemsChanged)
         Singletons::mediaManager().unloadFiles([](const QString &fileName) {

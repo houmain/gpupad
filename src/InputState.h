@@ -35,7 +35,8 @@ public:
     void setMouseButtonReleased(Qt::MouseButton button);
     void setKeyPressed(Qt::Key key);
     void setKeyReleased(Qt::Key key);
-    bool resetTimeSeeked();
+    void holdPosition() { mHoldPosition = true; }
+    bool timeSeeked() const { return mTimeSeeked; }
     void update(EvaluationType evaluationType,
         std::optional<double> soundTime = std::nullopt);
 
@@ -58,7 +59,7 @@ Q_SIGNALS:
     void keysChanged();
 
 private:
-    using Clock = std::chrono::system_clock;
+    using Clock = std::chrono::steady_clock;
     using ButtonStateQueue = std::vector<std::pair<int, ButtonState>>;
 
     QSize mNextEditorSize{ };
@@ -67,10 +68,10 @@ private:
     ButtonStateQueue mNextKeyStates;
 
     bool mFlipCoordY{ };
+    bool mHoldPosition{ };
     bool mTimeSeeked{ };
     int mFrameIndex{ };
     double mTime{ };
-    double mManualTimeStep{ 1.0 / 60 };
     QSize mEditorSize;
     QPoint mMousePosition;
     QPoint mPrevMousePosition;
