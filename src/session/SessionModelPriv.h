@@ -21,6 +21,7 @@
     ADD(GroupInlineScope, Group, inlineScope)                                 \
     ADD(GroupDynamic, Group, dynamic)                                         \
     ADD(GroupIterations, Group, iterations)                                   \
+    ADD(GroupCondition, Group, condition)                                     \
     ADD(BlockOffset, Block, offset)                                           \
     ADD(BlockRowCount, Block, rowCount)                                       \
     ADD(FieldDataType, Field, dataType)                                       \
@@ -154,6 +155,7 @@
     ADD(CallClearDepth, Call, clearDepth)                                     \
     ADD(CallClearStencil, Call, clearStencil)                                 \
     ADD(CallExecuteOn, Call, executeOn)                                       \
+    ADD(CallCondition, Call, condition)                                       \
     ADD(InstanceGeometrySetId, Instance, geometrySetId)                       \
     ADD(InstanceTransform, Instance, transform)                               \
     ADD(InstanceShaderInstanceId, Instance, shaderInstanceId)                 \

@@ -1049,6 +1049,7 @@ bool SessionModel::shouldSerializeColumn(const Item &item,
 
     case Item::Type::Group: {
         const auto &group = static_cast<const Group &>(item);
+        result &= (column != GroupCondition || !group.condition.isEmpty());
         result &= (column != GroupDynamic || (group.dynamic));
         break;
     }
@@ -1199,6 +1200,7 @@ bool SessionModel::shouldSerializeColumn(const Item &item,
         result &= (column != CallDrawCount || (kind.draw && kind.indirect));
         result &= (column != CallWorkGroups || kind.usesWorkGroups());
         result &= (column != CallLaunchSize || kind.usesLaunchSize());
+        result &= (column != CallCondition || !call.condition.isEmpty());
         result &= (column != CallExecuteOn || !kind.sound);
         result &= (column != CallTextureId
             || callType == Call::CallType::ClearTexture

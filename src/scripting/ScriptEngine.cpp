@@ -467,6 +467,20 @@ std::optional<std::array<uint32_t, 3>> ScriptEngine::evaluateDispatch(
     return {};
 }
 
+std::optional<bool> ScriptEngine::evaluateCondition(const QString &expression,
+    ItemId itemId)
+{
+    const auto guardRunning = registerRunning();
+    const auto guardConsole = mConsoleScriptObject->setItemId(itemId);
+    const auto guardItem = mAppScriptObject->setCurrentItemId(itemId);
+    const auto result = evaluateExpression(expression);
+    if (result.isError()) {
+        outputError(result, itemId);
+        return {};
+    }
+    return result.toBool();
+}
+
 void ScriptEngine::evaluateStatements(const QString &code, ItemId itemId)
 {
     const auto guardRunning = registerRunning();

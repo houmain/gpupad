@@ -115,7 +115,7 @@ namespace {
 
 InspectedCall &InspectorSnapshot::append(const SessionModel &model,
     const Call &call, const ResolvedCallResources &resources, const QString &path,
-    bool scheduled)
+    const CallExecution &execution)
 {
     auto &result = calls.emplaceBack();
     result.id = static_cast<int>(calls.size());
@@ -123,8 +123,11 @@ InspectedCall &InspectorSnapshot::append(const SessionModel &model,
     result.name = call.name;
     result.path = path;
     result.captureProperties(model, call, resources);
-    result.status = scheduled ? "Executed" : "Skipped";
-    if (scheduled && result.kind.invoke)
+    result.execution = execution;
+    result.status = execution.skipped() ? "Skipped" : "Executed";
+    if (execution.skipReason == "ConditionError" && execution.sourceId == call.id)
+        result.status = "Failed";
+    if (!execution.skipped() && result.kind.invoke)
         result.duration = 0.0;
     if (!parents.empty()) {
         result.parentId = parents.back();
@@ -203,9 +206,20 @@ void InspectedCall::captureProperties(const SessionModel &model,
 
 QJsonObject InspectedCall::properties() const
 {
-    if (type == Call::CallType::Evaluate)
-        return { { "code", property(callId, code) } };
     auto result = QJsonObject();
+    if (execution.skipped())
+        result["skipReason"] = property(execution.sourceId, execution.skipReason);
+    if (!execution.condition.isEmpty()) {
+        auto entry = QJsonObject{ { "sourceId", execution.sourceId },
+            { "expression", execution.condition } };
+        if (execution.skipReason != "ConditionError")
+            entry["value"] = !execution.skipped();
+        result["condition"] = entry;
+    }
+    if (type == Call::CallType::Evaluate) {
+        result["code"] = property(callId, code);
+        return result;
+    }
     const auto resource = [&](const char *name, ItemId CallResources::*field) {
         result[name] = property(resources.sources.*field, resources.values.*field);
     };
@@ -812,7 +826,7 @@ void InspectorSnapshot::finish()
             continue;
         if (call.parentId && call.status == "Failed")
             calls[call.parentId - 1].status = "Failed";
-        if (call.type == Call::CallType::Evaluate)
+        if (call.type == Call::CallType::Evaluate || call.execution.skipped())
             continue;
         auto &total = call.parentId ? calls[call.parentId - 1].duration : duration;
         if (total && call.duration)

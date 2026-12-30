@@ -116,6 +116,7 @@ void CallProperties::addMappings(QDataWidgetMapper &mapper)
     mapper.addMapping(mUi->type, SessionModel::CallType);
     mapper.addMapping(mUi->callGroup, SessionModel::CallGroupId);
     mapper.addMapping(mUi->executeOn, SessionModel::CallExecuteOn);
+    mapper.addMapping(mUi->condition, SessionModel::CallCondition);
     mapper.addMapping(mUi->code, SessionModel::CallCode);
 
     mapper.addMapping(mUi->program, SessionModel::CallProgramId);
@@ -164,6 +165,7 @@ void CallProperties::updateWidgets()
         setFormVisibility(mUi->formLayout, mUi->labelType, mUi->type, false);
     setFormVisibility(mUi->formLayout, mUi->labelExecuteOn, mUi->executeOn,
         !mGroup && !kind.sound);
+    setFormVisibility(mUi->formLayout, mUi->labelCondition, mUi->condition, !mGroup);
     setFormVisibility(mUi->formLayout, mUi->labelCallGroup, mUi->callGroup,
         kind.invoke);
     setFormVisibility(mUi->formLayout, mUi->labelProgram, mUi->program,

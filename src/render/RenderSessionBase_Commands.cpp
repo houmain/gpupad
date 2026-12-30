@@ -61,7 +61,6 @@ struct RenderSessionBase::CommandBuilder::CallContext
     ResolvedCallResources defaults;
     ResolvedCallResources overrides;
     QString path;
-    Call::ExecuteOn gate{ Call::ExecuteOn::EveryEvaluation };
 };
 
 UniformBinding RenderSessionBase::uniformBinding(ItemId id)
@@ -83,7 +82,7 @@ void RenderSessionBase::CommandBuilder::addBindingOrSet(Commands &commands,
 
     // The Inspector tracks the authored reference as the source of all members.
     commands.emplace_back([&session = session, id = binding.id](BindingState &state) {
-        if (session.mInspector)
+        if (session.mInspector && !state.execution.skipped())
             state.scopes.top().recordSource(id, *session.mInspector);
     });
 }
@@ -99,49 +98,35 @@ void RenderSessionBase::CommandBuilder::addCall(Commands &commands,
     if (group)
         next.defaults.apply(*group, group->id);
     next.overrides.apply(call, call.id);
-    // ComputeSound is driven by audio, but still respects its parent gates.
-    if (!kind.sound)
-        next.gate = std::min(context.gate, call.executeOn);
-    auto invocation = Invocation{ call.id, next.defaults, context.path, next.gate, kind.sound };
+    auto invocation = Invocation{ call.id, next.defaults, context.path };
     invocation.resources.apply(next.overrides);
 
     if (!call.checked) {
-        commands.emplace_back([&session = session, invocation](BindingState &) {
-            session.inspectCall(invocation, false);
+        commands.emplace_back([&session = session, invocation](BindingState &state) {
+            session.inspectCall(invocation, state.execution.skipped()
+                ? state.execution : CallExecution{ invocation.id, "Disabled" });
         });
         return;
     }
     if (call.executeOn == Call::ExecuteOn::EveryEvaluation)
         session.mUsedItems += call.id;
 
-    const auto localBindings = !call.items.empty() && kind.usesBindings();
-    if (localBindings) {
-        auto local = Commands{ };
+    auto local = Commands{ };
+    if (kind.usesBindings())
         for (const auto *child : call.items)
             if (auto binding = castItem<Binding>(child))
                 addBindingOrSet(local, *binding);
-        commands.emplace_back([&session = session, invocation,
-                                  local = std::move(local)](BindingState &state) {
-            state.scopes.push({ });
-            if (session.scheduled(invocation))
-                for (const auto &command : local)
-                    command(state);
-        });
-    }
 
+    auto execute = CallCommand{ };
     if (call.callType == Call::CallType::Evaluate) {
-        commands.emplace_back([&session = session, invocation,
-                                  code = call.code](BindingState &) {
-            const auto scheduled = session.scheduled(invocation);
-            auto inspected = session.inspectCall(invocation, scheduled);
-            if (!scheduled)
-                return;
+        execute = [&session = session, code = call.code](const Invocation &invocation,
+                      BindingState &, InspectedCall *inspected) {
             const auto capture = MessageCapture(inspected ? &inspected->messageIds : nullptr);
             const auto path = MessageList::scopedCallPath(invocation.path);
             session.mScriptSession->engine().evaluateStatements(code, invocation.id);
-        });
+        };
     } else if (!kind.invoke) {
-        commands.push_back(makeLeafCall(call, invocation));
+        execute = makeLeafCall(call, invocation);
     } else {
         auto members = Commands{ };
         if (group) {
@@ -153,15 +138,47 @@ void RenderSessionBase::CommandBuilder::addCall(Commands &commands,
                 if (auto member = castItem<Call>(item))
                     addCall(members, *member, next);
         }
-        commands.emplace_back([&session = session, invocation,
-                                  valid = group != nullptr,
-                                  members = std::move(members)](BindingState &state) {
-            session.invokeCallGroup(invocation, members, valid, state);
-        });
+        execute = [&session = session, valid = group != nullptr,
+                      members = std::move(members)](const Invocation &invocation,
+                      BindingState &state, InspectedCall *inspected) {
+            session.invokeCallGroup(invocation, members, valid, state, inspected);
+        };
     }
 
-    if (localBindings)
-        commands.emplace_back([](BindingState &state) { state.scopes.pop(); });
+    commands.emplace_back([&session = session, invocation, executeOn = call.executeOn,
+                              condition = call.condition, sound = kind.sound,
+                              invoke = kind.invoke, local = std::move(local),
+                              execute = std::move(execute)](BindingState &state) {
+        auto execution = state.execution;
+        auto messages = QSet<MessageId>();
+        if (!execution.skipped()) {
+            if (!shouldExecuteCall(executeOn, sound, session.mEvaluationType,
+                    session.mAudioChunkCount > 0))
+                execution = { invocation.id, sound ? "NoAudio" : "ExecuteOn" };
+            else if (!condition.isEmpty()) {
+                const auto capture = MessageCapture(session.mInspector ? &messages : nullptr);
+                const auto path = MessageList::scopedCallPath(invocation.path);
+                execution = session.checkCondition(condition, invocation.id);
+            }
+        }
+        auto inspected = session.inspectCall(invocation, execution);
+        if (inspected)
+            inspected->messageIds = std::move(messages);
+        // Only walk skipped Invokes to describe their descendants in the Inspector.
+        if (execution.skipped() && !(invoke && inspected))
+            return;
+
+        const auto guard = QScopedValueRollback(state.execution, execution);
+        const auto scoped = !local.empty() && !execution.skipped();
+        if (scoped) {
+            state.scopes.push({ });
+            for (const auto &command : local)
+                command(state);
+        }
+        execute(invocation, state, inspected);
+        if (scoped)
+            state.scopes.pop();
+    });
 }
 
 Commands RenderSessionBase::CommandBuilder::buildScope(const ScopeItem &scope) const
@@ -169,16 +186,26 @@ Commands RenderSessionBase::CommandBuilder::buildScope(const ScopeItem &scope) c
     auto commands = Commands{ };
     for (const auto *item : scope.items) {
         if (auto group = castItem<Group>(item)) {
-            if (group->iterations == QStringLiteral("0"))
+            if (group->iterations == QStringLiteral("0") && group->condition.isEmpty())
                 continue;
             session.mUsedItems += group->id;
             auto body = buildScope(*group);
-            if (body.empty())
+            if (body.empty() && group->condition.isEmpty())
                 continue;
             commands.emplace_back([&session = session, id = group->id,
-                                      iterations = group->iterations,
+                                      condition = group->condition, iterations = group->iterations,
                                       scoped = !group->inlineScope,
                                       body = std::move(body)](BindingState &state) {
+                const auto guard = QScopedValueRollback(state.execution);
+                if (!state.execution.skipped() && !condition.isEmpty())
+                    state.execution = session.checkCondition(condition, id);
+                if (state.execution.skipped()) {
+                    // Show the skipped body once without entering the loop.
+                    if (session.mInspector)
+                        for (const auto &command : body)
+                            command(state);
+                    return;
+                }
                 auto &engine = session.mScriptSession->engine();
                 const auto count = std::min(1000, engine.evaluateInt(iterations, id));
                 const auto track = session.mInspector && count > 1;
@@ -237,18 +264,19 @@ void RenderSessionBase::executeCommands(const Commands &commands) noexcept
     mMessages += mScriptSession->resetMessages();
 }
 
-bool RenderSessionBase::scheduled(const Invocation &invocation) const
+CallExecution RenderSessionBase::checkCondition(const QString &condition, ItemId id)
 {
-    return shouldExecute(invocation.gate, mEvaluationType)
-        && (!invocation.sound || mAudioChunkCount > 0);
+    const auto value = mScriptSession->engine().evaluateCondition(condition, id);
+    if (!value)
+        return { id, "ConditionError", condition };
+    return { id, *value ? QString() : QStringLiteral("ConditionFalse"), condition };
 }
 
 void RenderSessionBase::invokeCallGroup(const Invocation &invocation,
-    const Commands &members, bool valid, BindingState &state)
+    const Commands &members, bool valid, BindingState &state, InspectedCall *inspected)
 {
-    const auto scheduled = this->scheduled(invocation);
-    auto inspected = inspectCall(invocation, scheduled);
-    if (inspected)
+    const auto scheduled = !state.execution.skipped();
+    if (inspected && scheduled)
         prepareBindings(state, inspected);
     if (!valid) {
         if (scheduled) {
@@ -261,8 +289,6 @@ void RenderSessionBase::invokeCallGroup(const Invocation &invocation,
     // Skipped descendants still appear in the Inspector. Appending them can
     // relocate the parent, so retain only its ID across member commands.
     const auto parentId = inspected ? inspected->id : 0;
-    if (!scheduled && !parentId)
-        return;
     if (parentId)
         mInspector->parents.append(parentId);
     for (const auto &command : members)
@@ -272,7 +298,7 @@ void RenderSessionBase::invokeCallGroup(const Invocation &invocation,
 }
 
 InspectedCall *RenderSessionBase::inspectCall(const Invocation &invocation,
-    bool scheduled)
+    const CallExecution &execution)
 {
     if (!mInspector)
         return nullptr;
@@ -280,7 +306,7 @@ InspectedCall *RenderSessionBase::inspectCall(const Invocation &invocation,
     if (!item)
         return nullptr;
     return &mInspector->append(mSessionModelCopy, *item, invocation.resources,
-        invocation.path, scheduled);
+        invocation.path, execution);
 }
 
 Bindings RenderSessionBase::prepareBindings(const BindingState &state,

@@ -35,6 +35,8 @@ function(add_renderer_tests renderer)
     add_gpupad_test(${renderer} binding-editors "Binding editors")
     add_gpupad_test(${renderer} dynamic-groups "Dynamic groups")
     add_gpupad_test(${renderer} indexed-invalid "Index validation")
+    add_gpupad_test(${renderer} conditions Conditions)
+    add_gpupad_test(${renderer} conditions-invalid "Condition validation")
     add_gpupad_test(${renderer} evaluate Evaluate)
     add_gpupad_test(${renderer} evaluate-invalid "Evaluate validation")
     # The compute tests use GLSL, compiled by the OpenGL driver or glslang.

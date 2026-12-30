@@ -232,6 +232,8 @@ void RenderSessionBase::buildCommandQueue(CommandQueue &commandQueue) noexcept
         const auto bind = [&](auto apply) {
             commands.emplace_back([this, sourceId, apply = std::move(apply)](
                                       BindingState &state) {
+                if (state.execution.skipped())
+                    return;
                 auto &scope = state.scopes.top();
                 if (mInspector && sourceId)
                     scope.recordSource(sourceId, *mInspector);
@@ -384,10 +386,11 @@ void RenderSessionBase::buildCommandQueue(CommandQueue &commandQueue) noexcept
         default: break;
         }
 
-        return [this, &commandQueue, invocation, executeOn = call.executeOn,
-                   queueCall = std::move(queueCall)](BindingState &state) {
+        return [this, &commandQueue, executeOn = call.executeOn,
+                   queueCall = std::move(queueCall)](const Invocation &invocation,
+                   BindingState &state, InspectedCall *inspected) {
             executeLeafCall<RenderSession>(commandQueue, *queueCall,
-                invocation, executeOn, state);
+                invocation, executeOn, state, inspected);
         };
     };
 
@@ -410,13 +413,9 @@ void RenderSessionBase::buildCommandQueue(CommandQueue &commandQueue) noexcept
 template <typename RenderSession, typename CommandQueue>
 void RenderSessionBase::executeLeafCall(CommandQueue &queue,
     typename CommandQueue::Call &call, const Invocation &invocation,
-    Call::ExecuteOn executeOn, const BindingState &state)
+    Call::ExecuteOn executeOn, const BindingState &state, InspectedCall *inspected)
 {
     const auto &kind = call.kind();
-    const auto scheduled = this->scheduled(invocation);
-    auto inspected = inspectCall(invocation, scheduled);
-    if (!scheduled)
-        return;
 
     const auto inspection = QScopedValueRollback(InspectedCall::current, inspected);
     const auto capture = MessageCapture(inspected ? &inspected->messageIds : nullptr);

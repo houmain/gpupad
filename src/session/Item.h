@@ -65,6 +65,7 @@ struct Session : ScopeItem
 struct Group : ScopeItem
 {
     QString iterations{ "1" };
+    QString condition;
     bool inlineScope{ };
     bool dynamic{ };
 };
@@ -305,6 +306,7 @@ struct Call : Item, CallResources
     using ExecuteOn = ItemEnums::ExecuteOn;
 
     ExecuteOn executeOn{ ExecuteOn::EveryEvaluation };
+    QString condition;
     bool checked{ true };
     CallType callType{ };
     ItemId callGroupId{ };

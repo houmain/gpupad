@@ -15,6 +15,15 @@ struct ResolvedBindingSet
     QList<const Binding *> invalid;
 };
 
+// Source of the innermost evaluated condition or the reason execution stopped.
+struct CallExecution
+{
+    ItemId sourceId{};
+    QString skipReason;
+    QString condition{};
+    bool skipped() const { return !skipReason.isEmpty(); }
+};
+
 // The plan borrows items from the session model for one evaluation.
 struct CallPlan
 {

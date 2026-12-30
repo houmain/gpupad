@@ -1,6 +1,6 @@
 #pragma once
 
-#include "session/Item.h"
+#include "CallPlan.h"
 #include "TextureBase.h"
 #include "message/Message.h"
 #include <QJsonArray>
@@ -19,7 +19,6 @@ struct UniformBlockMember;
 class SessionModel;
 class ScriptEngine;
 struct Bindings;
-struct ResolvedBindingSet;
 struct EvaluatedProperties;
 class BufferBase;
 
@@ -117,6 +116,7 @@ struct InspectedCall
     CallKind kind{};
     QString path;
     QString status;
+    CallExecution execution;
     QJsonArray invocations;
     QJsonArray children;
     QJsonArray iterations;
@@ -196,7 +196,8 @@ struct InspectorSnapshot
     QList<int> queries;
 
     InspectedCall &append(const SessionModel &model, const Call &call,
-        const ResolvedCallResources &resources, const QString &path, bool scheduled);
+        const ResolvedCallResources &resources, const QString &path,
+        const CallExecution &execution);
     void captureBindings(InspectedCall &call, const SessionModel &model,
         const QList<Bindings> &scopes, const Bindings &merged,
         const QHash<ItemId, ResolvedBindingSet> &sets, const ScriptEngine &engine);

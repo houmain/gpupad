@@ -45,6 +45,7 @@ public:
     const ScriptValueList *findUniform(ItemId id) const;
     ScriptValueList evaluateUniform(const Binding &binding);
     void validateScript(const QString &script, const QString &fileName);
+    std::optional<bool> evaluateCondition(const QString &expression, ItemId itemId);
     void evaluateStatements(const QString &code, ItemId itemId);
     enum class ScriptType { Script, Library };
     QJSValue evaluateScript(const QString &script, const QString &fileName,

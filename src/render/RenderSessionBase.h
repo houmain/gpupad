@@ -130,6 +130,7 @@ struct Bindings
 
 struct BindingState
 {
+    CallExecution execution;
     QStack<Bindings> scopes;
     int iteration{ -1 };
 };
@@ -214,16 +215,16 @@ private:
         ItemId id;
         ResolvedCallResources resources;
         QString path;
-        Call::ExecuteOn gate;
-        bool sound;
     };
+
+    using CallCommand = std::function<void(const Invocation &, BindingState &, InspectedCall *)>;
 
     struct CommandBuilder
     {
         struct CallContext;
         RenderSessionBase &session;
         std::function<void(Commands &, const Binding &, ItemId)> addBinding;
-        std::function<Command(Call, const Invocation &)> makeLeafCall;
+        std::function<CallCommand(Call, const Invocation &)> makeLeafCall;
 
         Commands buildScope(const ScopeItem &scope) const;
         void addBindingOrSet(Commands &commands, const Binding &binding) const;
@@ -231,14 +232,14 @@ private:
             const CallContext &context) const;
     };
 
-    bool scheduled(const Invocation &invocation) const;
-    InspectedCall *inspectCall(const Invocation &invocation, bool scheduled);
+    CallExecution checkCondition(const QString &condition, ItemId id);
+    InspectedCall *inspectCall(const Invocation &invocation, const CallExecution &execution);
     void invokeCallGroup(const Invocation &invocation, const Commands &members,
-        bool valid, BindingState &state);
+        bool valid, BindingState &state, InspectedCall *inspected);
     template <typename RenderSession, typename CommandQueue>
     void executeLeafCall(CommandQueue &queue, typename CommandQueue::Call &call,
         const Invocation &invocation, Call::ExecuteOn executeOn,
-        const BindingState &state);
+        const BindingState &state, InspectedCall *inspected);
     UniformBinding uniformBinding(ItemId id);
 
     Bindings prepareBindings(const BindingState &state,
