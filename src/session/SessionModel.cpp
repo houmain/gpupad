@@ -1050,6 +1050,7 @@ bool SessionModel::shouldSerializeColumn(const Item &item,
     case Item::Type::Group: {
         const auto &group = static_cast<const Group &>(item);
         result &= (column != GroupCondition || !group.condition.isEmpty());
+        result &= (column != GroupCacheKey || !group.cacheKey.isEmpty());
         result &= (column != GroupDynamic || (group.dynamic));
         break;
     }

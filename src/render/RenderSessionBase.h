@@ -97,6 +97,8 @@ struct Bindings
     std::map<QString, SubroutineBinding> subroutines;
     std::map<QString, AccelerationStructureBinding> accelerationStructures;
     QList<ItemId> sources;
+    bool invalidBindingSet{};
+    QSet<ItemId> invalidBindings;
 
     ItemId findBindingId(const QString &name) const;
     void recordSource(ItemId id, InspectorSnapshot &inspector);
@@ -210,21 +212,24 @@ protected:
     void finishCommandQueue(CommandQueue &commandQueue) noexcept;
 
 private:
+    using LeafCall = std::function<void(const BindingState &, InspectedCall *)>;
+
     struct Invocation
     {
         ItemId id;
         ResolvedCallResources resources;
         QString path;
+        Commands bindings;
+        Commands members;
+        LeafCall executeLeaf;
     };
-
-    using CallCommand = std::function<void(const Invocation &, BindingState &, InspectedCall *)>;
 
     struct CommandBuilder
     {
         struct CallContext;
         RenderSessionBase &session;
         std::function<void(Commands &, const Binding &, ItemId)> addBinding;
-        std::function<CallCommand(Call, const Invocation &)> makeLeafCall;
+        std::function<LeafCall(Call, const Invocation &)> makeLeafCall;
 
         Commands buildScope(const ScopeItem &scope) const;
         void addBindingOrSet(Commands &commands, const Binding &binding) const;
@@ -233,13 +238,14 @@ private:
     };
 
     CallExecution checkCondition(const QString &condition, ItemId id);
-    InspectedCall *inspectCall(const Invocation &invocation, const CallExecution &execution);
-    void invokeCallGroup(const Invocation &invocation, const Commands &members,
-        bool valid, BindingState &state, InspectedCall *inspected);
+    void executeGroup(ItemId id, const Commands &body, QJsonValue &previous,
+        BindingState &state);
+    void executeCall(const Invocation &invocation, BindingState &state);
+    void invokeCallGroup(const Invocation &invocation, BindingState &state,
+        InspectedCall *inspected);
     template <typename RenderSession, typename CommandQueue>
     void executeLeafCall(CommandQueue &queue, typename CommandQueue::Call &call,
-        const Invocation &invocation, Call::ExecuteOn executeOn,
-        const BindingState &state, InspectedCall *inspected);
+        Call::ExecuteOn executeOn, const BindingState &state, InspectedCall *inspected);
     UniformBinding uniformBinding(ItemId id);
 
     Bindings prepareBindings(const BindingState &state,

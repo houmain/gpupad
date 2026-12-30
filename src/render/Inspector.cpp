@@ -1,6 +1,7 @@
 #include "Inspector.h"
 #include "RenderSessionBase.h"
 #include "Reflection.h"
+#include "message/MessageCapture.h"
 #include "scripting/ScriptEngine.h"
 #include <QJsonDocument>
 #include <QMetaEnum>
@@ -37,8 +38,8 @@ namespace {
         auto result = InspectedBinding{ binding.id, binding.bindingType, binding.name };
         switch (binding.bindingType) {
         case Type::Uniform:
-            if (const auto values = engine.findUniform(binding.id))
-                result.values = *values;
+            if (const auto uniform = engine.findUniform(binding.id))
+                result.values = uniform->values;
             break;
         case Type::BindingSet:    result.resourceId = binding.bindingSetId; break;
         case Type::Sampler: result.samplerId = binding.samplerId; break;
@@ -125,8 +126,6 @@ InspectedCall &InspectorSnapshot::append(const SessionModel &model,
     result.captureProperties(model, call, resources);
     result.execution = execution;
     result.status = execution.skipped() ? "Skipped" : "Executed";
-    if (execution.skipReason == "ConditionError" && execution.sourceId == call.id)
-        result.status = "Failed";
     if (!execution.skipped() && result.kind.invoke)
         result.duration = 0.0;
     if (!parents.empty()) {
@@ -137,6 +136,7 @@ InspectedCall &InspectorSnapshot::append(const SessionModel &model,
         result.invocations.append(parent.callId);
     }
     result.iterations = iterations;
+    result.cacheKey = cacheKey;
     result.linked = model.sessionItem().renderer == Session::Renderer::OpenGL;
     result.programInterface = interfaces.value(result.programId());
     return result;
@@ -209,11 +209,13 @@ QJsonObject InspectedCall::properties() const
     auto result = QJsonObject();
     if (execution.skipped())
         result["skipReason"] = property(execution.sourceId, execution.skipReason);
+    if (!cacheKey.isEmpty())
+        result["cacheKey"] = cacheKey;
     if (!execution.condition.isEmpty()) {
         auto entry = QJsonObject{ { "sourceId", execution.sourceId },
             { "expression", execution.condition } };
         if (execution.skipReason != "ConditionError")
-            entry["value"] = !execution.skipped();
+            entry["value"] = execution.skipReason != "ConditionFalse";
         result["condition"] = entry;
     }
     if (type == Call::CallType::Evaluate) {
@@ -419,9 +421,6 @@ void InspectorSnapshot::captureBindings(InspectedCall &call,
                     captureSource(*source, engine, resolvedSets.value(id)));
             }
             call.bindingSources.append(*it);
-            if (const auto set = resolvedSets.constFind(id);
-                set != resolvedSets.cend() && !set->invalid.empty() && call.status != "Skipped")
-                call.status = "Failed";
         }
 
     // Only the renderer knows which entries survived merging the scopes.
@@ -775,57 +774,32 @@ void InspectorSnapshot::captureAccesses(const InspectedCall &call, const Session
         }
 }
 
+void InspectedCall::finish(const MessageCapture &capture)
+{
+    if (capture.failed())
+        status = "Failed";
+    for (auto &use : effectiveBindings)
+        if (usedBindings.contains(use.id))
+            use.status = BindingUse::Bound;
+    for (const auto &message : capture.diagnostics()) {
+        if (message.type != MessageType::UniformNotSet)
+            for (auto &use : effectiveBindings)
+                if (use.id == message.itemId)
+                    use.status = BindingUse::Invalid;
+        if (auto type = missingBindingType(message.type); type && !message.text.isEmpty()
+            && !missingBindings.contains({ *type, message.text }))
+            missingBindings.append({ *type, message.text });
+    }
+    usedBindings.clear();
+}
+
 void InspectorSnapshot::finish()
 {
-    auto captured = QSet<MessageId>();
-    for (const auto &call : std::as_const(calls))
-        captured.unite(call.messageIds);
-    // Only errors and missing uniforms affect the status of a call or binding.
-    const auto messages = MessageList::getMessagesSnapshot();
-    auto diagnostics = QList<const Message *>();
-    for (const auto &message : messages)
-        if (message.type == MessageType::UniformNotSet
-            || getMessageSeverity(message) == MessageSeverity::Error)
-            diagnostics.append(&message);
-    for (auto &call : calls) {
-        if (call.status == "Skipped")
-            continue;
-        for (auto &use : call.effectiveBindings)
-            if (call.usedBindings.contains(use.id))
-                use.status = InspectedCall::BindingUse::Bound;
-        for (const auto diagnostic : diagnostics) {
-            const auto &message = *diagnostic;
-            const auto local = call.messageIds.contains(message.id);
-            if (!local && (captured.contains(message.id)
-                    || (!message.callPath.isEmpty() && message.callPath != call.path)))
-                continue;
-            const auto binding = call.usedBindings.contains(message.itemId);
-            if (!local && !binding && message.itemId != call.callId
-                && (!message.itemId || message.itemId != call.programId()))
-                continue;
-            if (getMessageSeverity(message) == MessageSeverity::Error) {
-                call.status = "Failed";
-                if (binding)
-                    for (auto &use : call.effectiveBindings)
-                        if (use.id == message.itemId)
-                            use.status = InspectedCall::BindingUse::Invalid;
-            }
-            if (auto type = missingBindingType(message.type); type && !message.text.isEmpty()
-                && !call.missingBindings.contains({ *type, message.text }))
-                call.missingBindings.append({ *type, message.text });
-        }
-        call.usedBindings.clear();
-        call.messageIds.clear();
-    }
     // Children follow their parents. Accumulate each invocation once, and
     // propagate missing measurements all the way to the session total.
     duration = 0.0;
     for (auto i = calls.size(); i > 0; --i) {
         const auto &call = calls.at(i - 1);
-        if (call.status == "Skipped")
-            continue;
-        if (call.parentId && call.status == "Failed")
-            calls[call.parentId - 1].status = "Failed";
         if (call.type == Call::CallType::Evaluate || call.execution.skipped())
             continue;
         auto &total = call.parentId ? calls[call.parentId - 1].duration : duration;
@@ -834,11 +808,6 @@ void InspectorSnapshot::finish()
         else
             total.reset();
     }
-    // Diagnostics can change a Call's status after its resources were bound.
-    for (auto &[id, resource] : resources)
-        resource.accesses.removeIf([&](const ResourceAccess &access) {
-            return calls.at(access.invocationId - 1).status != "Executed";
-        });
     std::erase_if(resources, [](const auto &entry) { return entry.second.accesses.empty(); });
     bindingSources.clear();
     interfaces.clear();

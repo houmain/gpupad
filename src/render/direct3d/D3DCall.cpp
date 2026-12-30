@@ -2,6 +2,7 @@
 #include "D3DCall.h"
 #include "render/EvaluatedProperties.h"
 #include "render/Inspector.h"
+#include "message/MessageCapture.h"
 #include "D3DBuffer.h"
 #include "D3DProgram.h"
 #include "D3DStream.h"
@@ -121,8 +122,7 @@ void D3DCall::execute(D3DContext &context, Bindings &&bindings,
 
     if (mProgram && !mPipeline) {
         if (!validateShaderTypes() || !mProgram->link(context)) {
-            if (auto inspected = InspectedCall::current)
-                inspected->status = "Failed";
+            MessageCapture::recordFailure();
             return;
         }
 

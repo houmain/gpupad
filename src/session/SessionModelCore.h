@@ -29,6 +29,7 @@ public:
         GroupInlineScope,
         GroupIterations,
         GroupCondition,
+        GroupCacheKey,
         GroupDynamic,
         BlockOffset,
         BlockRowCount,

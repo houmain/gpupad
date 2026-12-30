@@ -1,6 +1,7 @@
 
 #include "PipelineBase.h"
 #include "Inspector.h"
+#include "message/MessageCapture.h"
 #include "BufferBase.h"
 
 namespace {
@@ -102,6 +103,9 @@ PipelineBase::PipelineBase(ItemId itemId) : mItemId(itemId) { }
 void PipelineBase::useBinding(ItemId id)
 {
     mUsedItems += id;
+    // The expression may have failed before this call or cached pass began.
+    if (mBindings.invalidBindings.contains(id))
+        MessageCapture::recordFailure(id);
     if (InspectedCall::current)
         InspectedCall::current->usedBindings.insert(id);
 }

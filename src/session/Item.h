@@ -66,6 +66,7 @@ struct Group : ScopeItem
 {
     QString iterations{ "1" };
     QString condition;
+    QString cacheKey;
     bool inlineScope{ };
     bool dynamic{ };
 };

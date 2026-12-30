@@ -22,6 +22,7 @@
     ADD(GroupDynamic, Group, dynamic)                                         \
     ADD(GroupIterations, Group, iterations)                                   \
     ADD(GroupCondition, Group, condition)                                     \
+    ADD(GroupCacheKey, Group, cacheKey)                                       \
     ADD(BlockOffset, Block, offset)                                           \
     ADD(BlockRowCount, Block, rowCount)                                       \
     ADD(FieldDataType, Field, dataType)                                       \

@@ -1,4 +1,5 @@
 #include "ScriptEngine.h"
+#include "message/MessageCapture.h"
 #include "FileDialog.h"
 #include "FileCache.h"
 #include "Singletons.h"
@@ -12,6 +13,7 @@
 #include <QTextStream>
 #include <QThread>
 #include <QMutex>
+#include <QJsonArray>
 
 #if defined(QMLVIEW_ENABLED)
 #  include <QQmlEngine>
@@ -39,6 +41,28 @@ namespace {
             }
         }
     };
+
+    QJsonValue cacheKeyValue(const QJSValue &value, int depth = 0)
+    {
+        if (value.isBool())
+            return value.toBool();
+        if (value.isString())
+            return value.toString();
+        if (value.isNumber() && std::isfinite(value.toNumber()))
+            return value.toNumber();
+        // Copy arrays by value and bound recursion for cyclic input.
+        if (!value.isArray() || depth >= 64)
+            return QJsonValue::Undefined;
+        auto array = QJsonArray();
+        const auto size = value.property("length").toUInt();
+        for (auto i = 0u; i < size; ++i) {
+            const auto element = cacheKeyValue(value.property(i), depth + 1);
+            if (element.isUndefined())
+                return QJsonValue::Undefined;
+            array.append(element);
+        }
+        return array;
+    }
 
     QString expressionFunction(const QString &source)
     {
@@ -219,10 +243,18 @@ void ScriptEngine::popUniformScope(const Bindings *exported)
     // beginning of the next iteration. Call-local values stay private.
     if (exported)
         for (const auto &uniform : exported->uniforms)
-            mUniformScopes.last().insert(uniform.bindingItemId, uniform.values);
+            mUniformScopes.last().insert(uniform.bindingItemId,
+                UniformValue{ uniform.values, exported->invalidBindings.contains(uniform.bindingItemId) });
 }
 
-const ScriptValueList *ScriptEngine::findUniform(ItemId id) const
+const ScriptValueList &ScriptEngine::UniformValue::read() const
+{
+    if (failed)
+        MessageCapture::recordFailure();
+    return values;
+}
+
+const ScriptEngine::UniformValue *ScriptEngine::findUniform(ItemId id) const
 {
     for (auto it = mUniformScopes.crbegin(); it != mUniformScopes.crend(); ++it)
         if (auto value = it->constFind(id); value != it->cend())
@@ -243,13 +275,14 @@ ScriptValueList ScriptEngine::evaluateUniform(const Binding &binding)
         const auto &scope = mUniformScopes.constLast();
         const auto it = scope.constFind(id);
         if (it != scope.cend())
-            return *it;
+            return it->read();
     }
+    const auto failures = MessageCapture::failures();
     mEvaluatingUniforms.insert(id);
     const auto values = evaluateValues(binding.values, id);
     mEvaluatingUniforms.remove(id);
     if (!mUniformScopes.isEmpty())
-        mUniformScopes.last().insert(id, values);
+        mUniformScopes.last().insert(id, UniformValue{ values, failures != MessageCapture::failures() });
     return values;
 }
 
@@ -479,6 +512,23 @@ std::optional<bool> ScriptEngine::evaluateCondition(const QString &expression,
         return {};
     }
     return result.toBool();
+}
+
+QJsonValue ScriptEngine::evaluateCacheKey(const QString &expression, ItemId itemId)
+{
+    const auto guardRunning = registerRunning();
+    const auto guardConsole = mConsoleScriptObject->setItemId(itemId);
+    const auto guardItem = mAppScriptObject->setCurrentItemId(itemId);
+    const auto result = evaluateExpression(expression);
+    if (result.isError()) {
+        outputError(result, itemId);
+        return QJsonValue::Undefined;
+    }
+    const auto key = cacheKeyValue(result);
+    if (key.isUndefined())
+        mMessages.insert(itemId, MessageType::ScriptError,
+            "Expected a cache key of finite numbers, strings, booleans or arrays of these");
+    return key;
 }
 
 void ScriptEngine::evaluateStatements(const QString &code, ItemId itemId)

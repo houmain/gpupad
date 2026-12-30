@@ -13,6 +13,7 @@
 #include <optional>
 #include <utility>
 
+class MessageCapture;
 class Reflection;
 struct SpvReflectDescriptorBinding;
 struct UniformBlockMember;
@@ -120,6 +121,7 @@ struct InspectedCall
     QJsonArray invocations;
     QJsonArray children;
     QJsonArray iterations;
+    QJsonObject cacheKey;
     ResolvedCallResources resources;
     ItemId callGroupId{};
     QString code;
@@ -150,7 +152,7 @@ struct InspectedCall
     QSet<ItemId> usedBindings;
     QSet<ItemId> sampledBindings;
     QHash<ItemId, TextureView> textureViews;
-    QSet<MessageId> messageIds;
+    void finish(const MessageCapture &capture);
 
     ItemId programId() const { return resources.values.programId; }
     QString callType() const;
@@ -193,6 +195,7 @@ struct InspectorSnapshot
     QHash<ItemId, QJsonObject> interfaces;
     QList<int> parents;
     QJsonArray iterations;
+    QJsonObject cacheKey;
     QList<int> queries;
 
     InspectedCall &append(const SessionModel &model, const Call &call,

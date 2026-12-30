@@ -230,14 +230,19 @@ void RenderSessionBase::buildCommandQueue(CommandQueue &commandQueue) noexcept
     const auto addBinding = [&](Commands &commands, const Binding &b,
                                 ItemId sourceId) {
         const auto bind = [&](auto apply) {
-            commands.emplace_back([this, sourceId, apply = std::move(apply)](
+            commands.emplace_back([this, id = b.id, sourceId, apply = std::move(apply)](
                                       BindingState &state) {
                 if (state.execution.skipped())
                     return;
                 auto &scope = state.scopes.top();
                 if (mInspector && sourceId)
                     scope.recordSource(sourceId, *mInspector);
+                const auto failures = MessageCapture::failures();
                 apply(scope);
+                if (failures != MessageCapture::failures())
+                    scope.invalidBindings.insert(id);
+                else if (!scope.invalidBindings.empty())
+                    scope.invalidBindings.remove(id);
             });
         };
         switch (b.bindingType) {
@@ -387,10 +392,9 @@ void RenderSessionBase::buildCommandQueue(CommandQueue &commandQueue) noexcept
         }
 
         return [this, &commandQueue, executeOn = call.executeOn,
-                   queueCall = std::move(queueCall)](const Invocation &invocation,
-                   BindingState &state, InspectedCall *inspected) {
-            executeLeafCall<RenderSession>(commandQueue, *queueCall,
-                invocation, executeOn, state, inspected);
+                   queueCall = std::move(queueCall)](const BindingState &state,
+                   InspectedCall *inspected) {
+            executeLeafCall<RenderSession>(commandQueue, *queueCall, executeOn, state, inspected);
         };
     };
 
@@ -412,14 +416,12 @@ void RenderSessionBase::buildCommandQueue(CommandQueue &commandQueue) noexcept
 
 template <typename RenderSession, typename CommandQueue>
 void RenderSessionBase::executeLeafCall(CommandQueue &queue,
-    typename CommandQueue::Call &call, const Invocation &invocation,
-    Call::ExecuteOn executeOn, const BindingState &state, InspectedCall *inspected)
+    typename CommandQueue::Call &call, Call::ExecuteOn executeOn,
+    const BindingState &state, InspectedCall *inspected)
 {
     const auto &kind = call.kind();
 
     const auto inspection = QScopedValueRollback(InspectedCall::current, inspected);
-    const auto capture = MessageCapture(inspected ? &inspected->messageIds : nullptr);
-    const auto path = MessageList::scopedCallPath(invocation.path);
     auto merged = kind.usesBindings() ? prepareBindings(state, inspected) : Bindings{ };
 
     auto &self = *static_cast<RenderSession *>(this);
@@ -433,7 +435,7 @@ void RenderSessionBase::executeLeafCall(CommandQueue &queue,
         queue.context.soundWorkGroupCount = getSoundWorkGroupCount(size);
         for (auto i = 0; i < mAudioChunkCount; ++i)
             call.execute(queue.context,
-                prepareSoundChunkBindings(queue, merged, invocation.id, i, size),
+                prepareSoundChunkBindings(queue, merged, call.itemId(), i, size),
                 mMessages, mScriptSession->engine());
     } else {
         call.execute(queue.context, std::move(merged), mMessages,
@@ -442,7 +444,7 @@ void RenderSessionBase::executeLeafCall(CommandQueue &queue,
 
     if (timing)
         self.endTimeQuery(query);
-    if (inspected)
+    if (inspected && !MessageCapture::currentFailed())
         mInspector->captureAccesses(*inspected, mSessionModelCopy, call.bindings(),
             mProperties, call.usedItems(), [&](InspectedResource &resource) {
                 // Texture buffers share their ID with the underlying Buffer.

@@ -424,6 +424,7 @@ void PropertiesEditor::addMappings(const QModelIndex &index,
         map(mGroupProperties->inlineScope, SessionModel::GroupInlineScope);
         map(mGroupProperties->iterations, SessionModel::GroupIterations);
         map(mGroupProperties->condition, SessionModel::GroupCondition);
+        map(mGroupProperties->cacheKey, SessionModel::GroupCacheKey);
         map(mGroupProperties->dynamic, SessionModel::GroupDynamic);
         break;
 

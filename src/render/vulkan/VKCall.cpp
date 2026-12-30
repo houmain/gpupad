@@ -2,6 +2,7 @@
 #include "VKCall.h"
 #include "render/EvaluatedProperties.h"
 #include "render/Inspector.h"
+#include "message/MessageCapture.h"
 #include "VKBuffer.h"
 #include "VKProgram.h"
 #include "VKStream.h"
@@ -131,8 +132,7 @@ void VKCall::execute(VKContext &context, Bindings &&bindings,
 
     if (mProgram && !mPipeline) {
         if (!validateShaderTypes() || !mProgram->link(context)) {
-            if (auto inspected = InspectedCall::current)
-                inspected->status = "Failed";
+            MessageCapture::recordFailure();
             return;
         }
 

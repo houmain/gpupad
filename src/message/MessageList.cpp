@@ -61,7 +61,7 @@ MessagePtr MessageList::makeMessage(ItemId itemId, MessageType type,
                 delete message;
                 markMessagesChanged();
             });
-    MessageCapture::record(messagePtr->id);
+    MessageCapture::record(*messagePtr);
     gMessages.append(messagePtr);
     markMessagesChanged();
     return messagePtr;

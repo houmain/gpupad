@@ -331,6 +331,9 @@ void SynchronizeLogic::handleFileChanged(const QString &fileName)
             const auto output = mRenderSession && mRenderSession->updating()
                 && FileDialog::isUntitled(fileName)
                 && (castItem<Texture>(item) || castItem<Buffer>(item));
+            // Publishing GPU output to an editor is not a new input edit.
+            if (output && mApplyingEvaluation)
+                return;
             const auto guard = QScopedValueRollback(mApplyingEvaluation,
                 mApplyingEvaluation || output);
             const auto index = mModel.getIndex(&item);

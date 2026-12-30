@@ -168,7 +168,7 @@ QJSValue BindingScriptObject::uniformValues() const
         return {};
     auto &engine = mAppScriptObject.engine();
     const auto cached = engine.findUniform(binding->id);
-    return engine.makeVector(cached ? *cached : engine.evaluateUniform(*binding));
+    return engine.makeVector(cached ? cached->read() : engine.evaluateUniform(*binding));
 }
 
 QJSValue BindingScriptObject::imageSize(int axis) const

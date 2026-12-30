@@ -1,6 +1,7 @@
 #include "GLCall.h"
 #include "render/EvaluatedProperties.h"
 #include "render/Inspector.h"
+#include "message/MessageCapture.h"
 #include "GLBuffer.h"
 #include "GLDevice.h"
 #include "GLProgram.h"
@@ -199,8 +200,8 @@ void GLCall::execute(GLContext &context, Bindings &&bindings,
             if (updateBindings(context, scriptEngine))
                 execute(context, messages, scriptEngine);
             mProgram->unbind(context);
-        } else if (auto inspected = InspectedCall::current) {
-            inspected->status = "Failed";
+        } else {
+            MessageCapture::recordFailure();
         }
     } else {
         execute(context, messages, scriptEngine);

@@ -5,6 +5,7 @@
 #include <QObject>
 #include <QJSEngine>
 #include <QJSValue>
+#include <QJsonValue>
 #include <QMap>
 #include <QSet>
 #include <array>
@@ -42,10 +43,17 @@ public:
     void setGlobal(const QString &name, QObject *object);
     void pushUniformScope();
     void popUniformScope(const Bindings *exported);
-    const ScriptValueList *findUniform(ItemId id) const;
+    struct UniformValue
+    {
+        ScriptValueList values;
+        bool failed;
+        const ScriptValueList &read() const;
+    };
+    const UniformValue *findUniform(ItemId id) const;
     ScriptValueList evaluateUniform(const Binding &binding);
     void validateScript(const QString &script, const QString &fileName);
     std::optional<bool> evaluateCondition(const QString &expression, ItemId itemId);
+    QJsonValue evaluateCacheKey(const QString &expression, ItemId itemId);
     void evaluateStatements(const QString &code, ItemId itemId);
     enum class ScriptType { Script, Library };
     QJSValue evaluateScript(const QString &script, const QString &fileName,
@@ -123,7 +131,7 @@ private:
     QJSValue mMakeItemLookup;
     QJSValue mVectorPrototype;
     QJSValueList mExpressionArguments;
-    QList<QHash<ItemId, ScriptValueList>> mUniformScopes;
+    QList<QHash<ItemId, UniformValue>> mUniformScopes;
     QSet<ItemId> mEvaluatingUniforms;
     QHash<const QString *, int> mLayoutValues;
     bool mResolvingLayout{};
