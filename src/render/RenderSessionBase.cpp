@@ -83,14 +83,27 @@ void RenderSessionBase::prepare(bool itemsChanged,
     mEvaluationType = evaluationType;
     mMessages.clear();
 
+    const auto &model = Singletons::sessionModel();
     if (!mScriptSession || (itemsChanged
-            && session().libraries != Singletons::sessionModel().sessionItem().libraries))
+            && session().libraries != model.sessionItem().libraries))
         mEvaluationType = EvaluationType::Reset;
     else if (mEvaluationType != EvaluationType::Reset)
         mScriptSession->update();
     if (mItemsChanged || mEvaluationType == EvaluationType::Reset) {
         mUsedItems.clear();
-        mSessionModelCopy = Singletons::sessionModel();
+        mSessionModelCopy = model;
+    } else if (!mModifiedItems.isEmpty()) {
+        // Keep the queue unless the new values change a resource layout.
+        for (const auto id : std::as_const(mModifiedItems)) {
+            const auto item = model.findItem(id);
+            const auto copy = mSessionModelCopy.findItem(id);
+            if (!item || !copy || !id)
+                continue;
+            mSessionModelCopy.setField(copy, SessionModel::Custom, item->custom);
+            if (const auto binding = castItem<Binding>(item))
+                mSessionModelCopy.setField(copy, SessionModel::BindingValues, binding->values);
+        }
+        mSessionModelCopy.clearUndoStack();
     }
     if (!recording()) {
         mSoundOutput->setBufferDuration(session().audioBufferSize);

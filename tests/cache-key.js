@@ -60,7 +60,7 @@ const disabled = app.session.insert(Object.assign({}, invoke, {
 }))
 const sequenceCheck = app.session.insert(evaluate(`
   const sequence = events.join()
-  const expected = round === 1 || round === 7 ? "local0,member0,outer0,outer1" : "outer0,outer1"
+  const expected = round === 1 ? "local0,member0,outer0,outer1" : "outer0,outer1"
   if (iteration !== 0 || sequence !== expected)
     throw new Error("Wrong nested execution order: " + sequence)
 `))
@@ -88,8 +88,9 @@ inspector.updated.connect(() => {
     const calls = item => inspector.findCalls(item.id)
     const reason = call => call.properties.skipReason?.value
     const round = frame >= 9 ? frame - 8 : frame
-    const rebuilt = frame === 7 || round === 1
-    const run = rebuilt || round === 4 || round === 6
+    // Only the pass whose key includes Light should rerun on the Uniform edit.
+    const rebuilt = round === 1
+    const run = rebuilt || round === 4 || round === 6 || frame === 7
     check(calls(sequenceCheck)[0].status === "Executed", "Nested execution order")
     const membersRun = calls(members.items[0])
     const parents = calls(outer.items[0].items[0])
@@ -150,6 +151,7 @@ inspector.updated.connect(() => {
       console.log(invalid ? "Cache key validation passed" : "Cache key passed")
     } else {
       if (frame === 6) control.values = ["2", "4"]
+      if (frame === 7) control.values = ["2", "2 + 2"]
       app.evaluate(frame === 8)
     }
   } catch (e) {

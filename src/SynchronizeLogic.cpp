@@ -320,7 +320,7 @@ void SynchronizeLogic::setEvaluationMode(EvaluationMode mode)
         triggerEvaluation(EvaluationType::Steady);
     } else if (mEvaluationMode == EvaluationMode::Automatic) {
         mEvaluationTimer->stop();
-        if (mRenderSessionInvalidated)
+        if (hasPendingChanges())
             triggerEvaluation(EvaluationType::Automatic);
         if (mRenderSession)
             Singletons::sessionModel().setActiveItems(
@@ -380,6 +380,11 @@ void SynchronizeLogic::handleItemsModified(const QModelIndex &topLeft,
         handleItemModified(topLeft);
 }
 
+bool SynchronizeLogic::hasPendingChanges() const
+{
+    return mRenderSessionInvalidated || !mModifiedItems.isEmpty();
+}
+
 void SynchronizeLogic::invalidateRenderSession()
 {
     mRenderSessionInvalidated = true;
@@ -430,9 +435,9 @@ void SynchronizeLogic::handleItemModified(const QModelIndex &index)
         mEditorItemsModified.insert(texture->id);
     }
 
-    // The next evaluation always needs a fresh snapshot. Only schedule one
-    // for a used item or a change that can make an item active.
-    mRenderSessionInvalidated = true;
+    // Uniform values and custom properties are read from the live snapshot.
+    if (index.column() != SessionModel::BindingValues && index.column() != SessionModel::Custom)
+        mRenderSessionInvalidated = true;
     const auto call = castItem<Call>(item);
     if ((mRenderSession && mRenderSession->usedItems().contains(item.id))
         || index.column() == SessionModel::SessionLibraries
@@ -581,7 +586,7 @@ void SynchronizeLogic::handleEvaluateTimout()
 void SynchronizeLogic::waitForMediaSources(EvaluationType &evaluationType)
 {
     auto &mediaManager = Singletons::mediaManager();
-    if (mediaManager.prepareMediaSources(mRenderSessionInvalidated))
+    if (mediaManager.prepareMediaSources(hasPendingChanges()))
         return;
 
     mPendingEvaluationType = (mEvaluationTimer->isActive()
@@ -661,7 +666,7 @@ void SynchronizeLogic::handleEvaluated()
 {
     // Publish only completed evaluations. Edits made while rendering need a
     // fresh preview until the next evaluation incorporates them.
-    if (mRenderSession && !mRenderSessionInvalidated) {
+    if (mRenderSession && !hasPendingChanges()) {
         const auto &properties = mRenderSession->evaluatedProperties();
         for (const auto [id, layout] : properties.textures.asKeyValueRange())
             if (layout != mEvaluatedProperties.textures.value(id))
