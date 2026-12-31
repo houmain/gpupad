@@ -164,8 +164,6 @@ struct InspectedCall
     void captureProperties(const SessionModel &model, const Call &call,
         const ResolvedCallResources &resolved);
     void setParameter(CallParameter id, double value);
-    void setDrawParameters(double first, double count, double instanceCount,
-        double baseVertex, double baseInstance, double drawCount);
     void addReflection(const Reflection &reflection);
     void addVariable(Binding::BindingType type, const QString &key, Variable variable);
     void addDescriptor(Binding::BindingType type, const QString &key,

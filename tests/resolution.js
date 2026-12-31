@@ -52,7 +52,7 @@ const indices = app.session.insert({ type: "Buffer", items: [{ type: "Block" }] 
 const inner = app.session.insert({
   type: "CallGroup", programId: program.id, vertexStreamId: stream.id, items: [
     { callType: "Compute", workGroups: '$("Params.amount").values[0] * 2' },
-    { callType: "DrawIndexed", programId: program.id, checked: false },
+    { callType: "Draw", programId: program.id, checked: false },
   ],
 })
 const outer = app.session.insert({

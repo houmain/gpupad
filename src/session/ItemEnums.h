@@ -441,22 +441,24 @@ namespace ItemEnums2 {
     Q_ENUM_NS(MipFilter)
 
     enum CallType {
-        Draw, // glDrawArrays(InstancedBaseInstance)
-        DrawIndexed, // glDrawElements(InstancedBaseVertexBaseInstance)
-        DrawIndirect, // gl(Multi)DrawArraysIndirect)
-        DrawIndexedIndirect, // gl(Multi)DrawElementsIndirect
+        Draw,
+        DrawIndirect,
         DrawMeshTasks,
         DrawMeshTasksIndirect,
+
         Compute,
         ComputeIndirect,
+        ComputeSound,
+
         TraceRays,
+        TraceRaysIndirect,
+
         Clear,
         Copy,
         Swap,
         AdvanceHistory,
         GenerateMipmaps,
-        ComputeSound,
-        TraceRaysIndirect,
+
         Invoke,
         Evaluate,
     };

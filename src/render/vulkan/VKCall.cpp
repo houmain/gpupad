@@ -66,7 +66,7 @@ void VKCall::setIndirectBuffer(VKBuffer *commands, const Block &block,
         mUsedItems += field->id;
 
     mIndirectStride = getBlockStride(block);
-    const auto expectedStride = getIndirectCommandSize(mCall.callType);
+    const auto expectedStride = mKind.indirectCommandSize();
     if (mIndirectStride != expectedStride) {
         mMessages.insert(block.id, MessageType::InvalidIndirectStride,
             QStringLiteral("%1/%2 bytes")
@@ -178,35 +178,11 @@ int VKCall::getMaxElementCount() const
 void VKCall::executeDraw(VKContext &context, MessageList &messages,
     ScriptEngine &scriptEngine)
 {
-    const auto first = scriptEngine.evaluateUInt(mCall.first, mCall.id);
-    const auto maxElementCount = getMaxElementCount();
-    const auto count = (!mCall.count.isEmpty()
-            ? scriptEngine.evaluateUInt(mCall.count, mCall.id)
-            : std::max(maxElementCount - static_cast<int>(first), 0));
-    const auto instanceCount =
-        scriptEngine.evaluateUInt(mCall.instanceCount, mCall.id);
-    const auto baseVertex =
-        scriptEngine.evaluateInt(mCall.baseVertex, mCall.id);
-    const auto firstInstance =
-        scriptEngine.evaluateUInt(mCall.baseInstance, mCall.id);
-    const auto drawCount = scriptEngine.evaluateUInt(mCall.drawCount, mCall.id);
-    if (auto inspected = InspectedCall::current)
-        inspected->setDrawParameters(first, count, instanceCount, baseVertex,
-            firstInstance, drawCount);
-
-    if (!count)
+    const auto args = evaluateDrawParameters(mCall, mKind, getMaxElementCount(),
+        scriptEngine, mMessages);
+    if (!args)
         return;
-
-    if (maxElementCount >= 0
-        && first + count > static_cast<uint32_t>(maxElementCount)) {
-        mMessages.insert(mCall.id, MessageType::CountExceeded,
-            first ? QStringLiteral("%1 + %2 > %3")
-                        .arg(first)
-                        .arg(count)
-                        .arg(maxElementCount)
-                  : QStringLiteral("%1 > %2").arg(count).arg(maxElementCount));
-        return;
-    }
+    const auto &[first, count, instanceCount, baseVertex, baseInstance, drawCount] = *args;
 
     auto primitiveOptions = mTarget->getPrimitiveOptions();
     //primitiveOptions.primitiveRestart = true;
@@ -245,40 +221,29 @@ void VKCall::executeDraw(VKContext &context, MessageList &messages,
             mIndexType);
     }
 
-    if (maxElementCount >= 0
-        && first + count > static_cast<uint32_t>(maxElementCount)) {
-        mMessages.insert(mCall.id, MessageType::CountExceeded,
-            first ? QStringLiteral("%1 + %2 > %3")
-                        .arg(first)
-                        .arg(count)
-                        .arg(maxElementCount)
-                  : QStringLiteral("%1 > %2").arg(count).arg(maxElementCount));
-        return;
-    }
-
-    if (mCall.callType == Call::CallType::Draw) {
+    if (mCall.callType == Call::CallType::Draw && !mKind.indexed) {
         renderPass.draw({
             .vertexCount = count,
             .instanceCount = instanceCount,
             .firstVertex = first,
-            .firstInstance = firstInstance,
+            .firstInstance = baseInstance,
         });
-    } else if (mCall.callType == Call::CallType::DrawIndexed) {
+    } else if (mCall.callType == Call::CallType::Draw) {
         renderPass.drawIndexed({
             .indexCount = count,
             .instanceCount = instanceCount,
             .firstIndex = first,
             .vertexOffset = baseVertex,
-            .firstInstance = firstInstance,
+            .firstInstance = baseInstance,
         });
-    } else if (mCall.callType == Call::CallType::DrawIndirect) {
+    } else if (mCall.callType == Call::CallType::DrawIndirect && !mKind.indexed) {
         renderPass.drawIndirect({
             .buffer = mIndirectBuffer->buffer(),
             .offset = mIndirectOffset,
             .drawCount = drawCount,
             .stride = static_cast<uint32_t>(mIndirectStride),
         });
-    } else if (mCall.callType == Call::CallType::DrawIndexedIndirect) {
+    } else if (mCall.callType == Call::CallType::DrawIndirect) {
         renderPass.drawIndexedIndirect({
             .buffer = mIndirectBuffer->buffer(),
             .offset = mIndirectOffset,

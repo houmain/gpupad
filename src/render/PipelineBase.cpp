@@ -131,6 +131,47 @@ void PipelineBase::addWritableBuffer(BufferBase *buffer)
         mWritableBuffers.insert(buffer);
 }
 
+std::optional<DrawParameters> evaluateDrawParameters(const Call &call,
+    const CallKind &kind, int maxElementCount, ScriptEngine &engine,
+    MessageList &messages)
+{
+    auto args = DrawParameters{ };
+    if (kind.indirect) {
+        args.drawCount = inspectParameter(CallParameter::DrawCount,
+            engine.evaluateUInt(call.drawCount, call.id));
+        return args;
+    }
+    if (kind.mesh)
+        return args;
+
+    args.first = inspectParameter(CallParameter::First,
+        engine.evaluateUInt(call.first, call.id));
+    const auto available = static_cast<uint32_t>(std::max(0, maxElementCount));
+    args.count = inspectParameter(CallParameter::Count, call.count.isEmpty()
+            ? available - std::min(args.first, available)
+            : engine.evaluateUInt(call.count, call.id));
+    args.instanceCount = inspectParameter(CallParameter::InstanceCount,
+        engine.evaluateUInt(call.instanceCount, call.id));
+    if (kind.indexed)
+        args.baseVertex = inspectParameter(CallParameter::BaseVertex,
+            engine.evaluateInt(call.baseVertex, call.id));
+    args.baseInstance = inspectParameter(CallParameter::BaseInstance,
+        engine.evaluateUInt(call.baseInstance, call.id));
+
+    if (!args.count)
+        return {};
+    if (maxElementCount >= 0 && uint64_t(args.first) + args.count > available) {
+        messages.insert(call.id, MessageType::CountExceeded,
+            args.first ? QStringLiteral("%1 + %2 > %3")
+                             .arg(args.first)
+                             .arg(args.count)
+                             .arg(available)
+                       : QStringLiteral("%1 > %2").arg(args.count).arg(available));
+        return {};
+    }
+    return args;
+}
+
 std::array<uint32_t, 3> PipelineBase::evaluateDispatch(const Call &call,
     ScriptEngine &engine, std::array<uint32_t, 3> localSize) const
 {

@@ -370,7 +370,7 @@ void RenderSessionBase::buildCommandQueue(CommandQueue &commandQueue) noexcept
 
     const auto makeLeafCall = [&](const Call &item, const Invocation &invocation) -> LeafCall {
         const auto path = MessageList::scopedCallPath(invocation.path);
-        const auto kind = getKind(item);
+        const auto kind = getKind(item, invocation.resources.values);
         if (kind.resource) {
             const auto id = item.resourceId;
             const auto buffer = addBufferOnce(id);

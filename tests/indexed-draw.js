@@ -56,7 +56,7 @@ if (perFace) {
     },
   ] })
   app.session.insert({
-    type: "Call", callType: "DrawIndexed", programId: draw.id, targetId: write.id,
+    type: "Call", callType: "Draw", programId: draw.id, targetId: write.id,
     vertexStreamId: stream.id, indexBufferBlockId: mesh.items[1].id, count: "6",
   })
 }
@@ -64,7 +64,7 @@ app.session.insert({
   type: "Call", callType: "Clear", resourceId: color.id, clearColor: "#ff000000",
 })
 const draws = [0, 3].map(first => app.session.insert({
-  type: "Call", callType: "DrawIndexed", programId: draw.id, targetId: target.id,
+  type: "Call", callType: "Draw", programId: draw.id, targetId: target.id,
   vertexStreamId: stream.id, indexBufferBlockId: mesh.items[1].id, first: String(first), count: "3",
 }))
 
@@ -132,12 +132,13 @@ inspector.updated.connect(() => {
       stencil.stencilBackReadMask = 0x0f
     }
   } else if (frame === 2) {
-    draws[1].first = "0"
+    // Shift the right triangle's indices onto the interleaved left vertices.
+    draws[1].baseVertex = "-1"
   } else if (frame === 3) {
     // An indexed draw using only the vertex ID needs no vertex stream.
     draws[0].checked = false
     draws[1].vertexStreamId = 0
-    draws[1].first = "3"
+    draws[1].baseVertex = "0"
     draw.items[0].setSource(`#version 450
 void main() {
 #ifdef VULKAN

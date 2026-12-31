@@ -40,6 +40,8 @@ CallProperties::CallProperties(PropertiesEditor *propertiesEditor, bool group)
         &CallProperties::updateWidgets);
     connect(mUi->resource, &ReferenceComboBox::currentDataChanged, this,
         &CallProperties::updateWidgets);
+    connect(mUi->indexBufferBlock, &ReferenceComboBox::currentDataChanged, this,
+        &CallProperties::updateWidgets);
     connect(mUi->primitiveType, &DataComboBox::currentDataChanged, this,
         &CallProperties::updateWidgets);
 
@@ -195,7 +197,7 @@ void CallProperties::updateWidgets()
     setFormVisibility(mUi->formLayout, mUi->labelVertexStream,
         mUi->vertexStream, resources || (kind.draw && !kind.mesh));
     setFormVisibility(mUi->formLayout, mUi->labelIndexBufferBlock,
-        mUi->indexBufferBlock, resources || kind.indexed);
+        mUi->indexBufferBlock, resources || (kind.draw && !kind.mesh));
     setFormVisibility(mUi->formLayout, mUi->labelPrimitiveType,
         mUi->primitiveType, kind.draw && !kind.mesh);
     setFormVisibility(mUi->formLayout, mUi->labelIndirectBufferBlock,
@@ -210,8 +212,11 @@ void CallProperties::updateWidgets()
         mUi->instanceCount, kind.draw && !kind.mesh && !kind.indirect);
     setFormVisibility(mUi->formLayout, mUi->labelFirstVertex, mUi->firstVertex,
         kind.draw && !kind.mesh && !kind.indirect);
+    const auto indexed = mUi->indexBufferBlock->currentData().toInt()
+        || mPropertiesEditor.model().item<CallGroup>(
+            mPropertiesEditor.currentModelIndex().parent());
     setFormVisibility(mUi->formLayout, mUi->labelBaseVertex, mUi->baseVertex,
-        kind.draw && kind.indexed && !kind.mesh && !kind.indirect);
+        kind.draw && !kind.mesh && !kind.indirect && indexed);
     setFormVisibility(mUi->formLayout, mUi->labelBaseInstance,
         mUi->baseInstance, kind.draw && !kind.mesh && !kind.indirect);
     setFormVisibility(mUi->formLayout, mUi->labelDrawCount, mUi->drawCount,

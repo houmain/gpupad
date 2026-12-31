@@ -3,11 +3,26 @@
 #include "Reflection.h"
 #include "RenderSessionBase.h"
 #include "scripting/ScriptEngine.h"
+#include <optional>
 #include <set>
 #include <span>
 
 std::vector<std::byte> packShaderRecordData(
     const ShaderRecordLayout &layout, const ScriptValueList &values);
+
+struct DrawParameters
+{
+    uint32_t first;
+    uint32_t count;
+    uint32_t instanceCount;
+    int32_t baseVertex;
+    uint32_t baseInstance;
+    uint32_t drawCount;
+};
+
+std::optional<DrawParameters> evaluateDrawParameters(const Call &call,
+    const CallKind &kind, int maxElementCount, ScriptEngine &engine,
+    MessageList &messages);
 
 class PipelineBase
 {

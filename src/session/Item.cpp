@@ -62,16 +62,13 @@ int getBlockStride(const Block &block)
     return stride;
 }
 
-int getIndirectCommandSize(Call::CallType callType)
+int CallKind::indirectCommandSize() const
 {
-    switch (callType) {
-    case Call::CallType::DrawIndirect:          return 4 * sizeof(uint32_t);
-    case Call::CallType::DrawIndexedIndirect:   return 5 * sizeof(uint32_t);
-    case Call::CallType::DrawMeshTasksIndirect: return 3 * sizeof(uint32_t);
-    case Call::CallType::ComputeIndirect:       return 3 * sizeof(uint32_t);
-    case Call::CallType::TraceRaysIndirect:     return 3 * sizeof(uint32_t);
-    default:                                    return 0;
-    }
+    if (!indirect)
+        return 0;
+    if (draw && !mesh)
+        return (indexed ? 5 : 4) * sizeof(uint32_t);
+    return 3 * sizeof(uint32_t);
 }
 
 bool isBlendingEnabled(const Attachment &attachment)
@@ -144,7 +141,7 @@ void ResolvedCallResources::apply(const ResolvedCallResources &overrides)
         }
 }
 
-CallKind getKind(const Call &call)
+CallKind getKind(const Call &call, const CallResources &resources)
 {
     auto kind = CallKind{ };
 
@@ -155,11 +152,11 @@ CallKind getKind(const Call &call)
     case Call::CallType::GenerateMipmaps:
     case Call::CallType::AdvanceHistory: kind.resource = true; break;
     case Call::CallType::Invoke:       kind.invoke = true; break;
-    case Call::CallType::Draw:         kind.draw = true; break;
-    case Call::CallType::DrawIndexed:  kind.draw = kind.indexed = true; break;
-    case Call::CallType::DrawIndirect: kind.draw = kind.indirect = true; break;
-    case Call::CallType::DrawIndexedIndirect:
-        kind.draw = kind.indirect = kind.indexed = true;
+    case Call::CallType::Draw:
+    case Call::CallType::DrawIndirect:
+        kind.draw = true;
+        kind.indirect = call.callType == Call::CallType::DrawIndirect;
+        kind.indexed = resources.indexBufferBlockId != 0;
         break;
     case Call::CallType::DrawMeshTasks: kind.draw = kind.mesh = true; break;
     case Call::CallType::DrawMeshTasksIndirect:
@@ -191,9 +188,7 @@ bool callTypeSupportsShaderType(Call::CallType callType,
 
     switch (callType) {
     case Call::CallType::Draw:
-    case Call::CallType::DrawIndexed:
     case Call::CallType::DrawIndirect:
-    case Call::CallType::DrawIndexedIndirect:
         switch (shaderType) {
         case Shader::ShaderType::Vertex:
         case Shader::ShaderType::Fragment:

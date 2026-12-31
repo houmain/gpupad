@@ -759,9 +759,7 @@ IEditor *PropertiesEditor::openItemEditor(const QModelIndex &index)
         case Call::CallType::Invoke:
         case Call::CallType::Evaluate: break;
         case Call::CallType::Draw:
-        case Call::CallType::DrawIndexed:
         case Call::CallType::DrawIndirect:
-        case Call::CallType::DrawIndexedIndirect:
         case Call::CallType::DrawMeshTasks:
         case Call::CallType::DrawMeshTasksIndirect:
         case Call::CallType::Compute:

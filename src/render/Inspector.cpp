@@ -151,7 +151,7 @@ void InspectedCall::captureProperties(const SessionModel &model,
     const Call &call, const ResolvedCallResources &resolved)
 {
     type = call.callType;
-    kind = getKind(call);
+    kind = getKind(call, resolved.values);
     if (type == Call::CallType::Evaluate) {
         code = call.code;
         return;
@@ -288,18 +288,6 @@ void InspectedCall::setParameter(CallParameter id, double value)
             parameter.value = value;
             return;
         }
-}
-
-void InspectedCall::setDrawParameters(double first, double count,
-    double instanceCount, double baseVertex, double baseInstance,
-    double drawCount)
-{
-    setParameter(CallParameter::First, first);
-    setParameter(CallParameter::Count, count);
-    setParameter(CallParameter::InstanceCount, instanceCount);
-    setParameter(CallParameter::BaseVertex, baseVertex);
-    setParameter(CallParameter::BaseInstance, baseInstance);
-    setParameter(CallParameter::DrawCount, drawCount);
 }
 
 void InspectedCall::addReflection(const Reflection &reflection)
@@ -779,7 +767,8 @@ void InspectorSnapshot::captureAccesses(const InspectedCall &call, const Session
         if (auto block = model.findItem<Block>(call.indirectBufferBlockId)) {
             auto access = Access{ call.id, Access::Read, "IndirectBuffer", block->id };
             access.offset = std::max(0, properties.layouts.blocks.value(block->id).offset);
-            access.size = parameterValue(call, CallParameter::DrawCount, 1) * getIndirectCommandSize(call.type);
+            access.size = parameterValue(call, CallParameter::DrawCount, 1)
+                * call.kind.indirectCommandSize();
             resource(block->parent->id).accesses.append(access);
         }
 }

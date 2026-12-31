@@ -408,6 +408,7 @@ struct CallKind
     bool resource;
     bool fromResource;
 
+    int indirectCommandSize() const;
     bool usesWorkGroups() const { return (compute || mesh) && !indirect && !sound; }
     bool usesLaunchSize() const { return trace && !indirect; }
     bool usesBindings() const { return draw || compute || trace || invoke; }
@@ -419,11 +420,11 @@ int getDataTypeSize(Field::DataType dataType);
 int getFieldSize(const Field &field);
 int getFieldRowOffset(const Field &field);
 int getBlockStride(const Block &block);
-int getIndirectCommandSize(Call::CallType callType);
 bool isBlendingEnabled(const Attachment &attachment);
 TextureKind getKind(Texture::Target target, Texture::Format format);
 TextureKind getKind(const Texture &texture);
-CallKind getKind(const Call &call);
+CallKind getKind(const Call &call, const CallResources &resources);
+inline CallKind getKind(const Call &call) { return getKind(call, call); }
 bool callTypeSupportsShaderType(Call::CallType callType,
     Shader::ShaderType shaderType);
 bool shouldExecute(Call::ExecuteOn executeOn, EvaluationType evaluationType);

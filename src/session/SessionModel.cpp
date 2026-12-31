@@ -1187,8 +1187,8 @@ bool SessionModel::shouldSerializeColumn(const Item &item,
             || (kind.draw && !kind.mesh));
         result &= (column != CallPrimitiveType || (kind.draw && !kind.mesh));
         result &= (column != CallPatchVertices || kind.patches);
-        result &= (column != CallIndexBufferBlockId || kind.indexed
-            || kind.invoke);
+        result &= (column != CallIndexBufferBlockId || kind.invoke
+            || (kind.draw && !kind.mesh));
         result &= (column != CallCount
             || ((kind.draw && !kind.mesh) && !kind.indirect));
         result &= (column != CallFirst
@@ -1198,7 +1198,7 @@ bool SessionModel::shouldSerializeColumn(const Item &item,
         result &= (column != CallBaseInstance
             || (kind.draw && !kind.mesh && !kind.indirect));
         result &= (column != CallBaseVertex
-            || (kind.draw && kind.indexed && !kind.mesh && !kind.indirect));
+            || (kind.draw && !kind.mesh && !kind.indirect));
         result &= (column != CallIndirectBufferBlockId || kind.indirect);
         result &= (column != CallDrawCount || (kind.draw && kind.indirect));
         result &= (column != CallWorkGroups || kind.usesWorkGroups());

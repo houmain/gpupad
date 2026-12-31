@@ -66,7 +66,7 @@ void D3DCall::setIndirectBuffer(D3DBuffer *commands, const Block &block,
         mUsedItems += field->id;
 
     mIndirectStride = getBlockStride(block);
-    const auto expectedStride = getIndirectCommandSize(mCall.callType);
+    const auto expectedStride = mKind.indirectCommandSize();
     if (mIndirectStride != expectedStride) {
         mMessages.insert(block.id, MessageType::InvalidIndirectStride,
             QStringLiteral("%1/%2 bytes")
@@ -162,35 +162,11 @@ int D3DCall::getMaxElementCount() const
 void D3DCall::executeDraw(D3DContext &context, MessageList &messages,
     ScriptEngine &scriptEngine)
 {
-    const auto first = scriptEngine.evaluateUInt(mCall.first, mCall.id);
-    const auto maxElementCount = getMaxElementCount();
-    const auto count = (!mCall.count.isEmpty()
-            ? scriptEngine.evaluateUInt(mCall.count, mCall.id)
-            : std::max(maxElementCount - static_cast<int>(first), 0));
-    const auto instanceCount =
-        scriptEngine.evaluateUInt(mCall.instanceCount, mCall.id);
-    const auto baseVertex =
-        scriptEngine.evaluateInt(mCall.baseVertex, mCall.id);
-    const auto firstInstance =
-        scriptEngine.evaluateUInt(mCall.baseInstance, mCall.id);
-    const auto drawCount = scriptEngine.evaluateUInt(mCall.drawCount, mCall.id);
-    if (auto inspected = InspectedCall::current)
-        inspected->setDrawParameters(first, count, instanceCount, baseVertex,
-            firstInstance, drawCount);
-
-    if (!count)
+    const auto args = evaluateDrawParameters(mCall, mKind, getMaxElementCount(),
+        scriptEngine, mMessages);
+    if (!args)
         return;
-
-    if (maxElementCount >= 0
-        && first + count > static_cast<uint32_t>(maxElementCount)) {
-        mMessages.insert(mCall.id, MessageType::CountExceeded,
-            first ? QStringLiteral("%1 + %2 > %3")
-                        .arg(first)
-                        .arg(count)
-                        .arg(maxElementCount)
-                  : QStringLiteral("%1 > %2").arg(count).arg(maxElementCount));
-        return;
-    }
+    const auto &[first, count, instanceCount, baseVertex, baseInstance, drawCount] = *args;
 
     if (!mPipeline)
         return;
@@ -224,22 +200,18 @@ void D3DCall::executeDraw(D3DContext &context, MessageList &messages,
             mPipeline->evaluateDispatch(mCall, scriptEngine, mProgram->localSize());
         if (SUCCEEDED(context.graphicsCommandList.As(&commandList)))
             commandList->DispatchMesh(x, y, z);
-    } else if (mCall.callType == Call::CallType::Draw) {
+    } else if (mCall.callType == Call::CallType::Draw && !mKind.indexed) {
         context.graphicsCommandList->DrawInstanced(count, instanceCount, first,
-            firstInstance);
-    } else if (mCall.callType == Call::CallType::DrawIndexed) {
+            baseInstance);
+    } else if (mCall.callType == Call::CallType::Draw) {
         context.graphicsCommandList->DrawIndexedInstanced(count, instanceCount,
-            first, baseVertex, firstInstance);
-    } else if (mCall.callType == Call::CallType::DrawIndirect
-        || mCall.callType == Call::CallType::DrawIndexedIndirect
-        || mCall.callType == Call::CallType::DrawMeshTasksIndirect) {
+            first, baseVertex, baseInstance);
+    } else if (mKind.indirect) {
         if (!mIndirectCommandSignature) {
             const auto argument = D3D12_INDIRECT_ARGUMENT_DESC{
-                .Type = (mCall.callType == Call::CallType::DrawIndirect
-                        ? D3D12_INDIRECT_ARGUMENT_TYPE_DRAW
-                    : mCall.callType == Call::CallType::DrawIndexedIndirect
-                        ? D3D12_INDIRECT_ARGUMENT_TYPE_DRAW_INDEXED
-                        : D3D12_INDIRECT_ARGUMENT_TYPE_DISPATCH_MESH),
+                .Type = (mKind.mesh ? D3D12_INDIRECT_ARGUMENT_TYPE_DISPATCH_MESH
+                    : mKind.indexed ? D3D12_INDIRECT_ARGUMENT_TYPE_DRAW_INDEXED
+                                    : D3D12_INDIRECT_ARGUMENT_TYPE_DRAW),
             };
             const auto signature = D3D12_COMMAND_SIGNATURE_DESC{
                 .ByteStride = static_cast<UINT>(mIndirectStride),
