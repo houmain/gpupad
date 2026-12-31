@@ -1052,12 +1052,8 @@ bool SessionModel::shouldSerializeColumn(const Item &item,
     case Item::Type::Session: {
         const auto &session = static_cast<const Session &>(item);
         result &= (column != SessionLibraries || !session.libraries.isEmpty());
-        for (auto c : {
-                 SessionApiVersion,
-                 SessionFlipViewport,
-                 SessionReverseCulling,
-             })
-            result &= (column != c || rendererHasSetting(session.renderer, c));
+        result &= (column != SessionApiVersion || session.renderer == Session::Renderer::Vulkan);
+        result &= (column != SessionFlipViewport || session.renderer != Session::Renderer::OpenGL);
         break;
     }
 
@@ -1258,18 +1254,4 @@ bool SessionModel::shouldSerializeColumn(const Item &item,
     default: break;
     }
     return result;
-}
-
-bool rendererHasSetting(Session::Renderer renderer,
-    SessionModel::ColumnType column)
-{
-    using R = Session::Renderer;
-    using CT = SessionModel::ColumnType;
-    switch (column) {
-    default:                        break;
-    case CT::SessionApiVersion:     return (renderer == R::Vulkan);
-    case CT::SessionReverseCulling: return (renderer != R::OpenGL);
-    case CT::SessionFlipViewport:   return (renderer != R::OpenGL);
-    }
-    return false;
 }

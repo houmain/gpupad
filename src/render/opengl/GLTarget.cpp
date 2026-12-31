@@ -22,7 +22,7 @@ namespace {
 
 GLTarget::GLTarget(const Target &target, GLRenderSession &renderSession)
     : mItemId(target.id)
-    , mFrontFace(target.frontFace)
+    , mFrontFace(renderSession.frontFace(target))
     , mCullMode(target.cullMode)
     , mPolygonMode(target.polygonMode)
     , mLogicOperation(target.logicOperation)
@@ -30,6 +30,7 @@ GLTarget::GLTarget(const Target &target, GLRenderSession &renderSession)
     , mDefaultSamples(target.defaultSamples)
 {
     mUsedItems += target.id;
+    mUsedItems += renderSession.session().id;
 
     const auto layout = renderSession.targetLayout(target);
     mDefaultWidth = layout.width;

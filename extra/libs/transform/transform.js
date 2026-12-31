@@ -277,7 +277,7 @@ function ortho(left, right, bottom, top, near, far, zeroToOne = app.session.rend
 function clipToTexture() {
   const { renderer, flipViewport } = app.session
   const gl = renderer === "OpenGL"
-  const invertY = renderer === "Vulkan" ? flipViewport : renderer === "Direct3D" && !flipViewport
+  const invertY = (renderer !== "OpenGL" && !flipViewport)
   return [
     0.5, 0, 0, 0,
     0, invertY ? -0.5 : 0.5, 0, 0,

@@ -14,7 +14,7 @@
     ADD(SessionShaderIncludePaths, Session, shaderIncludePaths)               \
     ADD(SessionLibraries, Session, libraries)                                 \
     ADD(SessionFlipViewport, Session, flipViewport)                           \
-    ADD(SessionReverseCulling, Session, reverseCulling)                       \
+    ADD(SessionReverseWinding, Session, reverseWinding)                       \
     ADD(SessionAudioBufferSize, Session, audioBufferSize)                     \
     ADD(SessionAudioChunkSize, Session, audioChunkSize)                       \
     ADD(SessionAudioSampleRate, Session, audioSampleRate)                     \

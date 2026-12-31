@@ -1,6 +1,18 @@
 #include "D3DTarget.h"
 
 namespace {
+    bool supportsInvertedViewport(ID3D12Device &device)
+    {
+#if defined(D3D12_SDK_VERSION) && D3D12_SDK_VERSION >= 602
+        auto options = D3D12_FEATURE_DATA_D3D12_OPTIONS13{};
+        return SUCCEEDED(device.CheckFeatureSupport(
+                   D3D12_FEATURE_D3D12_OPTIONS13, &options, sizeof(options)))
+            && options.InvertedViewportHeightFlipsYSupported;
+#else
+        return false;
+#endif
+    }
+
     bool supportsIndependentStencil(ID3D12Device &device)
     {
 #if defined(D3D12_SDK_VERSION) && D3D12_SDK_VERSION >= 606
@@ -68,7 +80,7 @@ namespace {
 
 D3DTarget::D3DTarget(const Target &target, D3DRenderSession &renderSession)
     : mItemId(target.id)
-    , mFrontFace(target.frontFace)
+    , mFrontFace(renderSession.frontFace(target))
     , mCullMode(target.cullMode)
     , mPolygonMode(target.polygonMode)
     , mLogicOperation(target.logicOperation)
@@ -79,12 +91,6 @@ D3DTarget::D3DTarget(const Target &target, D3DRenderSession &renderSession)
     mUsedItems += renderSession.session().id;
 
     mFlipViewport = renderSession.session().flipViewport;
-
-    // A negative viewport height reverses Direct3D's winding.
-    if (renderSession.session().reverseCulling != mFlipViewport)
-        mFrontFace = (mFrontFace == Target::FrontFace::CW
-                ? Target::FrontFace::CCW
-                : Target::FrontFace::CW);
 
     const auto layout = renderSession.targetLayout(target);
     mDefaultWidth = layout.width;
@@ -122,6 +128,12 @@ bool D3DTarget::setupPipelineState(D3DContext &context,
     D3D12_GRAPHICS_PIPELINE_STATE_DESC &state, const Attachment *&independentMasks)
 {
     independentMasks = nullptr;
+    if (mFlipViewport && !supportsInvertedViewport(context.device)) {
+        mMessages.insert(mItemId, MessageType::CreatingTargetFailed,
+            QStringLiteral("Flip Viewport unsupported by this device"));
+        return false;
+    }
+
     state.RasterizerState.FillMode = toD3D(mPolygonMode);
     state.RasterizerState.CullMode = toD3D(mCullMode);
     state.RasterizerState.FrontCounterClockwise =

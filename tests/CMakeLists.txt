@@ -29,6 +29,10 @@ function(add_gpupad_test renderer test success)
             -P "${CMAKE_CURRENT_SOURCE_DIR}/run.cmake"
         WORKING_DIRECTORY "${work_dir}")
     set_tests_properties(${name} PROPERTIES LABELS ${renderer} TIMEOUT 60)
+    if(renderer STREQUAL "Direct3D" AND test MATCHES "^matrices-")
+        set_tests_properties(${name} PROPERTIES
+            SKIP_REGULAR_EXPRESSION "Flip Viewport unsupported by this device")
+    endif()
 endfunction()
 
 function(add_renderer_tests renderer)

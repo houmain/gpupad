@@ -240,7 +240,7 @@ void SessionProperties::addMappings(QDataWidgetMapper &mapper)
     mapper.addMapping(mUi->shaderIncludePaths,
         SessionModel::SessionShaderIncludePaths);
 
-    mapper.addMapping(mUi->reverseCulling, SessionModel::SessionReverseCulling);
+    mapper.addMapping(mUi->reverseWinding, SessionModel::SessionReverseWinding);
     mapper.addMapping(mUi->flipViewport, SessionModel::SessionFlipViewport);
 }
 
@@ -474,7 +474,7 @@ void SessionProperties::updateWidgets()
         || hasSetting(SCS::autoSampledTextures)
         || hasSetting(SCS::vulkanRulesRelaxed);
 
-    mUi->rendererOptions->setVisible(!hasOpenGLRenderer);
+    mUi->flipViewport->setVisible(!hasOpenGLRenderer);
     mUi->shaderCompilerSettings->setVisible(hasShaderCompilerSettings);
 
     setFormVisibility(mUi->shaderCompilerSettingsLayout, mUi->labelSprivVersion,

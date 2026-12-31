@@ -21,7 +21,7 @@ public:
         SessionShaderPreamble,
         SessionShaderIncludePaths,
         SessionLibraries,
-        SessionReverseCulling,
+        SessionReverseWinding,
         SessionFlipViewport,
         SessionAudioBufferSize,
         SessionAudioChunkSize,

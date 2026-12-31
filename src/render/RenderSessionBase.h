@@ -185,6 +185,7 @@ public:
     BlockLayout blockLayout(const Block &block);
     TextureLayout textureLayout(const Texture &texture);
     TargetLayout targetLayout(const Target &target);
+    Target::FrontFace frontFace(const Target &target) const;
     const EvaluatedProperties &evaluatedProperties() const override { return mProperties; }
     BlockLayout previewBlock(const Block &block);
     TextureLayout previewTexture(const Texture &texture);

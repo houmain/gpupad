@@ -31,6 +31,26 @@ check(compute.workGroups === "[Math.ceil(512 / 8), 2]", "Preserve dispatch expre
 check(JSON.parse(app.readTextFile("old.gpjs")).version === "4.10", "Leave original file intact")
 check(JSON.stringify(convert("roundtrip", old)) === JSON.stringify(old), "Round-trip a saved session")
 
+for (const renderer of ["Vulkan", "Direct3D"]) {
+  for (const flipViewport of [false, true]) {
+    const name = renderer + "-" + flipViewport
+    const saved = convert(name, {
+      type: "Session", version: "4.11", renderer, flipViewport, reverseCulling: true,
+    })
+    check(saved.flipViewport === (renderer === "Vulkan" ? !flipViewport : flipViewport),
+          renderer + " viewport conversion")
+    check(saved.reverseWinding && !("reverseCulling" in saved), "Rename Reverse Culling")
+    // Development builds can still derive a 4.x version from the latest tag.
+    saved.version = "4.10"
+    const again = convert(name + "-roundtrip", saved)
+    check(again.flipViewport === saved.flipViewport && again.reverseWinding,
+          renderer + " viewport round-trip")
+  }
+}
+const gl = convert("opengl", { type: "Session", version: "5.0", renderer: "OpenGL",
+  flipViewport: true, reverseWinding: true })
+check(gl.reverseWinding && !("flipViewport" in gl), "OpenGL saves only Reverse Winding")
+
 const call = (callType, fields) => Object.assign({ type: "Call", checked: false, callType }, fields)
 const uniform = editor => ({ type: "Binding", editor, values: ["1", "2", "3", "4", "5", "6"] })
 const custom = { items: [call("ClearBuffer", { bufferId: 7 })] }

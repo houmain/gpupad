@@ -553,6 +553,17 @@ TargetLayout RenderSessionBase::targetLayout(const Target &target)
     return resolve(target, mScriptSession->engine(), mProperties.layouts.targets);
 }
 
+Target::FrontFace RenderSessionBase::frontFace(const Target &target) const
+{
+    const auto &settings = session();
+    const auto flipped = (settings.renderer != Session::Renderer::OpenGL
+        && settings.flipViewport);
+    if (settings.reverseWinding == flipped)
+        return target.frontFace;
+    using Face = Target::FrontFace;
+    return target.frontFace == Face::CW ? Face::CCW : Face::CW;
+}
+
 BlockLayout RenderSessionBase::previewBlock(const Block &block)
 {
     if (!mScriptSession)

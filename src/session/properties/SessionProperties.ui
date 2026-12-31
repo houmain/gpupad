@@ -138,9 +138,9 @@
        </widget>
       </item>
       <item row="1" column="0">
-       <widget class="QCheckBox" name="reverseCulling">
+       <widget class="QCheckBox" name="reverseWinding">
         <property name="text">
-         <string>Reverse Culling</string>
+         <string>Reverse Winding</string>
         </property>
        </widget>
       </item>

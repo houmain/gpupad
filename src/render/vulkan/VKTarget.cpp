@@ -3,7 +3,7 @@
 VKTarget::VKTarget(const Target &target, VKRenderSession &renderSession)
     : mDevice(renderSession.device())
     , mItemId(target.id)
-    , mFrontFace(target.frontFace)
+    , mFrontFace(renderSession.frontFace(target))
     , mCullMode(target.cullMode)
     , mPolygonMode(target.polygonMode)
     , mLogicOperation(target.logicOperation)
@@ -12,13 +12,6 @@ VKTarget::VKTarget(const Target &target, VKRenderSession &renderSession)
 {
     mUsedItems += target.id;
     mUsedItems += renderSession.session().id;
-
-    // A positive Vulkan viewport height reverses clip-space winding.
-    const auto &session = renderSession.session();
-    if (session.reverseCulling != !session.flipViewport)
-        mFrontFace = (mFrontFace == Target::FrontFace::CW
-                ? Target::FrontFace::CCW
-                : Target::FrontFace::CW);
 
     const auto layout = renderSession.targetLayout(target);
     mDefaultWidth = layout.width;

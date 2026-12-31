@@ -189,6 +189,3 @@ private:
     mutable JsonArray mDraggedJson;
     mutable QMap<ItemId, QString> mDraggedUntitledFileNames;
 };
-
-bool rendererHasSetting(Session::Renderer renderer,
-    SessionModel::ColumnType column);

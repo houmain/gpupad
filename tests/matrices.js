@@ -2,9 +2,12 @@
 const inspector = app.inspector
 app.session.shaderLanguage = matrixLanguage
 app.session.shaderCompiler = matrixCompiler
-const glsl = matrixLanguage === "GLSL"
-const slang = matrixLanguage === "Slang"
-const doubles = glsl && testRenderer === "OpenGL"
+const glsl = (matrixLanguage === "GLSL")
+const slang = (matrixLanguage === "Slang")
+const openGL = (testRenderer === "OpenGL")
+const doubles = (glsl && openGL)
+if (app.session.flipViewport || app.session.reverseWinding)
+  throw new Error("Expected an upright viewport and the Target's winding by default")
 
 // Sample the first texel to check both clip depth and viewport orientation.
 // The vertex shader emits z/w = 0.25, regardless of source language.
@@ -111,16 +114,14 @@ const items = [
 app.session.insert({ type: "Call", callType: "Compute", programId: program.id, items })
 inspector.updated.connect(() => {
   const values = new Float32Array(output.getData())
-  const openGL = testRenderer === "OpenGL"
-  const firstRowPositive = testRenderer === "Vulkan" ? app.session.flipViewport :
-    testRenderer === "Direct3D" && !app.session.flipViewport
+  const firstRowPositive = (!openGL && !app.session.flipViewport)
   const expected = [
     5, 7, 9, 1,
     1, 3, 5, 0, 2, 4, 6, 0,
     7, 9, 11, 0, 8, 10, 12, 0,
     13, 15, 17, 0, 14, 16, 18, 0,
     19, 20, 21, 22,
-    openGL ? 0.625 : 0.25, firstRowPositive ? 1 : -1, app.session.reverseCulling ? -1 : 1, 1,
+    openGL ? 0.625 : 0.25, firstRowPositive ? 1 : -1, app.session.reverseWinding ? -1 : 1, 1,
   ]
   const buffers = inspector.calls[1].interface.stages[0].buffers
   const { members } = buffers.find(b => (b.name || b.type) === "Params")
@@ -138,11 +139,12 @@ inspector.updated.connect(() => {
     console.error("Unexpected matrix reflection " + JSON.stringify(members))
   else if (values.join() !== expected.join())
     console.error("Unexpected matrix values " + values.join())
-  else if (!openGL && app.session.flipViewport) {
-    app.session.flipViewport = false
+  else if (!app.session.reverseWinding) {
+    app.session.reverseWinding = true
     app.evaluate()
-  } else if (!openGL && !app.session.reverseCulling) {
-    app.session.reverseCulling = true
+  } else if (!openGL && !app.session.flipViewport) {
+    app.session.flipViewport = true
+    app.session.reverseWinding = false
     app.evaluate()
   } else {
     console.log("Matrices passed")

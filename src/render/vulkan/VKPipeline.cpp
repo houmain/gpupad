@@ -157,8 +157,8 @@ std::optional<KDGpu::RenderPassCommandRecorder> VKPipeline::beginRenderPass(
     auto renderPass = context.commandRecorder->beginRenderPass(passOptions);
     renderPass.setPipeline(mGraphicsPipeline);
 
-    if (flipViewport) {
-        // https://www.saschawillems.de/blog/2019/03/29/flipping-the-vulkan-viewport/
+    // Vulkan's native viewport maps positive Y downwards.
+    if (!flipViewport) {
         renderPass.setViewport({
             .x = 0,
             .y = static_cast<float>(passOptions.framebufferHeight),

@@ -81,7 +81,12 @@ namespace {
 void convertItemTo5_0(JsonObject &item)
 {
     const auto type = jsonValue<QString>(item, "type");
-    if (type == "Call" || (type.isEmpty() && item.count("callType")))
+    if (type == "Session" && !item.count("reverseWinding")) {
+        renameProperty(item, "reverseCulling", "reverseWinding");
+        // Vulkan previously flipped relative to its native Y-down viewport.
+        if (jsonValue<QString>(item, "renderer") == "Vulkan" && item.count("flipViewport"))
+            item["flipViewport"] = !jsonValue<bool>(item, "flipViewport");
+    } else if (type == "Call" || (type.isEmpty() && item.count("callType")))
         convertCall(item);
     else if ((type == "Binding" || type.isEmpty()) && item.count("editor")
         && jsonValue<QString>(item, "bindingType", "Uniform") == "Uniform")

@@ -64,7 +64,7 @@ rejects(() => t.compose([1, 2, 3], [0, 1]), "four components")
 
 const renderer = app.session.renderer
 // NDC Y at the first texture row with flipViewport off and on.
-const firstRow = { OpenGL: [-1, -1], Vulkan: [-1, 1], Direct3D: [1, -1] }[renderer]
+const firstRow = renderer === "OpenGL" ? [-1, -1] : [1, -1]
 const depth = renderer === "OpenGL" ? -1 : 0
 const projection = t.perspective(quarter, [800, 400, 1], 2, 10)
 near(projection, t.perspective(quarter, 2, 2, 10, depth === 0), renderer + " aspect")
