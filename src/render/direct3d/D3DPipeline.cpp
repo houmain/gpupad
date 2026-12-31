@@ -115,9 +115,14 @@ namespace {
         };
     }
 
-    QString elementName(const QString &name, UINT count, UINT index)
+    QString elementName(const auto &bindings, const QString &name, UINT count, UINT index)
     {
-        return count == 1 ? name : QStringLiteral("%1[%2]").arg(name).arg(index);
+        // Direct3D reports the same count for a scalar and a fixed array of one.
+        if (count != 1)
+            return QStringLiteral("%1[%2]").arg(name).arg(index);
+        if (!bindings.contains(name) && bindings.contains(name + "[0]"))
+            return name + "[0]";
+        return name;
     }
 
     auto samplerSource(const D3DShader &shader, const SpvReflectDescriptorBinding &binding)
@@ -176,42 +181,12 @@ D3D12_SHADER_INPUT_BIND_DESC D3DPipeline::getD3DBindingDesc(
         desc.NumSamples = getStructuredBufferStride(binding);
 
     if (!desc.BindCount || desc.BindCount == UINT_MAX) {
-        desc.BindCount = 0;
-        if (desc.Type != D3D_SIT_STRUCTURED || binding.array.dims_count != 1) {
+        if (desc.Type == D3D_SIT_TEXTURE || desc.Type == D3D_SIT_STRUCTURED)
+            desc.BindCount = runtimeArraySize(binding);
+        else {
             mMessages.insert(mItemId, MessageType::NotImplemented,
                 "Unbounded resource array");
-            return desc;
-        }
-
-        const auto name = QString::fromUtf8(binding.name);
-        const auto prefix = name + '[';
-        for (auto it = mBindings.buffers.lower_bound(prefix);
-            it != mBindings.buffers.end() && it->first.startsWith(prefix);
-            ++it) {
-            const auto suffix = it->first.mid(prefix.size());
-            if (!suffix.endsWith(']'))
-                continue;
-            const auto text = suffix.chopped(1);
-            auto ok = false;
-            const auto index = text.toUInt(&ok);
-            if (!ok || QString::number(index) != text)
-                continue;
-            if (index >= D3D12_MAX_SHADER_VISIBLE_DESCRIPTOR_HEAP_SIZE_TIER_1) {
-                mMessages.insert(mItemId, MessageType::FeatureNotSupported,
-                    "Descriptor heap capacity");
-                desc.BindCount = 0;
-                return desc;
-            }
-            desc.BindCount = std::max(desc.BindCount, index + 1);
-        }
-        for (auto i = 0u; i < std::max(desc.BindCount, 1u); ++i) {
-            const auto elementName = QStringLiteral("%1[%2]").arg(name).arg(i);
-            if (!find(mBindings.buffers, elementName)) {
-                mMessages.insert(mItemId, MessageType::BufferNotSet,
-                    elementName);
-                desc.BindCount = 0;
-                return desc;
-            }
+            desc.BindCount = 0;
         }
     }
     return desc;
@@ -485,7 +460,7 @@ bool D3DPipeline::createRootSignatureFromTables(D3DContext &context,
                 binding.count, binding.binding, binding.set);
             const auto [name, combined] = samplerSource(shader, binding);
             for (auto i = 0u; i < binding.count; ++i)
-                mSamplerSlots.push_back({ elementName(name, binding.count, i), combined });
+                mSamplerSlots.push_back({ name, combined, binding.count, i });
             count += binding.count;
         }
         if (count) {
@@ -557,6 +532,11 @@ bool D3DPipeline::setDescriptors(D3DContext &context,
     }
 
     if (mSamplers.heap) {
+        const auto samplerKey = [&](const SamplerSlot &slot) {
+            return slot.combined
+                ? elementName(mBindings.textures, slot.name, slot.count, slot.index)
+                : elementName(mBindings.samplers, slot.name, slot.count, slot.index);
+        };
         // A sampler slot can be shared by multiple ray-tracing stages.
         if (auto call = InspectedCall::current)
             for (const auto &shader : mProgram.shaders()) {
@@ -569,14 +549,15 @@ bool D3DPipeline::setDescriptors(D3DContext &context,
                     const auto type = combined ? Binding::BindingType::Texture
                                                : Binding::BindingType::Sampler;
                     for (auto i = 0u; i < binding.count; ++i)
-                        call->addDescriptor(type, elementName(name, binding.count, i),
+                        call->addDescriptor(type, samplerKey({ name, combined, binding.count, i }),
                             shader.reflection(), binding, i);
                 }
             }
         auto handle = CD3DX12_CPU_DESCRIPTOR_HANDLE(mSamplers.cpu);
         for (const auto &slot : mSamplerSlots) {
+            const auto key = samplerKey(slot);
             const auto bind = [&](const auto &bindings) {
-                const auto binding = find(bindings, slot.name);
+                const auto binding = find(bindings, key);
                 if (!binding || !binding->sampler)
                     return false;
                 useSampler(binding->bindingItemId, *binding->sampler);
@@ -589,7 +570,7 @@ bool D3DPipeline::setDescriptors(D3DContext &context,
                 const auto type = (slot.combined
                         ? MessageType::TextureSamplerNotSet
                         : MessageType::SamplerNotSet);
-                mMessages.insert(mItemId, type, slot.name);
+                mMessages.insert(mItemId, type, key);
                 return false;
             }
             handle.Offset(1, mSamplers.stride);
@@ -666,7 +647,7 @@ bool D3DPipeline::setDescriptors(D3DContext &context,
             switch (bindDesc.Type) {
             case D3D_SIT_CBUFFER: {
                 for (auto i = 0u; i < bindDesc.BindCount; ++i) {
-                    const auto key = elementName(bindingName, bindDesc.BindCount, i);
+                    const auto key = elementName(mBindings.buffers, bindingName, binding.count, i);
                     inspect(Type::Buffer, key, i);
                     if (const auto source = find(mBindings.buffers, key)) {
                         if (!source->buffer) {
@@ -716,21 +697,16 @@ bool D3DPipeline::setDescriptors(D3DContext &context,
                 const auto isUav = (bindDesc.Type == D3D_SIT_UAV_RWBYTEADDRESS
                     || bindDesc.Type == D3D_SIT_UAV_RWSTRUCTURED);
                 for (auto i = 0u; i < bindDesc.BindCount; ++i) {
-                    const auto elementName = (bindDesc.Type
-                                    == D3D_SIT_STRUCTURED
-                                && (binding.count != 1
-                                    || binding.array.dims_count)
-                            ? QStringLiteral("%1[%2]").arg(bindingName).arg(i)
-                            : bindingName);
-                    inspect(Type::Buffer, elementName, i);
+                    const auto key = elementName(mBindings.buffers, bindingName, binding.count, i);
+                    inspect(Type::Buffer, key, i);
                     auto buffer = std::add_pointer_t<D3DBuffer>{ };
                     auto bufferOffset = uint32_t{ };
                     auto bufferSize = uint32_t{ };
-                    if (elementName == PrintfBase::bufferBindingName()) {
+                    if (key == PrintfBase::bufferBindingName()) {
                         buffer =
                             &mProgram.printf().getInitializedBuffer(context);
                     } else if (auto bufferBinding =
-                                   find(mBindings.buffers, elementName)) {
+                                   find(mBindings.buffers, key)) {
                         buffer =
                             static_cast<D3DBuffer *>(bufferBinding->buffer);
                         std::tie(bufferOffset, bufferSize) = bufferBinding->range();
@@ -739,7 +715,7 @@ bool D3DPipeline::setDescriptors(D3DContext &context,
                     }
                     if (!buffer || buffer->size() < structureByteStride) {
                         mMessages.insert(mItemId, MessageType::BufferNotSet,
-                            elementName);
+                            key);
                         canRender = false;
                         descriptor.Offset(1, mViews.stride);
                         continue;
@@ -764,7 +740,7 @@ bool D3DPipeline::setDescriptors(D3DContext &context,
 
             case D3D_SIT_TEXTURE: {
                 for (auto i = 0u; i < bindDesc.BindCount; ++i) {
-                    const auto key = elementName(name, bindDesc.BindCount, i);
+                    const auto key = elementName(mBindings.textures, name, binding.count, i);
                     inspect(Type::Texture, key, i);
                     const auto textureBinding = find(mBindings.textures, key);
                     if (!textureBinding || !textureBinding->texture) {
@@ -789,15 +765,13 @@ bool D3DPipeline::setDescriptors(D3DContext &context,
 
             case D3D_SIT_UAV_RWTYPED: {
                 for (auto i = 0u; i < bindDesc.BindCount; ++i) {
-                    const auto elementName = (bindDesc.BindCount > 1
-                            ? QString("%1[%2]").arg(name).arg(i)
-                            : name);
-                    inspect(Type::Image, elementName, i);
+                    const auto key = elementName(mBindings.images, name, binding.count, i);
+                    inspect(Type::Image, key, i);
                     const auto imageBinding =
-                        find(mBindings.images, elementName);
+                        find(mBindings.images, key);
                     if (!imageBinding || !imageBinding->texture) {
                         mMessages.insert(mItemId, MessageType::ImageNotSet,
-                            elementName);
+                            key);
                         canRender = false;
                         descriptor.Offset(1, mViews.stride);
                         continue;
@@ -821,12 +795,10 @@ bool D3DPipeline::setDescriptors(D3DContext &context,
 
             case D3D_SIT_RTACCELERATIONSTRUCTURE: {
                 for (auto i = 0u; i < bindDesc.BindCount; ++i) {
-                    const auto elementName = (bindDesc.BindCount > 1
-                            ? QString("%1[%2]").arg(name).arg(i)
-                            : name);
-                    inspect(Type::AccelerationStructure, elementName, i);
+                    const auto key = elementName(mBindings.accelerationStructures, name, binding.count, i);
+                    inspect(Type::AccelerationStructure, key, i);
                     const auto binding =
-                        find(mBindings.accelerationStructures, elementName);
+                        find(mBindings.accelerationStructures, key);
                     auto accelerationStructure = (binding
                             ? static_cast<D3DAccelerationStructure *>(
                                   binding->accelerationStructure)
@@ -836,7 +808,7 @@ bool D3DPipeline::setDescriptors(D3DContext &context,
                             scriptEngine)) {
                         mMessages.insert(mItemId,
                             MessageType::AccelerationStructureNotAssigned,
-                            elementName);
+                            key);
                         canRender = false;
                         descriptor.Offset(1, mViews.stride);
                         continue;

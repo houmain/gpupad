@@ -107,11 +107,23 @@ function(add_renderer_tests renderer)
     if((renderer STREQUAL "Vulkan" AND GPUPAD_ENABLE_GLSLANG) OR
        (renderer STREQUAL "Direct3D" AND GPUPAD_ENABLE_DXC))
         add_gpupad_test(${renderer} separate-samplers Samplers)
+        add_gpupad_test(${renderer} resource-arrays "Resource arrays")
+        add_gpupad_test(${renderer} resource-arrays-invalid "Array validation")
+        add_gpupad_test(${renderer} resource-arrays-large "Resource arrays")
+        if(renderer STREQUAL "Vulkan")
+            set_tests_properties(Vulkan.resource-arrays Vulkan.resource-arrays-invalid
+                Vulkan.resource-arrays-large PROPERTIES SKIP_REGULAR_EXPRESSION
+                "Feature not supported: (Runtime descriptor arrays|Non-uniform sampled image indexing|Sampled image descriptor limit)")
+        endif()
     endif()
 endfunction()
 
 if(GPUPAD_ENABLE_OPENGL)
     add_renderer_tests(OpenGL)
+    add_gpupad_test(OpenGL bindless-textures "Bindless textures")
+    add_gpupad_test(OpenGL bindless-textures-invalid "Bindless validation")
+    set_tests_properties(OpenGL.bindless-textures OpenGL.bindless-textures-invalid
+        PROPERTIES SKIP_REGULAR_EXPRESSION "extension .*GL_ARB_bindless_texture.*(not supported|unsupported)")
     # Exercise the shared renderer wait once, since this test takes ten seconds.
     add_gpupad_test(OpenGL renderer-finish "Renderer finish")
 endif()

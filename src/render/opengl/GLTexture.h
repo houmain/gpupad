@@ -24,13 +24,14 @@ public:
     void boundAsSampler() { }
     void boundAsImage() { }
 
-    GLuint64 obtainBindlessHandle(GLContext &gl);
+    GLuint64 obtainBindlessHandle(GLContext &gl, GLuint sampler = 0,
+        TextureView view = { });
     bool clear(GLContext &gl, std::array<double, 4> color, double depth,
         int stencil);
     bool copy(GLContext &gl, GLTexture &source);
     bool swap(GLContext &gl, GLTexture &other);
     bool generateMipmaps(GLContext &context);
-    GLuint getView(GLContext &gl, TextureView view);
+    GLuint getView(GLContext &gl, TextureView view, bool bindless = false);
     GLuint getReadOnlyTextureId(GLContext &gl);
     GLuint getReadWriteTextureId(GLContext &gl);
     void beginDownload(GLContext &context);
@@ -47,6 +48,6 @@ private:
     GLObject mTextureObject;
     std::map<TextureView, GLObject> mViews;
     int mStorageLevels{};
-    GLuint64 mBindlessHandle{};
+    bool mBindless{};
     bool mDownloaded{};
 };

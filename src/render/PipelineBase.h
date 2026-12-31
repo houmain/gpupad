@@ -41,6 +41,7 @@ protected:
         const SpvReflectBlockVariable &block, uint32_t arrayElement,
         const Reflection &reflection, ScriptEngine &scriptEngine,
         int set = -1, int slot = -1);
+    uint32_t runtimeArraySize(const SpvReflectDescriptorBinding &desc);
     void useBinding(ItemId id);
     void useSampler(ItemId bindingId, const Sampler &sampler);
     void addWritableBuffer(BufferBase *buffer);
@@ -54,5 +55,4 @@ protected:
 
 void forEachArrayElementRec(SpvReflectDescriptorBinding desc, uint32_t arrayDim,
     uint32_t &arrayElement,
-    const std::function<void(SpvReflectDescriptorBinding, uint32_t, bool *)> &f,
-    bool *variableLengthArrayDonePtr = nullptr);
+    const std::function<void(SpvReflectDescriptorBinding, uint32_t)> &f);

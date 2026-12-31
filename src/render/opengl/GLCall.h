@@ -42,8 +42,12 @@ private:
         ScriptEngine &scriptEngine);
     bool updateBindings(GLContext &gl, ScriptEngine &scriptEngine);
     MessageType applyBinding(const SpvReflectDescriptorBinding &desc,
-        uint32_t arrayElement, bool isVariableLengthArray, GLContext &gl,
+        uint32_t arrayElement, GLContext &gl,
         ScriptEngine &scriptEngine);
+    bool applyBindlessTextures(GLContext &gl, const SpvReflectDescriptorBinding &desc);
+    MessageType applyTextureBinding(GLContext &gl,
+        const SpvReflectDescriptorBinding &desc, uint32_t element,
+        GLuint64 *handle = nullptr);
     void applyUniformBindings(const GLProgram::Uniform &uniform, GLContext &gl,
         ScriptEngine &scriptEngine);
     void applyUniformBinding(const GLProgram::Uniform &uniform,

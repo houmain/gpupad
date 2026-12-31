@@ -276,14 +276,15 @@ namespace {
         case GL_INT_SAMPLER_1D:          return make(SpvDim1D, Sampled | Int);
         case GL_UNSIGNED_INT_SAMPLER_1D: return make(SpvDim1D, Sampled | UInt);
 
-        case GL_SAMPLER_2D_SHADOW:
-        case GL_SAMPLER_2D_RECT:
         case GL_SAMPLER_2D_RECT_SHADOW:
-        case GL_SAMPLER_2D:                   return make(SpvDim2D, Sampled);
-        case GL_INT_SAMPLER_2D_RECT:
-        case GL_INT_SAMPLER_2D:               return make(SpvDim2D, Sampled | Int);
-        case GL_UNSIGNED_INT_SAMPLER_2D_RECT:
-        case GL_UNSIGNED_INT_SAMPLER_2D:      return make(SpvDim2D, Sampled | UInt);
+        case GL_SAMPLER_2D_RECT:              return make(SpvDimRect, Sampled);
+        case GL_INT_SAMPLER_2D_RECT:          return make(SpvDimRect, Sampled | Int);
+        case GL_UNSIGNED_INT_SAMPLER_2D_RECT: return make(SpvDimRect, Sampled | UInt);
+
+        case GL_SAMPLER_2D_SHADOW:
+        case GL_SAMPLER_2D:              return make(SpvDim2D, Sampled);
+        case GL_INT_SAMPLER_2D:          return make(SpvDim2D, Sampled | Int);
+        case GL_UNSIGNED_INT_SAMPLER_2D: return make(SpvDim2D, Sampled | UInt);
 
         case GL_SAMPLER_3D:              return make(SpvDim3D, Sampled);
         case GL_INT_SAMPLER_3D:          return make(SpvDim3D, Sampled | Int);
@@ -795,6 +796,13 @@ void GLProgram::generateReflectionFromProgram(GLContext &gl, GLuint program,
         createBlockMemberNestedTypes(descriptorBinding.block.members);
     }
     mergeDescriptorBindingArrays(reflection->descriptorsBindings);
+    // Preparing bindless handles can upload textures on the active unit.
+    auto &bindings = reflection->descriptorsBindings;
+    std::stable_partition(bindings.begin(), bindings.end(), [](const auto &desc) {
+        return desc.descriptorType == SPV_REFLECT_DESCRIPTOR_TYPE_STORAGE_BUFFER
+            && desc.block.members.size() == 1
+            && (desc.block.members[0].typeFlags & SPV_REFLECT_TYPE_FLAG_EXTERNAL_SAMPLER);
+    });
 
     auto inputSemantics = std::map<std::string, std::string>();
     if (mSession.shaderLanguage == Session::ShaderLanguage::HLSL)

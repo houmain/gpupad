@@ -10,6 +10,38 @@
 #include "GLTexture.h"
 
 namespace {
+    bool isBindlessTextureArray(const SpvReflectDescriptorBinding &desc)
+    {
+        if (desc.descriptor_type != SPV_REFLECT_DESCRIPTOR_TYPE_STORAGE_BUFFER
+            || desc.array.dims_count || desc.block.member_count != 1)
+            return false;
+        const auto &member = desc.block.members[0];
+        return (member.type_description->type_flags
+                & SPV_REFLECT_TYPE_FLAG_EXTERNAL_SAMPLER)
+            && member.array.dims_count == 1 && !member.array.dims[0]
+            && !member.offset && member.array.stride == sizeof(GLuint64);
+    }
+
+    bool matchesSampler(const GLTexture &texture,
+        const SpvReflectTypeDescription &type)
+    {
+        const auto kind = texture.kind();
+        const auto &image = type.traits.image;
+        const auto dim = kind.cubeMap ? SpvDimCube
+            : kind.dimensions == 1 ? SpvDim1D
+            : kind.dimensions == 3 ? SpvDim3D : SpvDim2D;
+        if (image.dim != dim || bool(image.arrayed) != kind.array
+            || bool(image.ms) != (texture.samples() > 1))
+            return false;
+
+        const auto sample = getTextureSampleType(texture.format());
+        if (type.type_flags & SPV_REFLECT_TYPE_FLAG_INT)
+            return type.traits.numeric.scalar.signedness
+                ? sample >= TextureSampleType::Int8 && sample <= TextureSampleType::Int32
+                : sample >= TextureSampleType::Uint8;
+        return sample < TextureSampleType::Int8;
+    }
+
     QStringView getBaseName(QStringView name)
     {
         if (!name.endsWith(']'))
@@ -375,10 +407,16 @@ bool GLCall::updateBindings(GLContext &gl, ScriptEngine &scriptEngine)
         if (!desc.accessed)
             continue;
 
+        if (isBindlessTextureArray(desc)
+            && !find(mBindings.buffers, desc.type_description->type_name)) {
+            if (!applyBindlessTextures(gl, desc))
+                canRender = false;
+            continue;
+        }
+
         auto arrayElement = uint32_t{ };
         forEachArrayElementRec(desc, 0, arrayElement,
-            [&](SpvReflectDescriptorBinding desc, uint32_t arrayElement,
-                bool *variableLengthArrayDone) {
+            [&](SpvReflectDescriptorBinding desc, uint32_t arrayElement) {
                 if (auto call = InspectedCall::current) {
                     using Type = Binding::BindingType;
                     if (isBufferBinding(desc.descriptor_type)) {
@@ -393,19 +431,9 @@ bool GLCall::updateBindings(GLContext &gl, ScriptEngine &scriptEngine)
                             desc.name, reflection, desc, arrayElement);
                     }
                 }
-                const auto message = applyBinding(desc, arrayElement,
-                    (variableLengthArrayDone ? true : false), gl, scriptEngine);
+                const auto message = applyBinding(desc, arrayElement, gl, scriptEngine);
 
-                const auto failed = (message != MessageType::None);
-                if (variableLengthArrayDone && failed) {
-                    *variableLengthArrayDone = true;
-                    if (message == MessageType::TextureNotSet
-                        || message == MessageType::SamplerNotSet
-                        || message == MessageType::BufferNotSet)
-                        return;
-                }
-
-                if (failed) {
+                if (message != MessageType::None) {
                     auto name = desc.name;
                     if (isBufferBinding(desc.descriptor_type))
                         name = desc.type_description->type_name;
@@ -424,7 +452,7 @@ bool GLCall::updateBindings(GLContext &gl, ScriptEngine &scriptEngine)
 }
 
 MessageType GLCall::applyBinding(const SpvReflectDescriptorBinding &desc,
-    uint32_t arrayElement, bool isVariableLengthArray, GLContext &gl,
+    uint32_t arrayElement, GLContext &gl,
     ScriptEngine &scriptEngine)
 {
     switch (desc.descriptor_type) {
@@ -445,7 +473,7 @@ MessageType GLCall::applyBinding(const SpvReflectDescriptorBinding &desc,
             buffer.bindIndexedRange(gl, target, bindingPoint, offset, size,
                 true);
         } else {
-            auto &buffer = mProgram->getDynamicUniformBuffer(
+            auto &buffer = mProgram->getDynamicBuffer(
                 desc.type_description->type_name, desc.block.size);
 
             Q_ASSERT(desc.block.size == static_cast<uint32_t>(buffer.size()));
@@ -495,29 +523,8 @@ MessageType GLCall::applyBinding(const SpvReflectDescriptorBinding &desc,
         return MessageType::OpenGLRequiresCombinedTextureSamplers;
 
     case SPV_REFLECT_DESCRIPTOR_TYPE_SAMPLED_IMAGE:
-    case SPV_REFLECT_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER: {
-        const auto binding = find(mBindings.textures, desc.name);
-        if (!binding || !binding->texture)
-            return MessageType::TextureNotSet;
-        if (!binding->sampler)
-            return MessageType::TextureSamplerNotSet;
-
-        auto &texture = static_cast<GLTexture &>(*binding->texture);
-        mUsedItems += texture.itemId();
-        useSampler(binding->bindingItemId, *binding->sampler);
-
-        const auto unit = desc.binding + arrayElement;
-        gl.glActiveTexture(GL_TEXTURE0 + unit);
-        auto view = binding->view;
-        if (!mBindings.useView(binding->bindingItemId, texture, view, false, mMessages))
-            return MessageType::TextureNotSet;
-        gl.glBindTexture(texture.target(), texture.getView(gl, view));
-        gl.glBindSampler(unit, getSampler(gl, *binding->sampler));
-        const auto location =
-            mProgram->getDescriptorBindingPoint(desc, arrayElement).index;
-        gl.glUniform1i(location, static_cast<GLint>(unit));
-        break;
-    }
+    case SPV_REFLECT_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER:
+        return applyTextureBinding(gl, desc, arrayElement);
 
     case SPV_REFLECT_DESCRIPTOR_TYPE_STORAGE_IMAGE: {
         const auto imageBinding = find(mBindings.images, desc.name);
@@ -540,6 +547,81 @@ MessageType GLCall::applyBinding(const SpvReflectDescriptorBinding &desc,
     default:
         Q_ASSERT(!"descriptor type not handled");
         return MessageType::NotImplemented;
+    }
+    return MessageType::None;
+}
+
+bool GLCall::applyBindlessTextures(GLContext &gl,
+    const SpvReflectDescriptorBinding &desc)
+{
+    const auto &member = desc.block.members[0];
+    auto texture = SpvReflectDescriptorBinding{ };
+    texture.name = member.name;
+    texture.binding = desc.binding;
+    texture.descriptor_type = SPV_REFLECT_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    texture.type_description = member.type_description;
+    texture.array.dims_count = 1;
+    const auto count = runtimeArraySize(texture);
+    if (!count)
+        return false;
+
+    const auto byteSize = static_cast<int>(count * sizeof(GLuint64));
+    auto &buffer = mProgram->getDynamicBuffer(desc.type_description->type_name,
+        byteSize);
+    auto *data = buffer.writableData().data();
+    for (auto i = 0u; i < count; ++i) {
+        const auto key = std::string(member.name) + "[" + std::to_string(i) + "]";
+        texture.name = key.c_str();
+        if (auto call = InspectedCall::current)
+            call->addDescriptor(Binding::BindingType::Texture, texture.name,
+                mProgram->reflection(), texture);
+        auto handle = GLuint64{};
+        const auto message = applyTextureBinding(gl, texture, i, &handle);
+        if (message != MessageType::None) {
+            const auto name = QString::fromUtf8(texture.name);
+            mMessages.insert(mItemId, message, message == MessageType::CallFailed
+                ? "Cannot create a bindless " + getReflectionType(texture) + " for " + name
+                : name);
+            return false;
+        }
+        std::memcpy(data + i * sizeof(handle), &handle, sizeof(handle));
+    }
+    buffer.bindIndexedRange(gl, GL_SHADER_STORAGE_BUFFER, desc.binding, 0,
+        byteSize, true);
+    return true;
+}
+
+MessageType GLCall::applyTextureBinding(GLContext &gl,
+    const SpvReflectDescriptorBinding &desc, uint32_t element, GLuint64 *handle)
+{
+    const auto binding = find(mBindings.textures, desc.name);
+    if (!binding || !binding->texture)
+        return MessageType::TextureNotSet;
+    if (!binding->sampler)
+        return MessageType::TextureSamplerNotSet;
+
+    auto &texture = static_cast<GLTexture &>(*binding->texture);
+    mUsedItems += texture.itemId();
+    useSampler(binding->bindingItemId, *binding->sampler);
+    auto view = binding->view;
+    if (!mBindings.useView(binding->bindingItemId, texture, view, false, mMessages))
+        return MessageType::TextureNotSet;
+
+    const auto sampler = getSampler(gl, *binding->sampler);
+    if (handle) {
+        if (!matchesSampler(texture, *desc.type_description))
+            return MessageType::CallFailed;
+        *handle = texture.obtainBindlessHandle(gl, sampler, view);
+        if (!*handle)
+            return MessageType::CallFailed;
+    } else {
+        const auto unit = desc.binding + element;
+        gl.glActiveTexture(GL_TEXTURE0 + unit);
+        gl.glBindTexture(texture.target(), texture.getView(gl, view));
+        gl.glBindSampler(unit, sampler);
+        const auto location =
+            mProgram->getDescriptorBindingPoint(desc, element).index;
+        gl.glUniform1i(location, static_cast<GLint>(unit));
     }
     return MessageType::None;
 }

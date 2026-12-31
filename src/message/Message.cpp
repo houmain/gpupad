@@ -159,12 +159,6 @@ static QString messageText(const Message &message)
         return tr("Maximum sample count exceeded (%1)").arg(message.text);
     case MaxPushConstantSizeExceeded:
         return tr("Maximum push constant size exceeded (%1)").arg(message.text);
-    case MaxVariableBindGroupEntriesExceeded:
-        return tr("Maximum variable binding group entries exceeded (%1)")
-            .arg(message.text);
-    case OnlyLastBindingMayBeUnsizedArray:
-        return tr("Only the last binding may be an unsized array (%1)")
-            .arg(message.text);
     case RayTracingNotAvailable:     return tr("Raytracing not available");
     case FeatureNotSupported:
         return tr("Feature not supported: %1").arg(message.text);

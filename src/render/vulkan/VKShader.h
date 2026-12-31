@@ -12,7 +12,7 @@ public:
 
     void setShaderIndex(int index) { mShaderIndex = index; }
     int shaderIndex() const { return mShaderIndex; }
-    void create(KDGpu::Device &device, const Spirv &spirv);
+    bool create(KDGpu::Device &device, const Spirv &spirv);
     const Reflection &reflection() const { return mReflection; }
     KDGpu::ShaderStage getShaderStage() const;
 

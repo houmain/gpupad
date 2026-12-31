@@ -100,6 +100,69 @@ std::vector<std::byte> packShaderRecordData(
 
 PipelineBase::PipelineBase(ItemId itemId) : mItemId(itemId) { }
 
+uint32_t PipelineBase::runtimeArraySize(const SpvReflectDescriptorBinding &desc)
+{
+    const auto size = [&](const auto &bindings, const QString &name,
+                          MessageType missing) -> uint32_t {
+        const auto prefix = name + '[';
+        auto count = 0u;
+        auto highest = 0u;
+        for (auto it = bindings.lower_bound(prefix);
+            it != bindings.end() && it->first.startsWith(prefix); ++it) {
+            const auto suffix = QStringView(it->first).mid(prefix.size());
+            if (!suffix.endsWith(']'))
+                continue;
+            const auto text = suffix.chopped(1);
+            auto ok = false;
+            const auto index = text.toUInt(&ok);
+            if (!ok || QString::number(index) != text)
+                continue;
+            highest = std::max(highest, index);
+            ++count;
+        }
+        if (highest < count)
+            return count;
+
+        // A sparse index must never determine the descriptor allocation size.
+        for (auto i = 0u; i <= count; ++i) {
+            const auto key = prefix + QString::number(i) + ']';
+            if (!bindings.contains(key)) {
+                mMessages.insert(mItemId, missing, key);
+                break;
+            }
+        }
+        return 0;
+    };
+
+    const auto name = QString::fromUtf8(desc.name);
+    if (desc.array.dims_count == 1) {
+        switch (desc.descriptor_type) {
+        case SPV_REFLECT_DESCRIPTOR_TYPE_SAMPLED_IMAGE:
+        case SPV_REFLECT_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER:
+            return size(mBindings.textures, name, MessageType::TextureNotSet);
+        case SPV_REFLECT_DESCRIPTOR_TYPE_SAMPLER:
+            return size(mBindings.samplers, name, MessageType::SamplerNotSet);
+        case SPV_REFLECT_DESCRIPTOR_TYPE_STORAGE_IMAGE:
+        case SPV_REFLECT_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER:
+            return size(mBindings.images, name, MessageType::ImageNotSet);
+        case SPV_REFLECT_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
+        case SPV_REFLECT_DESCRIPTOR_TYPE_STORAGE_BUFFER: {
+            const auto block = QString::fromUtf8(desc.type_description->type_name);
+            return size(mBindings.buffers,
+                mBindings.buffers.contains(block + "[0]") ? block : name,
+                MessageType::BufferNotSet);
+        }
+        case SPV_REFLECT_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR:
+            return size(mBindings.accelerationStructures, name,
+                MessageType::AccelerationStructureNotAssigned);
+        default: break;
+        }
+    }
+    mMessages.insert(mItemId, MessageType::NotImplemented,
+        "Unbounded resource array");
+    return 0;
+}
+
 void PipelineBase::useBinding(ItemId id)
 {
     mUsedItems += id;
@@ -241,11 +304,10 @@ bool PipelineBase::applyBufferMemberBindings(std::span<std::byte> bufferData,
 
 void forEachArrayElementRec(SpvReflectDescriptorBinding desc, uint32_t arrayDim,
     uint32_t &arrayElement,
-    const std::function<void(SpvReflectDescriptorBinding, uint32_t, bool *)> &f,
-    bool *variableLengthArrayDonePtr)
+    const std::function<void(SpvReflectDescriptorBinding, uint32_t)> &f)
 {
     if (arrayDim >= desc.array.dims_count)
-        return f(desc, arrayElement++, variableLengthArrayDonePtr);
+        return f(desc, arrayElement++);
 
     // update descriptor to contain array index in the names
     const auto baseName = desc.name;
@@ -256,10 +318,8 @@ void forEachArrayElementRec(SpvReflectDescriptorBinding desc, uint32_t arrayDim,
     desc.type_description = &typeDesc;
 
     const auto count = desc.array.dims[arrayDim];
-    const auto variableLengthArray = (count == 0);
-    auto variableLengthArrayDone = false;
-
-    for (auto i = 0u; variableLengthArray || i < count; ++i) {
+    Q_ASSERT(count > 0);
+    for (auto i = 0u; i < count; ++i) {
         const auto formatArray = [](std::string baseName, uint32_t i) {
             return baseName + "[" + std::to_string(i) + "]";
         };
@@ -267,9 +327,6 @@ void forEachArrayElementRec(SpvReflectDescriptorBinding desc, uint32_t arrayDim,
         const auto typeName = formatArray(baseTypeName, i);
         desc.name = name.c_str();
         typeDesc.type_name = typeName.c_str();
-        forEachArrayElementRec(desc, arrayDim + 1, arrayElement, f,
-            (variableLengthArray ? &variableLengthArrayDone : nullptr));
-        if (variableLengthArrayDone)
-            break;
+        forEachArrayElementRec(desc, arrayDim + 1, arrayElement, f);
     }
 }

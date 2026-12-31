@@ -7,11 +7,10 @@
 #include "VKTarget.h"
 #include "VKTexture.h"
 #include "VKAccelerationStructure.h"
+#include <KDGpu/bind_group_pool_options.h>
 #include <QScopeGuard>
 
 namespace {
-    const auto maxVariableBindGroupEntries = 128;
-
     bool hasRecordDataBlockName(const SpvReflectBlockVariable &block,
         const QString &name)
     {
@@ -94,15 +93,44 @@ namespace {
         };
     }
 
-    uint32_t getMaxBindingNumberInSet(const Reflection &reflection,
-        uint32_t set)
+    struct TextureDescriptors
     {
-        auto maxBindingNumber = 0u;
-        for (const auto &desc : reflection.descriptorBindings())
-            if (desc.set == set)
-                maxBindingNumber = std::max(maxBindingNumber, desc.binding);
+        uint64_t images{};
+        uint64_t samplers{};
 
-        return maxBindingNumber;
+        void add(KDGpu::ResourceBindingType type, uint32_t count)
+        {
+            using Type = KDGpu::ResourceBindingType;
+            if (type == Type::SampledImage || type == Type::CombinedImageSampler)
+                images += count;
+            if (type == Type::Sampler || type == Type::CombinedImageSampler)
+                samplers += count;
+        }
+    };
+
+    std::optional<KDGpu::BindGroupPoolOptions> poolOptions(
+        const std::vector<KDGpu::ResourceBindingLayout> &bindings)
+    {
+        auto options = KDGpu::BindGroupPoolOptions{ };
+        for (const auto &binding : bindings) {
+            using Type = KDGpu::ResourceBindingType;
+            uint16_t *count = nullptr;
+            switch (binding.resourceType) {
+            case Type::Sampler: count = &options.samplerCount; break;
+            case Type::CombinedImageSampler: count = &options.textureSamplerCount; break;
+            case Type::SampledImage: count = &options.textureCount; break;
+            case Type::StorageImage: count = &options.imageCount; break;
+            case Type::StorageTexelBuffer: count = &options.storageTexelBufferCount; break;
+            case Type::UniformBuffer: count = &options.uniformBufferCount; break;
+            case Type::StorageBuffer: count = &options.storageBufferCount; break;
+            case Type::AccelerationStructure: count = &options.accelerationStructureCount; break;
+            default: return { };
+            }
+            if (binding.count > uint32_t(UINT16_MAX) - *count)
+                return { };
+            *count += static_cast<uint16_t>(binding.count);
+        }
+        return options;
     }
 } // namespace
 
@@ -223,8 +251,7 @@ bool VKPipeline::createOrUpdateBindGroup(uint32_t set, uint32_t binding,
             return layout.binding == binding;
         });
     if (it != end(bindings)) {
-        // TODO: improve check
-        if (it->resourceType != layout.resourceType) {
+        if (it->resourceType != layout.resourceType || it->count != layout.count) {
             mMessages.insert(mProgram.itemId(),
                 MessageType::IncompatibleBindings,
                 QStringLiteral("(%1/%2)").arg(set).arg(binding));
@@ -237,14 +264,10 @@ bool VKPipeline::createOrUpdateBindGroup(uint32_t set, uint32_t binding,
     return true;
 }
 
-void VKPipeline::setBindGroupResource(uint32_t set, bool isVariableLengthArray,
+void VKPipeline::setBindGroupResource(uint32_t set,
     KDGpu::BindGroupEntry &&resource)
 {
     auto &bindGroup = getBindGroup(set);
-
-    if (isVariableLengthArray)
-        bindGroup.maxVariableArrayLength = std::max(
-            bindGroup.maxVariableArrayLength, resource.arrayElement + 1);
 
     for (const auto &res : bindGroup.resources)
         if (res.binding == resource.binding) {
@@ -650,8 +673,11 @@ void VKPipeline::updateShaderBindingTable(VKContext &context, ScriptEngine &scri
 
 bool VKPipeline::createLayout(VKContext &context)
 {
+    const auto &limits = context.adapterLimits();
     mPushConstantRange = KDGpu::PushConstantRange{ };
+    auto total = TextureDescriptors{ };
     for (const auto &[stage, reflection] : mProgram.reflection()) {
+        auto perStage = TextureDescriptors{ };
         for (const auto &desc : reflection.descriptorBindings()) {
             if (!desc.accessed)
                 continue;
@@ -665,33 +691,30 @@ bool VKPipeline::createLayout(VKContext &context)
             }
 
             auto count = getBindingArraySize(desc.array);
-            auto flags = KDGpu::ResourceBindingFlagBits::None;
-            if (count == 0) {
-                const auto maxBinding =
-                    getMaxBindingNumberInSet(reflection, desc.set);
-                if (desc.binding != maxBinding) {
-                    mMessages.insert(mItemId,
-                        MessageType::OnlyLastBindingMayBeUnsizedArray,
-                        QStringLiteral("%1 < %2 in set %3")
-                            .arg(desc.binding)
-                            .arg(maxBinding)
-                            .arg(desc.set));
+            if (!count) {
+                // The shader is unsized, but this pipeline has a known layout.
+                count = runtimeArraySize(desc);
+                if (!count)
                     return false;
-                }
-                count = maxVariableBindGroupEntries;
-                flags = KDGpu::ResourceBindingFlagBits::
-                    VariableBindGroupEntriesCountBit;
             }
 
+            const auto type = getResourceType(desc.descriptor_type);
+            perStage.add(type, count);
             if (!createOrUpdateBindGroup(desc.set, desc.binding,
                     KDGpu::ResourceBindingLayout{
                         .binding = desc.binding,
                         .count = count,
-                        .resourceType = getResourceType(desc.descriptor_type),
+                        .resourceType = type,
                         .shaderStages = stage,
-                        .flags = flags,
                     }))
                 return false;
+        }
+
+        if (perStage.images > limits.maxPerStageDescriptorSampledImages
+            || perStage.samplers > limits.maxPerStageDescriptorSamplers) {
+            mMessages.insert(mItemId, MessageType::FeatureNotSupported,
+                "Sampled image descriptor limit per stage");
+            return false;
         }
 
         for (const auto &block : reflection.pushConstantBlocks()) {
@@ -701,12 +724,27 @@ bool VKPipeline::createLayout(VKContext &context)
         }
     }
 
-    for (const auto &bindGroup : mBindGroups)
+    // A binding shared by shader stages only counts once for the layout.
+    for (const auto &group : mBindGroups)
+        for (const auto &binding : group.bindings)
+            total.add(binding.resourceType, binding.count);
+    if (total.images > limits.maxDescriptorSetSampledImages
+        || total.samplers > limits.maxDescriptorSetSamplers) {
+        mMessages.insert(mItemId, MessageType::FeatureNotSupported,
+            "Sampled image descriptor limit for pipeline layout");
+        return false;
+    }
+
+    for (const auto &bindGroup : mBindGroups) {
         mBindGroupLayouts.emplace_back(context.device.createBindGroupLayout(
             { .bindings = bindGroup.bindings }));
+        if (!mBindGroupLayouts.back().isValid()) {
+            mMessages.insert(mItemId, MessageType::CreatingPipelineFailed);
+            return false;
+        }
+    }
 
-    const auto maxPushConstantsSize =
-        context.adapterLimits().maxPushConstantsSize;
+    const auto maxPushConstantsSize = limits.maxPushConstantsSize;
     if (mPushConstantRange.size > maxPushConstantsSize) {
         mMessages.insert(mItemId, MessageType::MaxPushConstantSizeExceeded,
             QString::number(maxPushConstantsSize));
@@ -720,6 +758,10 @@ bool VKPipeline::createLayout(VKContext &context)
     if (mPushConstantRange.size > 0)
         options.pushConstantRanges = { mPushConstantRange };
     mPipelineLayout = context.device.createPipelineLayout(options);
+    if (!mPipelineLayout.isValid()) {
+        mMessages.insert(mItemId, MessageType::CreatingPipelineFailed);
+        return false;
+    }
     mPushConstantData.resize(mPushConstantRange.size);
     return true;
 }
@@ -738,28 +780,31 @@ bool VKPipeline::updateBindings(VKContext &context, ScriptEngine &scriptEngine)
 
     auto canRender = true;
     for (const auto &[stage, reflection] : mProgram.reflection())
-        for (const auto &desc : reflection.descriptorBindings()) {
-            if (!desc.accessed)
+        for (auto binding : reflection.descriptorBindings()) {
+            if (!binding.accessed)
                 continue;
+            if (!getBindingArraySize(binding.array)) {
+                const auto count = runtimeArraySize(binding);
+                if (!count)
+                    return false;
+                const auto &layouts = mBindGroups[binding.set].bindings;
+                const auto it = std::find_if(layouts.begin(), layouts.end(),
+                    [&](const auto &layout) { return layout.binding == binding.binding; });
+                if (it == layouts.end() || it->count != count) {
+                    mMessages.insert(mItemId, MessageType::CallFailed,
+                        "Descriptor count mismatch for " + QString::fromUtf8(binding.name));
+                    return false;
+                }
+                binding.array.dims[0] = count;
+            }
 
             auto arrayElement = uint32_t{ };
-            forEachArrayElementRec(desc, 0, arrayElement,
+            forEachArrayElementRec(binding, 0, arrayElement,
                 [&](const SpvReflectDescriptorBinding &desc,
-                    uint32_t arrayElement, bool *variableLengthArrayDone) {
+                    uint32_t arrayElement) {
                     const auto message = updateBindings(context, reflection, desc,
-                        arrayElement, (variableLengthArrayDone ? true : false),
-                        scriptEngine);
-
-                    const auto failed = (message != MessageType::None);
-                    if (variableLengthArrayDone && failed) {
-                        *variableLengthArrayDone = true;
-                        if (message == MessageType::TextureNotSet
-                            || message == MessageType::SamplerNotSet
-                            || message == MessageType::BufferNotSet)
-                            return;
-                    }
-
-                    if (failed) {
+                        arrayElement, scriptEngine);
+                    if (message != MessageType::None) {
                         auto name = desc.name;
                         if (isBufferBinding(desc.descriptor_type))
                             name = desc.type_description->type_name;
@@ -778,29 +823,47 @@ bool VKPipeline::updateBindings(VKContext &context, ScriptEngine &scriptEngine)
         if (bindGroup.resources.empty())
             continue;
 
-        // check that hardcoded limit in layout is not exceeded
-        if (bindGroup.maxVariableArrayLength > maxVariableBindGroupEntries) {
-            mMessages.insert(mItemId,
-                MessageType::MaxVariableBindGroupEntriesExceeded,
-                QString::number(maxVariableBindGroupEntries));
-            return false;
+        // An entire set must fit in one pool, even for large descriptor arrays.
+        auto pool = KDGpu::Handle<KDGpu::BindGroupPool_t>{ };
+        if (bindGroup.resources.size() > bindGroup.bindings.size()) {
+            if (bindGroup.pools.size() <= mInvocationIndex)
+                bindGroup.pools.resize(mInvocationIndex + 1);
+            auto &entry = bindGroup.pools[mInvocationIndex];
+            if (!entry.isValid()) {
+                const auto options = poolOptions(bindGroup.bindings);
+                if (!options) {
+                    mMessages.insert(mItemId, MessageType::FeatureNotSupported,
+                        "Descriptor pool capacity");
+                    return false;
+                }
+                entry = context.device.createBindGroupPool(*options);
+                if (!entry.isValid()) {
+                    mMessages.insert(mItemId, MessageType::CallFailed,
+                        "Creating descriptor pool");
+                    return false;
+                }
+            }
+            pool = entry.handle();
         }
 
         // A later iteration can reuse the pipeline before this draw is submitted.
         context.bindGroups.push_back(context.device.createBindGroup({
             .layout = mBindGroupLayouts[i],
             .resources = bindGroup.resources,
-            .maxVariableArrayLength = bindGroup.maxVariableArrayLength,
+            .bindGroupPool = pool,
         }));
         bindGroup.bindGroup = context.bindGroups.back().handle();
+        if (!bindGroup.bindGroup.isValid()) {
+            mMessages.insert(mItemId, MessageType::CallFailed, "Creating descriptor set");
+            return false;
+        }
     }
     return true;
 }
 
 MessageType VKPipeline::updateBindings(VKContext &context,
     const Reflection &reflection, const SpvReflectDescriptorBinding &desc,
-    uint32_t arrayElement,
-    bool isVariableLengthArray, ScriptEngine &scriptEngine)
+    uint32_t arrayElement, ScriptEngine &scriptEngine)
 {
     using Type = Binding::BindingType;
     const auto inspect = [&](Type type, const char *name) {
@@ -822,7 +885,7 @@ MessageType VKPipeline::updateBindings(VKContext &context,
             buffer.prepareUniformBuffer(context);
 
             const auto [offset, size] = bufferBinding->range();
-            setBindGroupResource(desc.set, isVariableLengthArray,
+            setBindGroupResource(desc.set,
                 {
                     .binding = desc.binding,
                     .resource =
@@ -860,7 +923,7 @@ MessageType VKPipeline::updateBindings(VKContext &context,
                     reflection, scriptEngine, desc.set, desc.binding))
                 return MessageType::BufferNotSet;
 
-            setBindGroupResource(desc.set, false,
+            setBindGroupResource(desc.set,
                 {
                     .binding = desc.binding,
                     .resource =
@@ -902,7 +965,7 @@ MessageType VKPipeline::updateBindings(VKContext &context,
         buffer->prepareShaderStorageBuffer(context, readable, writeable);
         if (writeable)
             addWritableBuffer(buffer);
-        setBindGroupResource(desc.set, isVariableLengthArray,
+        setBindGroupResource(desc.set,
             {
                 .binding = desc.binding,
                 .resource =
@@ -921,7 +984,7 @@ MessageType VKPipeline::updateBindings(VKContext &context,
         if (!binding || !binding->sampler)
             return MessageType::SamplerNotSet;
         useSampler(binding->bindingItemId, *binding->sampler);
-        setBindGroupResource(desc.set, isVariableLengthArray,
+        setBindGroupResource(desc.set,
             {
                 .binding = desc.binding,
                 .resource = KDGpu::SamplerBinding{
@@ -948,7 +1011,7 @@ MessageType VKPipeline::updateBindings(VKContext &context,
 
         if (desc.descriptor_type == SPV_REFLECT_DESCRIPTOR_TYPE_SAMPLED_IMAGE) {
             useBinding(binding->bindingItemId);
-            setBindGroupResource(desc.set, isVariableLengthArray,
+            setBindGroupResource(desc.set,
                 {
                     .binding = desc.binding,
                     .resource = KDGpu::TextureViewBinding{
@@ -961,7 +1024,7 @@ MessageType VKPipeline::updateBindings(VKContext &context,
             if (!binding->sampler)
                 return MessageType::TextureSamplerNotSet;
             useSampler(binding->bindingItemId, *binding->sampler);
-            setBindGroupResource(desc.set, isVariableLengthArray,
+            setBindGroupResource(desc.set,
                 {
                     .binding = desc.binding,
                     .resource = KDGpu::TextureViewSamplerBinding{
@@ -991,7 +1054,7 @@ MessageType VKPipeline::updateBindings(VKContext &context,
         useBinding(imageBinding->bindingItemId);
         mUsedItems += texture->itemId();
 
-        setBindGroupResource(desc.set, isVariableLengthArray,
+        setBindGroupResource(desc.set,
             {
                 .binding = desc.binding,
                 .resource =
@@ -1028,7 +1091,7 @@ MessageType VKPipeline::updateBindings(VKContext &context,
 
         useBinding(imageBinding->bindingItemId);
         mUsedItems += texture->itemId();
-        setBindGroupResource(desc.set, isVariableLengthArray,
+        setBindGroupResource(desc.set,
             {
                 .binding = desc.binding,
                 .resource =
@@ -1057,7 +1120,7 @@ MessageType VKPipeline::updateBindings(VKContext &context,
         if (!topLevelAs.isValid())
             return MessageType::AccelerationStructureNotAssigned;
 
-        setBindGroupResource(desc.set, isVariableLengthArray,
+        setBindGroupResource(desc.set,
             {
                 .binding = desc.binding,
                 .resource =

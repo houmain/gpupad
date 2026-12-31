@@ -81,8 +81,6 @@ enum class MessageType {
     SampleCountMismatch,
     MaxSampleCountExceeded,
     MaxPushConstantSizeExceeded,
-    MaxVariableBindGroupEntriesExceeded,
-    OnlyLastBindingMayBeUnsizedArray,
     RayTracingNotAvailable,
     FeatureNotSupported,
     MeshShadersNotAvailable,

@@ -362,7 +362,7 @@ bool GLTexture::swap(GLContext &gl, GLTexture &other)
     std::swap(mViews, other.mViews);
     std::swap(mStorageLevels, other.mStorageLevels);
     std::swap(mShareHandle, other.mShareHandle);
-    std::swap(mBindlessHandle, other.mBindlessHandle);
+    std::swap(mBindless, other.mBindless);
     return true;
 }
 
@@ -395,7 +395,8 @@ void GLTexture::reload(GLContext &gl, bool forWriting)
 
     TextureBase::reload(forWriting);
 
-    if (mStorageLevels && mStorageLevels != levels()) {
+    if ((mStorageLevels && mStorageLevels != levels())
+        || (mBindless && !mStorageLevels && mSystemCopyModified && mTextureObject)) {
         mViews.clear();
         mTextureObject.reset();
         mStorageLevels = 0;
@@ -485,10 +486,12 @@ bool GLTexture::uploadImmutable(GLContext &gl)
     return gl.glGetError() == GL_NO_ERROR;
 }
 
-GLuint GLTexture::getView(GLContext &gl, TextureView view)
+GLuint GLTexture::getView(GLContext &gl, TextureView view, bool bindless)
 {
     const auto id = getReadOnlyTextureId(gl);
-    if (view.levelCount == levels() && view.layerCount == layers())
+    // A bindless handle freezes texture parameters. Keep the original editable.
+    if ((!bindless || !mStorageLevels)
+        && view.levelCount == levels() && view.layerCount == layers())
         return id;
     auto &object = mViews[view];
     if (!object) {
@@ -510,7 +513,8 @@ void GLTexture::upload(GLContext &gl)
         return;
 
     auto textureId = static_cast<GLuint>(mTextureObject);
-    const auto immutable = mSamples == 1 && (levels() > 1 || mKind.array);
+    const auto immutable = mSamples == 1
+        && (levels() > 1 || mKind.array || mBindless);
     if (!(immutable ? uploadImmutable(gl)
                     : upload(gl, mData, mTarget, mSamples, &textureId))) {
         mMessages.insert(mItemId, MessageType::UploadingImageFailed);
@@ -545,26 +549,36 @@ bool GLTexture::finishDownload()
     return std::exchange(mDownloaded, false);
 }
 
-GLuint64 GLTexture::obtainBindlessHandle(GLContext &gl)
+GLuint64 GLTexture::obtainBindlessHandle(GLContext &gl, GLuint sampler,
+    TextureView view)
 {
-    if (mBindlessHandle)
-        return mBindlessHandle;
-
     if (!gl.hasExtension("GL_ARB_bindless_texture"))
         return 0;
 
-    static auto glGetTextureHandleARB =
-        gl.getProcAddress<PFNGLGETTEXTUREHANDLEARBPROC>(
-            "glGetTextureHandleARB");
-    if (glGetTextureHandleARB)
-        mBindlessHandle = glGetTextureHandleARB(getReadOnlyTextureId(gl));
-
-    static auto glMakeTextureHandleResidentARB =
+    static const auto getHandle = gl.getProcAddress<PFNGLGETTEXTUREHANDLEARBPROC>(
+        "glGetTextureHandleARB");
+    static const auto getSamplerHandle =
+        gl.getProcAddress<PFNGLGETTEXTURESAMPLERHANDLEARBPROC>(
+            "glGetTextureSamplerHandleARB");
+    static const auto isResident =
+        gl.getProcAddress<PFNGLISTEXTUREHANDLERESIDENTARBPROC>(
+            "glIsTextureHandleResidentARB");
+    static const auto makeResident =
         gl.getProcAddress<PFNGLMAKETEXTUREHANDLERESIDENTARBPROC>(
             "glMakeTextureHandleResidentARB");
-    if (mBindlessHandle && glMakeTextureHandleResidentARB)
-        glMakeTextureHandleResidentARB(mBindlessHandle);
+    if (!getHandle || !getSamplerHandle || !isResident || !makeResident)
+        return 0;
 
-    Q_ASSERT(glGetError() == GL_NO_ERROR);
-    return mBindlessHandle;
+    mBindless = true;
+    const auto handle = sampler
+        ? getSamplerHandle(getView(gl, view, true), sampler)
+        : getHandle(getReadOnlyTextureId(gl));
+    // GL reuses a handle for the same texture/sampler pair. Deleting either
+    // object releases its residency in this context.
+    if (handle && !isResident(handle)) {
+        makeResident(handle);
+        if (!isResident(handle))
+            return 0;
+    }
+    return handle;
 }

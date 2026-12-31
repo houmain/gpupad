@@ -2,6 +2,7 @@
 
 #include "../PipelineBase.h"
 #include "VKShader.h"
+#include <KDGpu/bind_group_pool.h>
 #include <map>
 #include <optional>
 
@@ -48,7 +49,7 @@ private:
         std::vector<KDGpu::ResourceBindingLayout> bindings;
         std::vector<KDGpu::BindGroupEntry> resources;
         KDGpu::Handle<KDGpu::BindGroup_t> bindGroup;
-        uint32_t maxVariableArrayLength{ 0 };
+        std::vector<KDGpu::BindGroupPool> pools;
     };
 
     struct DynamicUniformBuffer
@@ -65,14 +66,13 @@ private:
     BindGroup &getBindGroup(uint32_t set);
     bool createOrUpdateBindGroup(uint32_t set, uint32_t binding,
         const KDGpu::ResourceBindingLayout &layout);
-    void setBindGroupResource(uint32_t set, bool isVariableLengthArray,
+    void setBindGroupResource(uint32_t set,
         KDGpu::BindGroupEntry &&resource);
     DynamicUniformBuffer &getDynamicUniformBuffer(uint32_t set,
         uint32_t binding, uint32_t arrayElement);
     MessageType updateBindings(VKContext &context,
         const Reflection &reflection, const SpvReflectDescriptorBinding &desc,
-        uint32_t arrayElement,
-        bool isVariableLengthArray, ScriptEngine &scriptEngine);
+        uint32_t arrayElement, ScriptEngine &scriptEngine);
     bool createLayout(VKContext &context);
     bool hasPushConstants() const;
     bool updatePushConstants(ScriptEngine &scriptEngine);

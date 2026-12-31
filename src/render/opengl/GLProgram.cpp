@@ -163,12 +163,12 @@ void GLProgram::unbind(GLContext &gl)
     gl.glUseProgram(GL_NONE);
 }
 
-GLBuffer &GLProgram::getDynamicUniformBuffer(const QString &name, int size)
+GLBuffer &GLProgram::getDynamicBuffer(const QString &name, int size)
 {
-    auto it = mDynamicUniformBuffers.find(name);
-    if (it == mDynamicUniformBuffers.end())
-        it = mDynamicUniformBuffers.emplace(name, size).first;
-    return it->second;
+    if (const auto it = mDynamicBuffers.find(name);
+        it != mDynamicBuffers.end() && it->second.size() != size)
+        mDynamicBuffers.erase(it);
+    return mDynamicBuffers.try_emplace(name, size).first->second;
 }
 
 MessageList GLProgram::resetMessages()

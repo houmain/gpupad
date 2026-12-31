@@ -43,7 +43,7 @@ public:
     const QSet<ItemId> &usedItems() const { return mUsedItems; }
     BindingPoint getDescriptorBindingPoint(
         const SpvReflectDescriptorBinding &desc, int arrayIndex = 0) const;
-    GLBuffer &getDynamicUniformBuffer(const QString &name, int size);
+    GLBuffer &getDynamicBuffer(const QString &name, int size);
     std::array<uint32_t, 3> localSize() const { return mLocalSize; }
     const std::vector<GLShader> &shaders() const { return mShaders; }
     const std::vector<Uniform> &uniforms() const { return mUniforms; }
@@ -73,7 +73,7 @@ private:
     Reflection mReflection;
     bool mFailed{};
     GLPrintf mPrintf;
-    std::map<QString, GLBuffer> mDynamicUniformBuffers;
+    std::map<QString, GLBuffer> mDynamicBuffers;
     std::vector<Uniform> mUniforms;
     std::map<QString, BindingPoint> mDescriptorBindingPoints;
     std::map<Shader::ShaderType, Spirv> mStageSpirv;

@@ -65,6 +65,14 @@ bool VKProgram::link(VKContext &context)
     if (!mReflection.empty())
         return true;
 
+    const auto createShader = [&](VKShader &shader, const auto &spirv) {
+        if (!shader.create(context.device, spirv)) {
+            mFailed = true;
+            return false;
+        }
+        mReflection[shader.getShaderStage().stage] = shader.reflection();
+        return true;
+    };
     if (mCompileShadersSeparately) {
         for (auto &shader : mShaders) {
             auto inputs = std::vector<ShaderCompiler::Input>();
@@ -76,8 +84,8 @@ bool VKProgram::link(VKContext &context)
                 mFailed = true;
                 return false;
             }
-            shader.create(context.device, stages[shader.type()]);
-            mReflection[shader.getShaderStage().stage] = shader.reflection();
+            if (!createShader(shader, stages[shader.type()]))
+                return false;
         }
     } else {
         auto inputs = std::vector<ShaderCompiler::Input>();
@@ -91,8 +99,8 @@ bool VKProgram::link(VKContext &context)
             return false;
         }
         for (auto &shader : mShaders) {
-            shader.create(context.device, stages[shader.type()]);
-            mReflection[shader.getShaderStage().stage] = shader.reflection();
+            if (!createShader(shader, stages[shader.type()]))
+                return false;
         }
     }
     if (const auto shader = dispatchShader(mShaders);

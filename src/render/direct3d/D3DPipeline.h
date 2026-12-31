@@ -112,6 +112,8 @@ private:
     {
         QString name;
         bool combined;
+        UINT count;
+        UINT index;
     };
     std::vector<SamplerSlot> mSamplerSlots;
     std::vector<UINT> mSamplerTableEntries;

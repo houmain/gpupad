@@ -60,18 +60,48 @@ VKShader::VKShader(Shader::ShaderType type,
 {
 }
 
-void VKShader::create(KDGpu::Device &device, const Spirv &spirv)
+bool VKShader::create(KDGpu::Device &device, const Spirv &spirv)
 {
-    if (auto messageType = checkShaderTypeSupport(mType, device))
-        return mMessages.insert(mItemId, *messageType);
+    if (auto messageType = checkShaderTypeSupport(mType, device)) {
+        mMessages.insert(mItemId, *messageType);
+        return false;
+    }
 
     auto errorMessage = QString();
-    if (ShaderCompiler::validateSpirv(mSession, spirv, errorMessage)) {
-        mShaderModule = device.createShaderModule(spirv);
-    } else {
+    if (!ShaderCompiler::validateSpirv(mSession, spirv, errorMessage)) {
         mMessages.insert(mItemId, MessageType::ShaderError, errorMessage);
+        return false;
     }
+
     mReflection = Reflection(spirv);
+    if (!mReflection)
+        return false;
+
+    const auto &features = device.adapter()->features();
+    for (const auto &cap : std::span(mReflection->capabilities,
+             mReflection->capability_count)) {
+        if (cap.value == SpvCapabilityRuntimeDescriptorArray
+            && !features.runtimeBindGroupArray) {
+            mMessages.insert(mItemId, MessageType::FeatureNotSupported,
+                "Runtime descriptor arrays");
+            return false;
+        }
+        if (cap.value == SpvCapabilitySampledImageArrayNonUniformIndexing
+            && !features.shaderSampledImageArrayNonUniformIndexing) {
+            mMessages.insert(mItemId, MessageType::FeatureNotSupported,
+                "Non-uniform sampled image indexing");
+            return false;
+        }
+        if (cap.value == SpvCapabilityStorageBufferArrayNonUniformIndexing
+            && !features.shaderStorageBufferArrayNonUniformIndexing) {
+            mMessages.insert(mItemId, MessageType::FeatureNotSupported,
+                "Non-uniform storage buffer indexing");
+            return false;
+        }
+    }
+
+    mShaderModule = device.createShaderModule(spirv);
+    return mShaderModule.isValid();
 }
 
 KDGpu::ShaderStage VKShader::getShaderStage() const
