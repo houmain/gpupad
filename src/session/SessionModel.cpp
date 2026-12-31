@@ -1,12 +1,15 @@
 #include "SessionModel.h"
 #include "FileDialog.h"
+#include "SessionConversion.h"
 #include "SessionModelPriv.h"
+#include "_version.h"
 #include <QAction>
 #include <QDir>
 #include <QIcon>
 #include <QMimeData>
 #include <QSaveFile>
 #include <QUrl>
+#include <QVersionNumber>
 
 namespace {
     // Only descend through item lists. Custom JSON may itself contain keys
@@ -93,6 +96,7 @@ namespace {
             for (const auto &[key, value] : object) {
                 const auto property = QString::fromStdString(key);
                 if (commonProperties.contains(property)
+                    || (type == Item::Type::Session && property == "version")
                     || (property == "fileName" && isFileItemType(type))
                     || propertyMap.contains({ type, property }))
                     continue;
@@ -181,6 +185,8 @@ QVariantList SessionModel::itemProperties(const Item &item) const
         propertyInfo<decltype(item.name)>("name"),
         propertyInfo<decltype(item.custom)>("custom"),
     };
+    if (item.type == Item::Type::Session)
+        result.append(propertyInfo<QString>("version"));
     if (const auto fileItem = castItem<FileItem>(&item))
         result.append(propertyInfo<decltype(fileItem->fileName)>("fileName"));
     result.append(QVariantMap{ { "name", "items" }, { "type", "array" } });
@@ -540,10 +546,16 @@ bool SessionModel::load(const QString &fileName, bool strict,
     data.setText(file.readAll());
 
     auto target = sessionItemIndex();
-    const auto items = parseDraggedJson(target, &data);
-    if (items.size() == 1 && items.front().is_object()
-        && jsonValue<QString>(*jsonObject(items.front()), "type") == "Session")
+    auto items = parseDraggedJson(target, &data);
+    auto version = QStringLiteral("4.0");
+    const auto root = items.size() == 1 ? jsonObject(items.front()) : nullptr;
+    if (root && jsonValue<QString>(*root, "type") == "Session") {
         target = {};
+        version = jsonValue<QString>(*root, "version", version);
+    }
+    if (QVersionNumber::fromString(version) < QVersionNumber(5, 0))
+        visitDefinitions(items, convertItemTo5_0);
+
     *errorMessage = validateItems(items, getItemType(target), strict);
     if (!errorMessage->isEmpty())
         return false;
@@ -987,6 +999,8 @@ void SessionModel::serialize(JsonObject &object, const Item &item,
     bool relativeFilePaths, bool serializingScriptItem) const
 {
     object["type"] = getItemTypeName(item.type);
+    if (item.type == Item::Type::Session)
+        object["version"] = GPUPAD_SESSION_VERSION;
     object["id"] = item.id;
     object["name"] = item.name;
     if (serializingScriptItem || !item.custom.isEmpty())

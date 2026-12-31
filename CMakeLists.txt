@@ -20,22 +20,26 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 # obtain version -------------------------
-set(GIT_COMMIT_LAST_TAG "0.0.0")
+set(GPUPAD_VERSION "${VERSION}" CACHE STRING "Override the GPUpad version from git describe")
 find_package(Git)
-if(NOT VERSION AND GIT_FOUND)
+if(NOT GPUPAD_VERSION AND GIT_FOUND)
     execute_process(COMMAND ${GIT_EXECUTABLE} describe --tags
                   WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-                  OUTPUT_VARIABLE VERSION
+                  OUTPUT_VARIABLE GPUPAD_VERSION
                   OUTPUT_STRIP_TRAILING_WHITESPACE)
 endif()
 
 set(GPUPAD_VERSION_MAJOR 0)
 set(GPUPAD_VERSION_MINOR 0)
 set(GPUPAD_VERSION_PATCH 0)
-if(VERSION MATCHES "^v?([0-9]+)\\.([0-9]+)\\.([0-9]+)")
+if(GPUPAD_VERSION MATCHES "^v?([0-9]+)[.]([0-9]+)([.]([0-9]+))?")
     set(GPUPAD_VERSION_MAJOR ${CMAKE_MATCH_1})
     set(GPUPAD_VERSION_MINOR ${CMAKE_MATCH_2})
-    set(GPUPAD_VERSION_PATCH ${CMAKE_MATCH_3})
+    if(CMAKE_MATCH_4)
+        set(GPUPAD_VERSION_PATCH ${CMAKE_MATCH_4})
+    endif()
+elseif(GPUPAD_VERSION)
+    message(FATAL_ERROR "Expected a GPUpad version such as 5.0.0, got '${GPUPAD_VERSION}'")
 endif()
 
 configure_file("src/version.h.in" "${CMAKE_SOURCE_DIR}/src/_version.h")
@@ -184,6 +188,7 @@ set(SOURCES
   src/session/properties/TextureProperties.cpp
   src/session/properties/TextureProperties.ui
   src/session/SessionEditor.cpp
+  src/session/SessionConversion.cpp
   src/session/SessionModel.cpp
   src/session/SessionModelCore.cpp
   src/widgets/ColorMask.cpp

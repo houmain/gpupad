@@ -502,6 +502,9 @@ QJSValue ItemScriptObject::processShader(QString processType)
 QVariant ItemScriptObject::updateValue(const QString &key,
     const QVariant &input)
 {
+    if (key == "version")
+        return value(key);
+
     auto update = JsonObject();
     update["id"] = mItemId;
     if (input.canConvert<QJSValue>()) {

@@ -2,6 +2,7 @@
 #include "Mcp.h"
 #include "SingleApplication/singleapplication.h"
 #include "Style.h"
+#include "_version.h"
 #include "windows/MainWindow.h"
 #include "windows/AboutDialog.h"
 #include <QApplication>
@@ -234,11 +235,7 @@ int main(int argc, char *argv[])
 
     QCoreApplication::setOrganizationName("gpupad");
     QCoreApplication::setApplicationName("GPUpad");
-#if __has_include("_version.h")
-    QCoreApplication::setApplicationVersion(
-#  include "_version.h"
-    );
-#endif
+    QCoreApplication::setApplicationVersion(GPUPAD_VERSION);
 #if defined(_WIN32)
     QSettings::setDefaultFormat(QSettings::IniFormat);
 #endif

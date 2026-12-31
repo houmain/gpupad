@@ -1,3 +1,13 @@
+set(version_dir "${CMAKE_CURRENT_BINARY_DIR}/session-version")
+file(MAKE_DIRECTORY "${version_dir}")
+add_test(NAME session-version
+    COMMAND ${CMAKE_COMMAND}
+        "-DGPUPAD=$<TARGET_FILE:gpupad>"
+        "-DSESSION_VERSION=${GPUPAD_VERSION_MAJOR}.${GPUPAD_VERSION_MINOR}"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/session-version.cmake"
+    WORKING_DIRECTORY "${version_dir}")
+set_tests_properties(session-version PROPERTIES TIMEOUT 60)
+
 set(assets_dir "${CMAKE_CURRENT_BINARY_DIR}/assets")
 file(MAKE_DIRECTORY "${assets_dir}/scenes" "${assets_dir}/sessions")
 add_test(NAME assets
