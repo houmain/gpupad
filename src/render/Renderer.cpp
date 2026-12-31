@@ -1,8 +1,8 @@
 #include "Renderer.h"
 #include "message/MessageList.h"
 #include "RenderTask.h"
-#include <QApplication>
-#include <QElapsedTimer>
+#include <QCoreApplication>
+#include <QEventLoop>
 #include <QSemaphore>
 
 class Renderer::Worker final : public QObject
@@ -122,17 +122,9 @@ QThread *Renderer::renderThread()
 
 void Renderer::finish()
 {
-    auto timer = QElapsedTimer();
-    timer.start();
-    while (timer.elapsed() < 10'000) {
-        if (!mCurrentTask)
-            return;
-        qApp->processEvents();
-        if (!mCurrentTask)
-            return;
-        QThread::msleep(1);
-    }
-    Q_ASSERT(!"unreachable");
+    // Completing a task can immediately submit another evaluation.
+    while (mCurrentTask)
+        QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents);
 }
 
 Device &Renderer::device()

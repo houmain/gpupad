@@ -112,6 +112,8 @@ endfunction()
 
 if(GPUPAD_ENABLE_OPENGL)
     add_renderer_tests(OpenGL)
+    # Exercise the shared renderer wait once, since this test takes ten seconds.
+    add_gpupad_test(OpenGL renderer-finish "Renderer finish")
 endif()
 if(GPUPAD_ENABLE_VULKAN)
     add_renderer_tests(Vulkan)
