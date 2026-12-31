@@ -574,7 +574,7 @@ void FileCache::updateBinaryRange(const QString &fileName, int offset,
             return;
 
         if (offset + range.size() > data.size())
-            data.resize(offset + range.size());
+            data.resize(offset + range.size(), '\0');
         std::memcpy(data.data() + offset, range.constData(), range.size());
     }
 

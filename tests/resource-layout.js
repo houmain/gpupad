@@ -44,14 +44,14 @@ const program = app.session.insert({ type: "Program", items: [{ shaderType: "Com
 // Only advertise methods supported by the item's file or data type.
 function checkMethods(item, expected) {
   const methods = ["openEditor", "getData", "setData", "getDeviceHandle",
-                   "getSource", "setSource", "processShader"]
+                   "getRows", "setRows", "getSource", "setSource", "processShader"]
   const actual = methods.filter(name => typeof item[name] === "function").join()
   if (actual !== expected)
     throw new Error(item.type + " exposes " + actual)
 }
 checkMethods(input, "openEditor,getData,setData,getDeviceHandle")
 checkMethods(pixels, "openEditor,getData,setData,getDeviceHandle")
-checkMethods(input.items[0], "setData")
+checkMethods(input.items[0], "setData,getRows,setRows")
 checkMethods(script, "openEditor,getSource,setSource")
 checkMethods(program, "")
 checkMethods(program.items[0], "openEditor,getSource,setSource,processShader")

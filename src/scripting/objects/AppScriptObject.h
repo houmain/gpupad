@@ -193,6 +193,7 @@ private:
     std::shared_ptr<void> setCurrentItemId(ItemId itemId);
     JsonObject toJsonObject(const QJSValue &object);
     bool withSessionModel(UpdateSessionFunction &&updateFunction);
+    QString prepareDataWrite(ItemId fileId, ItemId blockId = 0, int rowCount = 0);
     QJSValue getItemProperties(QJSValue itemIdent);
     QJSValue getParentItem(QJSValue itemIdent);
     QJSValue findItem(QJSValue itemIdent, QJSValue originIdent,

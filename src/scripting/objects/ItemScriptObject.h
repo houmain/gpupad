@@ -211,9 +211,12 @@ public:
     }
 
     Q_INVOKABLE void setData(QJSValue data);
+    Q_INVOKABLE QJSValue getRows(QJSValue first = {}, QJSValue count = {});
+    Q_INVOKABLE void setRows(QJSValue rows);
 
 private:
-    void writeData(const QByteArray &bytes);
+    struct RowLayout;
+    void writeData(const QByteArray &bytes, const RowLayout *layout = nullptr);
     int offset() const;
     int rowCount() const;
     int stride() const;

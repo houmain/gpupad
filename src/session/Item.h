@@ -418,6 +418,7 @@ QString getItemTypeName(Item::Type type);
 Item::Type getItemTypeByName(const QString &name, bool *ok = nullptr);
 int getDataTypeSize(Field::DataType dataType);
 int getFieldSize(const Field &field);
+int getFieldEndOffset(const Field &field, int offset);
 int getFieldRowOffset(const Field &field);
 int getBlockStride(const Block &block);
 bool isBlendingEnabled(const Attachment &attachment);

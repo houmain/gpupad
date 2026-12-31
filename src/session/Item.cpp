@@ -2,6 +2,7 @@
 #include "ItemEnums.h"
 #include <QMetaEnum>
 #include <cstdint>
+#include <limits>
 
 QString getItemTypeName(Item::Type type)
 {
@@ -39,27 +40,38 @@ int getFieldSize(const Field &field)
     return getDataTypeSize(field.dataType);
 }
 
+int getFieldEndOffset(const Field &field, int offset)
+{
+    const auto size = qint64(field.count) * getFieldSize(field);
+    const auto end = offset + size + field.padding;
+    if (size <= 0 || field.padding < 0 || end > std::numeric_limits<int>::max())
+        return 0;
+    return static_cast<int>(end);
+}
+
+namespace {
+    int rowOffset(const Block &block, const Field *stop)
+    {
+        auto offset = 0;
+        for (const auto *item : block.items) {
+            if (item == stop)
+                break;
+            offset = getFieldEndOffset(*castItem<Field>(item), offset);
+            if (!offset)
+                break;
+        }
+        return offset;
+    }
+} // namespace
+
 int getFieldRowOffset(const Field &field)
 {
-    auto offset = 0;
-    const auto &block = *static_cast<const Block *>(field.parent);
-    for (const Item *item : block.items) {
-        if (&field == item)
-            break;
-        const auto &f = *static_cast<const Field *>(item);
-        offset += f.count * getFieldSize(f) + f.padding;
-    }
-    return offset;
+    return rowOffset(*castItem<Block>(field.parent), &field);
 }
 
 int getBlockStride(const Block &block)
 {
-    auto stride = 0;
-    for (const Item *item : block.items) {
-        const auto &field = *static_cast<const Field *>(item);
-        stride += field.count * getFieldSize(field) + field.padding;
-    }
-    return stride;
+    return rowOffset(block, nullptr);
 }
 
 int CallKind::indirectCommandSize() const
