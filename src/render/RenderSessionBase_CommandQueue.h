@@ -413,7 +413,7 @@ void RenderSessionBase::buildCommandQueue(CommandQueue &commandQueue) noexcept
         if (kind.indirect)
             if (auto block = sessionModel.findItem<Block>(call.indirectBufferBlockId))
                 queueCall->setIndirectBuffer(addBufferOnce(block->parent->id),
-                    *block, blockLayout(*block).offset);
+                    *block, blockLayout(*block));
 
         return [this, &commandQueue, shader = std::move(queueCall)](
                    const Call &item, const BindingState &state, InspectedCall *inspected) {

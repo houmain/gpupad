@@ -160,6 +160,8 @@ GLenum GLCall::getIndexType() const
 
 int GLCall::getMaxElementCount() const
 {
+    if (mKind.indirect)
+        return mIndirect.count;
     if (mKind.indexed)
         return mIndices.count;
     if (mVertexStream)
@@ -168,28 +170,10 @@ int GLCall::getMaxElementCount() const
 }
 
 void GLCall::setIndirectBuffer(GLBuffer *commands, const Block &block,
-    int offset)
+    BlockLayout layout)
 {
-    if (!mKind.indirect)
-        return;
-
-    mUsedItems += block.id;
-    mUsedItems += block.parent->id;
-    for (auto field : block.items)
-        mUsedItems += field->id;
-
-    mIndirectStride = getBlockStride(block);
-    const auto expectedStride = mKind.indirectCommandSize();
-    if (mIndirectStride != expectedStride) {
-        mMessages.insert(block.id, MessageType::InvalidIndirectStride,
-            QStringLiteral("%1/%2 bytes")
-                .arg(mIndirectStride)
-                .arg(expectedStride));
-        return;
-    }
-
     mIndirectBuffer = commands;
-    mIndirectOffset = std::max(0, offset);
+    mIndirect = IndirectLayout(block, layout, mUsedItems);
 }
 
 void GLCall::execute(GLContext &context, Bindings &&bindings,
@@ -250,10 +234,8 @@ void GLCall::execute(GLContext &gl, MessageList &messages,
         return;
     }
 
-    if (mKind.indirect && !mIndirectBuffer) {
-        messages.insert(mCall.id, MessageType::IndirectBufferNotAssigned);
+    if (mKind.indirect && !mIndirect.validate(mCall, mKind, mIndirectBuffer, messages))
         return;
-    }
 
     if (mKind.draw)
         executeDraw(gl, messages, scriptEngine);
@@ -319,22 +301,22 @@ void GLCall::executeDraw(GLContext &gl, MessageList &messages,
     } else if (mCall.callType == Call::CallType::DrawIndirect && !mKind.indexed) {
         // (Multi)DrawArraysIndirect
         const auto offset =
-            reinterpret_cast<void *>(static_cast<intptr_t>(mIndirectOffset));
+            reinterpret_cast<void *>(static_cast<intptr_t>(mIndirect.offset));
         if (drawCount == 1) {
             gl.glDrawArraysIndirect(mCall.primitiveType, offset);
         } else {
             gl.glMultiDrawArraysIndirect(mCall.primitiveType, offset, drawCount,
-                mIndirectStride);
+                mIndirect.stride);
         }
     } else if (mCall.callType == Call::CallType::DrawIndirect) {
         // (Multi)DrawElementsIndirect
         const auto offset =
-            reinterpret_cast<void *>(static_cast<intptr_t>(mIndirectOffset));
+            reinterpret_cast<void *>(static_cast<intptr_t>(mIndirect.offset));
         if (drawCount == 1) {
             gl.glDrawElementsIndirect(mCall.primitiveType, indexType, offset);
         } else {
             gl.glMultiDrawElementsIndirect(mCall.primitiveType, indexType,
-                offset, drawCount, mIndirectStride);
+                offset, drawCount, mIndirect.stride);
         }
     } else if (mCall.callType == Call::CallType::DrawMeshTasks) {
         static auto glDrawMeshTasksNV =
@@ -376,7 +358,7 @@ void GLCall::executeCompute(GLContext &gl, MessageList &messages,
             evaluateDispatch(mCall, scriptEngine, mProgram->localSize());
         gl.glDispatchCompute(x, y, z);
     } else if (mCall.callType == Call::CallType::ComputeIndirect) {
-        gl.glDispatchComputeIndirect(mIndirectOffset);
+        gl.glDispatchComputeIndirect(mIndirect.offset);
     }
 
     if (mIndirectBuffer)

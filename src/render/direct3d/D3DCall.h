@@ -30,7 +30,7 @@ public:
     void setIndexBuffer(D3DBuffer *indices, const Block &block,
         BlockLayout layout);
     void setIndirectBuffer(D3DBuffer *commands, const Block &block,
-        int offset);
+        BlockLayout layout);
     void execute(D3DContext &context, Bindings &&bindings,
         MessageList &messages, ScriptEngine &scriptEngine);
 
@@ -44,6 +44,7 @@ private:
     void executeTraceRays(D3DContext &context, MessageList &messages,
         ScriptEngine &scriptEngine);
     void executeTraceRaysIndirect(D3DContext &context);
+    bool executeIndirect(D3DContext &context, D3D12_INDIRECT_ARGUMENT_TYPE type, UINT count);
     void bindIndexBuffer(D3DContext &context);
 
     const Call mCall;
@@ -56,10 +57,9 @@ private:
     D3DStream *mVertexStream{ };
     D3DBuffer *mIndexBuffer{ };
     IndexLayout mIndices;
-    uint32_t mIndirectOffset{};
 
     D3DBuffer *mIndirectBuffer{ };
-    int mIndirectStride{ };
+    IndirectLayout mIndirect;
     ComPtr<ID3D12CommandSignature> mIndirectCommandSignature;
     ComPtr<ID3D12Resource> mIndirectRayArguments;
 

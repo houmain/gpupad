@@ -28,7 +28,7 @@ public:
     void setIndexBuffer(GLBuffer *indices, const Block &block,
         BlockLayout layout);
     void setIndirectBuffer(GLBuffer *commands, const Block &block,
-        int offset);
+        BlockLayout layout);
     bool validateShaderTypes();
     void execute(GLContext &context, Bindings &&bindings,
         MessageList &messages, ScriptEngine &scriptEngine);
@@ -71,8 +71,7 @@ private:
 
     GLBuffer *mIndexBuffer{ };
     IndexLayout mIndices;
-    uint32_t mIndirectOffset{};
 
     GLBuffer *mIndirectBuffer{ };
-    GLint mIndirectStride{ };
+    IndirectLayout mIndirect;
 };

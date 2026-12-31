@@ -48,3 +48,15 @@ protected:
     bool mDeviceCopyModified{};
     uint64_t mContentRevision{};
 };
+
+struct IndirectLayout
+{
+    IndirectLayout() = default;
+    IndirectLayout(const Block &block, BlockLayout layout, QSet<ItemId> &usedItems);
+    bool validate(const Call &call, const CallKind &kind,
+        const BufferBase *buffer, MessageList &messages) const;
+
+    uint32_t offset{};
+    int stride{};
+    int count{};
+};

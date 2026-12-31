@@ -25,6 +25,44 @@ IndexLayout::IndexLayout(const Block &block, BlockLayout layout,
         count = std::max(0, layout.rowCount) * (getBlockStride(block) / indexSize);
 }
 
+IndirectLayout::IndirectLayout(const Block &block, BlockLayout layout,
+    QSet<ItemId> &usedItems)
+    : offset(std::max(0, layout.offset))
+    , stride(getBlockStride(block))
+    , count(std::max(0, layout.rowCount))
+{
+    usedItems += block.parent->id;
+    usedItems += block.id;
+    for (auto item : block.items)
+        usedItems += item->id;
+}
+
+bool IndirectLayout::validate(const Call &call, const CallKind &kind,
+    const BufferBase *buffer, MessageList &messages) const
+{
+    if (!buffer) {
+        messages.insert(call.id, MessageType::IndirectBufferNotAssigned);
+        return false;
+    }
+    const auto expected = kind.indirectCommandSize();
+    if (stride != expected) {
+        messages.insert(call.indirectBufferBlockId, MessageType::InvalidIndirectStride,
+            QStringLiteral("%1/%2 bytes").arg(stride).arg(expected));
+        return false;
+    }
+    if (offset % sizeof(uint32_t)) {
+        messages.insert(call.indirectBufferBlockId, MessageType::CallFailed,
+            "Indirect command offset must be a multiple of 4 bytes");
+        return false;
+    }
+    if ((!kind.draw && !count) || offset + qint64(count) * stride > buffer->size()) {
+        messages.insert(call.id, MessageType::CallFailed,
+            "Indirect commands exceed buffer size");
+        return false;
+    }
+    return true;
+}
+
 BufferBase::BufferBase(int size) : mSize(size)
 {
     Q_ASSERT(size > 0);

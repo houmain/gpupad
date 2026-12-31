@@ -55,28 +55,10 @@ void D3DCall::setIndexBuffer(D3DBuffer *indices, const Block &block,
 }
 
 void D3DCall::setIndirectBuffer(D3DBuffer *commands, const Block &block,
-    int offset)
+    BlockLayout layout)
 {
-    if (!mKind.indirect)
-        return;
-
-    mUsedItems += block.id;
-    mUsedItems += block.parent->id;
-    for (auto field : block.items)
-        mUsedItems += field->id;
-
-    mIndirectStride = getBlockStride(block);
-    const auto expectedStride = mKind.indirectCommandSize();
-    if (mIndirectStride != expectedStride) {
-        mMessages.insert(block.id, MessageType::InvalidIndirectStride,
-            QStringLiteral("%1/%2 bytes")
-                .arg(mIndirectStride)
-                .arg(expectedStride));
-        return;
-    }
-
     mIndirectBuffer = commands;
-    mIndirectOffset = std::max(0, offset);
+    mIndirect = IndirectLayout(block, layout, mUsedItems);
 }
 
 bool D3DCall::validateShaderTypes()
@@ -135,10 +117,8 @@ void D3DCall::execute(D3DContext &context, Bindings &&bindings,
         return;
     }
 
-    if (mKind.indirect && !mIndirectBuffer) {
-        messages.insert(mCall.id, MessageType::IndirectBufferNotAssigned);
+    if (mKind.indirect && !mIndirect.validate(mCall, mKind, mIndirectBuffer, messages))
         return;
-    }
 
     mPipeline->setBindings(std::move(bindings));
 
@@ -152,6 +132,8 @@ void D3DCall::execute(D3DContext &context, Bindings &&bindings,
 
 int D3DCall::getMaxElementCount() const
 {
+    if (mKind.indirect)
+        return mIndirect.count;
     if (mKind.indexed)
         return mIndices.count;
     if (mVertexStream)
@@ -207,36 +189,46 @@ void D3DCall::executeDraw(D3DContext &context, MessageList &messages,
         context.graphicsCommandList->DrawIndexedInstanced(count, instanceCount,
             first, baseVertex, baseInstance);
     } else if (mKind.indirect) {
-        if (!mIndirectCommandSignature) {
-            const auto argument = D3D12_INDIRECT_ARGUMENT_DESC{
-                .Type = (mKind.mesh ? D3D12_INDIRECT_ARGUMENT_TYPE_DISPATCH_MESH
-                    : mKind.indexed ? D3D12_INDIRECT_ARGUMENT_TYPE_DRAW_INDEXED
-                                    : D3D12_INDIRECT_ARGUMENT_TYPE_DRAW),
-            };
-            const auto signature = D3D12_COMMAND_SIGNATURE_DESC{
-                .ByteStride = static_cast<UINT>(mIndirectStride),
-                .NumArgumentDescs = 1,
-                .pArgumentDescs = &argument,
-            };
-            if (FAILED(context.device.CreateCommandSignature(&signature,
-                    nullptr, IID_PPV_ARGS(&mIndirectCommandSignature))))
-                return mMessages.insert(mCall.id, MessageType::CallFailed);
-        }
-        mIndirectBuffer->prepareIndirectBuffer(context);
-        context.graphicsCommandList->ExecuteIndirect(
-            mIndirectCommandSignature.Get(), drawCount,
-            mIndirectBuffer->resource(), mIndirectOffset, nullptr, 0);
+        const auto type = mKind.mesh ? D3D12_INDIRECT_ARGUMENT_TYPE_DISPATCH_MESH
+            : mKind.indexed ? D3D12_INDIRECT_ARGUMENT_TYPE_DRAW_INDEXED
+                            : D3D12_INDIRECT_ARGUMENT_TYPE_DRAW;
+        if (!executeIndirect(context, type, drawCount))
+            return;
     }
     mPipeline->markBufferWrites();
     mUsedItems += mPipeline->usedItems();
+}
+
+bool D3DCall::executeIndirect(D3DContext &context, D3D12_INDIRECT_ARGUMENT_TYPE type,
+    UINT count)
+{
+    if (!mIndirectCommandSignature) {
+        const auto argument = D3D12_INDIRECT_ARGUMENT_DESC{ .Type = type };
+        const auto signature = D3D12_COMMAND_SIGNATURE_DESC{
+            .ByteStride = static_cast<UINT>(mIndirect.stride),
+            .NumArgumentDescs = 1,
+            .pArgumentDescs = &argument,
+        };
+        if (FAILED(context.device.CreateCommandSignature(&signature,
+                nullptr, IID_PPV_ARGS(&mIndirectCommandSignature)))) {
+            mMessages.insert(mCall.id, MessageType::CallFailed);
+            return false;
+        }
+    }
+    mIndirectBuffer->prepareIndirectBuffer(context);
+    context.graphicsCommandList->ExecuteIndirect(mIndirectCommandSignature.Get(),
+        count, mIndirectBuffer->resource(), mIndirect.offset, nullptr, 0);
+    return true;
 }
 
 void D3DCall::bindIndexBuffer(D3DContext &context)
 {
     mIndexBuffer->prepareInputAssemblerBuffer(context);
     const auto indexBufferView = D3D12_INDEX_BUFFER_VIEW{
-        .BufferLocation = mIndexBuffer->getDeviceAddress() + mIndices.offset,
-        .SizeInBytes = static_cast<UINT>(mIndices.count) * mIndices.indexSize,
+        .BufferLocation = mIndexBuffer->getDeviceAddress()
+            + (mKind.indirect ? 0 : mIndices.offset),
+        .SizeInBytes = mKind.indirect ? static_cast<UINT>(mIndexBuffer->size())
+                                     : static_cast<UINT>(mIndices.count) * mIndices.indexSize,
         .Format = mIndices.indexSize == 2 ? DXGI_FORMAT_R16_UINT
                                           : DXGI_FORMAT_R32_UINT,
     };
@@ -258,23 +250,8 @@ void D3DCall::executeCompute(D3DContext &context, MessageList &messages,
             mPipeline->evaluateDispatch(mCall, scriptEngine, mProgram->localSize());
         context.graphicsCommandList->Dispatch(x, y, z);
     } else if (mCall.callType == Call::CallType::ComputeIndirect) {
-        if (!mIndirectCommandSignature) {
-            const auto argument = D3D12_INDIRECT_ARGUMENT_DESC{
-                .Type = D3D12_INDIRECT_ARGUMENT_TYPE_DISPATCH,
-            };
-            const auto signature = D3D12_COMMAND_SIGNATURE_DESC{
-                .ByteStride = static_cast<UINT>(mIndirectStride),
-                .NumArgumentDescs = 1,
-                .pArgumentDescs = &argument,
-            };
-            if (FAILED(context.device.CreateCommandSignature(&signature,
-                    nullptr, IID_PPV_ARGS(&mIndirectCommandSignature))))
-                return mMessages.insert(mCall.id, MessageType::CallFailed);
-        }
-        mIndirectBuffer->prepareIndirectBuffer(context);
-        context.graphicsCommandList->ExecuteIndirect(
-            mIndirectCommandSignature.Get(), 1, mIndirectBuffer->resource(),
-            mIndirectOffset, nullptr, 0);
+        if (!executeIndirect(context, D3D12_INDIRECT_ARGUMENT_TYPE_DISPATCH, 1))
+            return;
     }
     mPipeline->markBufferWrites();
     mUsedItems += mPipeline->usedItems();
@@ -305,14 +282,8 @@ void D3DCall::executeTraceRays(D3DContext &context, MessageList &messages,
 
 void D3DCall::executeTraceRaysIndirect(D3DContext &context)
 {
-    const auto offset = mIndirectOffset;
+    const auto offset = mIndirect.offset;
     const auto dimensionSize = 3 * sizeof(UINT);
-    const auto bufferSize = static_cast<UINT>(mIndirectBuffer->size());
-    if (offset > bufferSize || dimensionSize > bufferSize - offset) {
-        mMessages.insert(mCall.id, MessageType::CallFailed,
-            "Indirect dimensions exceed buffer size");
-        return;
-    }
 
     if (!mIndirectCommandSignature) {
         auto options = D3D12_FEATURE_DATA_D3D12_OPTIONS5{};

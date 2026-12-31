@@ -751,16 +751,18 @@ void InspectorSnapshot::captureAccesses(const InspectedCall &call, const Session
         if (call.kind.indexed)
             if (auto block = model.findItem<Block>(ids.indexBufferBlockId)) {
                 auto access = Access{ call.id, Access::Read, "IndexBuffer", block->id };
-                if (call.kind.indirect)
-                    blockAccess(*block, access);
-                else {
+                auto &buffer = resource(block->parent->id);
+                if (call.kind.indirect) {
+                    // GPU-generated firstIndex addresses the entire Buffer.
+                    access.size = buffer.byteSize;
+                } else {
                     // A row may hold several indices. Draw offsets count indices.
                     const auto indexSize = IndexLayout::elementSize(*block);
                     access.offset = std::max(0, properties.layouts.blocks.value(block->id).offset)
                         + parameterValue(call, CallParameter::First) * indexSize;
                     access.size = parameterValue(call, CallParameter::Count) * indexSize;
-                    resource(block->parent->id).accesses.append(access);
                 }
+                buffer.accesses.append(access);
             }
     }
     if (call.kind.indirect)

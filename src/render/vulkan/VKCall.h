@@ -30,7 +30,7 @@ public:
     void setIndexBuffer(VKBuffer *indices, const Block &block,
         BlockLayout layout);
     void setIndirectBuffer(VKBuffer *commands, const Block &block,
-        int offset);
+        BlockLayout layout);
     void execute(VKContext &context, Bindings &&bindings,
         MessageList &messages, ScriptEngine &scriptEngine);
 
@@ -54,11 +54,10 @@ private:
     VKStream *mVertexStream{ };
     VKBuffer *mIndexBuffer{ };
     IndexLayout mIndices;
-    uint32_t mIndirectOffset{};
     KDGpu::IndexType mIndexType{ };
 
     VKBuffer *mIndirectBuffer{ };
-    int mIndirectStride{ };
+    IndirectLayout mIndirect;
 
     QSet<ItemId> mUsedItems;
     std::unique_ptr<VKPipeline> mPipeline;

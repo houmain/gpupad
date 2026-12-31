@@ -8,9 +8,16 @@ function block(data) {
   buffer.setData(new Uint32Array(data))
   return buffer.items[0]
 }
-const indices = block([3, 4, 5])
+// Only the middle three indices form a triangle. Direct first is relative
+// to the Block, indirect firstIndex to the Buffer, both measured in indices.
+const mesh = app.session.insert({ type: "Buffer", items: [
+  { name: "Header", items: [{ dataType: "Uint32", count: 3 }] },
+  { name: "Indices", offset: "12", rowCount: "6", items: [{ dataType: "Uint32" }] },
+] })
+mesh.setData(new Uint32Array([3, 3, 3, 3, 4, 5, 3, 3, 3]))
+const indices = mesh.items[1]
 const plain = block([3, 1, 6, 0])
-const indexed = block([3, 1, 0, 6, 0])
+const indexed = block([3, 1, 3, 6, 0])
 const program = app.session.insert({
   type: "Program", items: [{ shaderType: "Vertex" }, { shaderType: "Fragment" }],
 })
@@ -81,7 +88,9 @@ inspector.updated.connect(() => {
       d.indexBufferBlockId.sourceId !== indirect.id || d.baseVertex)
     return console.error("Incorrect draw mode")
   const accesses = block => inspector.resources.find(r => r.itemId === block.parent().id).accesses
-  if (accesses(indices).filter(a => a.usage === "IndexBuffer").length !== 2 ||
+  const reads = accesses(indices).filter(a => a.usage === "IndexBuffer")
+  if (reads.length !== 2 || reads[0].offset !== 12 || reads[0].size !== 12 ||
+      reads[1].offset !== 0 || reads[1].size !== 36 ||
       accesses(plain)[0].size !== 16 || accesses(indexed)[0].size !== 20)
     return console.error("Incorrect draw buffer ranges")
   const actual = new Uint32Array(result.parent().getData()).join()

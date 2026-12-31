@@ -202,6 +202,13 @@ std::optional<DrawParameters> evaluateDrawParameters(const Call &call,
     if (kind.indirect) {
         args.drawCount = inspectParameter(CallParameter::DrawCount,
             engine.evaluateUInt(call.drawCount, call.id));
+        if (args.drawCount > static_cast<uint32_t>(maxElementCount)) {
+            messages.insert(call.id, MessageType::CountExceeded,
+                QStringLiteral("%1 > %2").arg(args.drawCount).arg(maxElementCount));
+            return {};
+        }
+        if (!args.drawCount)
+            return {};
         return args;
     }
     if (kind.mesh)
