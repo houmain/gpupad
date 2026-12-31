@@ -327,6 +327,10 @@ void RenderSessionBase::configure()
         mScriptSession->resetMessages();
     }
 
+    if (mItemsChanged || mEvaluationType == EvaluationType::Reset)
+        mProperties.histories.clear();
+    for (auto &history : mProperties.histories)
+        history.beginEvaluation();
     mScriptSession->beginSessionUpdate(mModifiedItems);
     const auto endSessionUpdate = qScopeGuard(
         [this]() { mScriptSession->endSessionUpdate(); });
@@ -518,7 +522,7 @@ bool RenderSessionBase::prepareCommandQueue()
     // Building the queue discovers the resources it needs. On subsequent
     // evaluations only revisit those resources, after all Scripts have run.
     mScriptSession->engine().beginResourceLayout();
-    const auto previous = std::exchange(mProperties, {});
+    const auto previous = std::exchange(mProperties.layouts, {});
     if (mItemsChanged || mEvaluationType == EvaluationType::Reset)
         return true;
 
@@ -531,22 +535,22 @@ bool RenderSessionBase::prepareCommandQueue()
     for (const auto [id, layout] : previous.targets.asKeyValueRange())
         if (const auto target = mSessionModelCopy.findItem<Target>(id))
             targetLayout(*target);
-    return mProperties != previous;
+    return mProperties.layouts != previous;
 }
 
 BlockLayout RenderSessionBase::blockLayout(const Block &block)
 {
-    return resolve(block, mScriptSession->engine(), mProperties.blocks);
+    return resolve(block, mScriptSession->engine(), mProperties.layouts.blocks);
 }
 
 TextureLayout RenderSessionBase::textureLayout(const Texture &texture)
 {
-    return resolve(texture, mScriptSession->engine(), mProperties.textures);
+    return resolve(texture, mScriptSession->engine(), mProperties.layouts.textures);
 }
 
 TargetLayout RenderSessionBase::targetLayout(const Target &target)
 {
-    return resolve(target, mScriptSession->engine(), mProperties.targets);
+    return resolve(target, mScriptSession->engine(), mProperties.layouts.targets);
 }
 
 BlockLayout RenderSessionBase::previewBlock(const Block &block)

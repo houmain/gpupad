@@ -44,6 +44,19 @@
      <item row="0" column="1">
       <widget class="QLineEdit" name="name"/>
      </item>
+     <item row="20" column="0">
+      <widget class="QLabel" name="labelHistoryLength">
+       <property name="text">
+        <string>History Length</string>
+       </property>
+      </widget>
+     </item>
+     <item row="20" column="1">
+      <widget class="QSpinBox" name="historyLength">
+       <property name="minimum"><number>1</number></property>
+       <property name="maximum"><number>1000</number></property>
+      </widget>
+     </item>
      <item row="1" column="0">
       <widget class="QLabel" name="labelType">
        <property name="text">
@@ -90,12 +103,12 @@
      <item row="27" column="1">
       <widget class="ReferenceComboBox" name="callGroup"/>
      </item>
-     <item row="26" column="0">
+     <item row="19" column="0">
       <widget class="QLabel" name="labelShaderTable">
        <property name="text"><string>Shader Table</string></property>
       </widget>
      </item>
-     <item row="26" column="1">
+     <item row="19" column="1">
       <widget class="ReferenceComboBox" name="shaderTable"/>
      </item>
      <item row="4" column="0">
@@ -235,45 +248,25 @@
      <item row="18" column="1">
       <widget class="ExpressionLineEdit" name="launchSize"/>
      </item>
-     <item row="19" column="0">
-      <widget class="QLabel" name="labelBuffer">
-       <property name="text">
-        <string>Buffer</string>
-       </property>
-      </widget>
-     </item>
-     <item row="19" column="1">
-      <widget class="ReferenceComboBox" name="buffer"/>
-     </item>
-     <item row="20" column="0">
-      <widget class="QLabel" name="labelFromBuffer">
-       <property name="text">
-        <string>From Buffer</string>
-       </property>
-      </widget>
-     </item>
-     <item row="20" column="1">
-      <widget class="ReferenceComboBox" name="fromBuffer"/>
-     </item>
      <item row="21" column="0">
-      <widget class="QLabel" name="labelTexture">
+      <widget class="QLabel" name="labelResource">
        <property name="text">
-        <string>Texture</string>
+        <string>Resource</string>
        </property>
       </widget>
      </item>
      <item row="21" column="1">
-      <widget class="ReferenceComboBox" name="texture"/>
+      <widget class="ReferenceComboBox" name="resource"/>
      </item>
      <item row="22" column="0">
-      <widget class="QLabel" name="labelFromTexture">
+      <widget class="QLabel" name="labelFromResource">
        <property name="text">
-        <string>From Texture</string>
+        <string>From</string>
        </property>
       </widget>
      </item>
      <item row="22" column="1">
-      <widget class="ReferenceComboBox" name="fromTexture"/>
+      <widget class="ReferenceComboBox" name="fromResource"/>
      </item>
      <item row="23" column="0">
       <widget class="QLabel" name="labelClearColor">

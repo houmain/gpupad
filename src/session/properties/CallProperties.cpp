@@ -38,16 +38,17 @@ CallProperties::CallProperties(PropertiesEditor *propertiesEditor, bool group)
 
     connect(mUi->type, &DataComboBox::currentDataChanged, this,
         &CallProperties::updateWidgets);
-    connect(mUi->texture, &ReferenceComboBox::currentDataChanged, this,
+    connect(mUi->resource, &ReferenceComboBox::currentDataChanged, this,
         &CallProperties::updateWidgets);
     connect(mUi->primitiveType, &DataComboBox::currentDataChanged, this,
         &CallProperties::updateWidgets);
 
-    const auto reference = [this](ReferenceComboBox *box, Item::Type type,
-                                  bool addNull = false) {
+    for (auto *box : findChildren<ReferenceComboBox *>())
         connect(box, &ReferenceComboBox::textRequired, [this](QVariant data) {
             return mPropertiesEditor.getItemName(data.toInt());
         });
+    const auto reference = [this](ReferenceComboBox *box, Item::Type type,
+                                  bool addNull = false) {
         connect(box, &ReferenceComboBox::listRequired, [this, type, addNull]() {
             return mPropertiesEditor.getItemIds(type, addNull);
         });
@@ -59,10 +60,29 @@ CallProperties::CallProperties(PropertiesEditor *propertiesEditor, bool group)
     reference(mUi->callGroup, Item::Type::CallGroup);
     reference(mUi->shaderTable, Item::Type::ShaderTable);
     reference(mUi->indirectBufferBlock, Item::Type::Block);
-    reference(mUi->texture, Item::Type::Texture);
-    reference(mUi->fromTexture, Item::Type::Texture);
-    reference(mUi->buffer, Item::Type::Buffer);
-    reference(mUi->fromBuffer, Item::Type::Buffer);
+    const auto resources = [this]() {
+        return mPropertiesEditor.getItemIds(Item::Type::Texture)
+            + mPropertiesEditor.getItemIds(Item::Type::Buffer);
+    };
+    connect(mUi->resource, &ReferenceComboBox::listRequired, [this, resources]() {
+        return currentType() == Call::CallType::GenerateMipmaps
+            ? mPropertiesEditor.getItemIds(Item::Type::Texture) : resources();
+    });
+    connect(mUi->fromResource, &ReferenceComboBox::listRequired, [this, resources]() {
+        const auto id = mUi->resource->currentData().toInt();
+        const auto item = mPropertiesEditor.model().findItem(id);
+        if (!item)
+            return resources();
+        auto ids = mPropertiesEditor.getItemIds(item->type);
+        ids.removeAll(id);
+        return ids;
+    });
+    connect(mUi->resource, &QComboBox::activated, mUi->fromResource,
+        &ReferenceComboBox::validate);
+    connect(mUi->type, &QComboBox::activated, this, [this]() {
+        if (currentType() == Call::CallType::GenerateMipmaps)
+            mUi->resource->validate();
+    });
 
     updateWidgets();
 }
@@ -97,7 +117,7 @@ CallKind CallProperties::currentCallKind() const
 TextureKind CallProperties::currentTextureKind() const
 {
     if (auto texture = castItem<Texture>(mPropertiesEditor.model().findItem(
-            mUi->texture->currentData().toInt())))
+            mUi->resource->currentData().toInt())))
         return getKind(*texture);
     return {};
 }
@@ -143,14 +163,12 @@ void CallProperties::addMappings(QDataWidgetMapper &mapper)
     mapper.addMapping(mUi->workGroups, SessionModel::CallWorkGroups);
     mapper.addMapping(mUi->launchSize, SessionModel::CallLaunchSize);
 
-    mapper.addMapping(mUi->texture, SessionModel::CallTextureId);
-    mapper.addMapping(mUi->fromTexture, SessionModel::CallFromTextureId);
+    mapper.addMapping(mUi->resource, SessionModel::CallResourceId);
+    mapper.addMapping(mUi->historyLength, SessionModel::CallHistoryLength);
+    mapper.addMapping(mUi->fromResource, SessionModel::CallFromResourceId);
     mapper.addMapping(mUi->clearColor, SessionModel::CallClearColor);
     mapper.addMapping(mUi->clearDepth, SessionModel::CallClearDepth);
     mapper.addMapping(mUi->clearStencil, SessionModel::CallClearStencil);
-
-    mapper.addMapping(mUi->buffer, SessionModel::CallBufferId);
-    mapper.addMapping(mUi->fromBuffer, SessionModel::CallFromBufferId);
 }
 
 void CallProperties::updateWidgets()
@@ -199,34 +217,23 @@ void CallProperties::updateWidgets()
     setFormVisibility(mUi->formLayout, mUi->labelDrawCount, mUi->drawCount,
         kind.draw && kind.indirect);
 
-    setFormVisibility(mUi->formLayout, mUi->labelFromTexture, mUi->fromTexture,
-        type == Call::CallType::CopyTexture
-            || type == Call::CallType::SwapTextures);
+    setFormVisibility(mUi->formLayout, mUi->labelResource, mUi->resource,
+        kind.resource);
+    mUi->labelFromResource->setText(type == Call::CallType::Swap
+            ? tr("With") : tr("From"));
+    setFormVisibility(mUi->formLayout, mUi->labelFromResource,
+        mUi->fromResource, kind.fromResource);
+    setFormVisibility(mUi->formLayout, mUi->labelHistoryLength,
+        mUi->historyLength, !mGroup && type == Call::CallType::AdvanceHistory);
 
-    setFormVisibility(mUi->formLayout, mUi->labelTexture, mUi->texture,
-        type == Call::CallType::ClearTexture
-            || type == Call::CallType::GenerateMipmaps
-            || type == Call::CallType::CopyTexture
-            || type == Call::CallType::SwapTextures);
-
-    const auto texKind = currentTextureKind();
+    const auto clear = !mGroup && type == Call::CallType::Clear;
+    const auto texture = currentTextureKind();
     setFormVisibility(mUi->formLayout, mUi->labelClearColor, mUi->clearColor,
-        type == Call::CallType::ClearTexture && texKind.color);
+        clear && texture.color);
     setFormVisibility(mUi->formLayout, mUi->labelClearDepth, mUi->clearDepth,
-        type == Call::CallType::ClearTexture && texKind.depth);
-    setFormVisibility(mUi->formLayout, mUi->labelClearStencil,
-        mUi->clearStencil,
-        type == Call::CallType::ClearTexture && texKind.stencil);
-
-    setFormVisibility(mUi->formLayout, mUi->labelBuffer, mUi->buffer,
-        type == Call::CallType::ClearBuffer
-            || type == Call::CallType::CopyBuffer
-            || type == Call::CallType::SwapBuffers);
-
-    setFormVisibility(mUi->formLayout, mUi->labelFromBuffer, mUi->fromBuffer,
-        type == Call::CallType::CopyBuffer
-            || type == Call::CallType::SwapBuffers);
-
+        clear && texture.depth);
+    setFormVisibility(mUi->formLayout, mUi->labelClearStencil, mUi->clearStencil,
+        clear && texture.stencil);
     setFormVisibility(mUi->formLayout, mUi->labelWorkGroups, mUi->workGroups,
         kind.usesWorkGroups());
     setFormVisibility(mUi->formLayout, mUi->labelLaunchSize, mUi->launchSize,

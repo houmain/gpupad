@@ -8,7 +8,6 @@
 #include "GLStream.h"
 #include "GLTarget.h"
 #include "GLTexture.h"
-#include <cmath>
 
 namespace {
     QStringView getBaseName(QStringView name)
@@ -161,18 +160,6 @@ void GLCall::setIndirectBuffer(GLBuffer *commands, const Block &block,
     mIndirectOffset = std::max(0, offset);
 }
 
-void GLCall::setBuffers(GLBuffer *buffer, GLBuffer *fromBuffer)
-{
-    mBuffer = buffer;
-    mFromBuffer = fromBuffer;
-}
-
-void GLCall::setTextures(GLTexture *texture, GLTexture *fromTexture)
-{
-    mTexture = texture;
-    mFromTexture = fromTexture;
-}
-
 void GLCall::execute(GLContext &context, Bindings &&bindings,
     MessageList &messages, ScriptEngine &scriptEngine)
 {
@@ -236,47 +223,14 @@ void GLCall::execute(GLContext &gl, MessageList &messages,
         return;
     }
 
-    switch (mCall.callType) {
-    case Call::CallType::Invoke:
-    case Call::CallType::Evaluate: Q_UNREACHABLE();
-    case Call::CallType::Draw:
-    case Call::CallType::DrawIndexed:
-    case Call::CallType::DrawIndirect:
-    case Call::CallType::DrawIndexedIndirect:
-    case Call::CallType::DrawMeshTasks:
-    case Call::CallType::DrawMeshTasksIndirect:
+    if (mKind.draw)
         executeDraw(gl, messages, scriptEngine);
-        break;
-    case Call::CallType::Compute:
-    case Call::CallType::ComputeIndirect:
-    case Call::CallType::ComputeSound:
+    else if (mKind.compute)
         executeCompute(gl, messages, scriptEngine);
-        break;
-    case Call::CallType::TraceRays:
-    case Call::CallType::TraceRaysIndirect:
+    else
         messages.insert(mCall.id, MessageType::RayTracingNotAvailable);
-        break;
-    case Call::CallType::GenerateMipmaps:
-        if (!mTexture) {
-            messages.insert(mCall.id, MessageType::TextureNotAssigned);
-        } else {
-            if (!mTexture->generateMipmaps(gl))
-                messages.insert(mCall.id, MessageType::GeneratingMipmapsFailed);
-            mUsedItems += mTexture->usedItems();
-        }
-        break;
-    case Call::CallType::ClearTexture: executeClearTexture(gl, messages); break;
-    case Call::CallType::CopyTexture:  executeCopyTexture(gl, messages); break;
-    case Call::CallType::ClearBuffer:  executeClearBuffer(gl, messages); break;
-    case Call::CallType::CopyBuffer:   executeCopyBuffer(gl, messages); break;
-    case Call::CallType::SwapTextures: executeSwapTextures(gl, messages); break;
-    case Call::CallType::SwapBuffers:  executeSwapBuffers(messages); break;
-    }
 
-    gl.glMemoryBarrier(GL_ALL_BARRIER_BITS);
-
-    if (auto errorMessage = gl.getLastGLError(); !errorMessage.isEmpty())
-        messages.insert(mCall.id, MessageType::CallFailed, errorMessage);
+    gl.finishCall(mCall.id, messages);
 }
 
 void GLCall::executeDraw(GLContext &gl, MessageList &messages,
@@ -421,95 +375,6 @@ void GLCall::executeCompute(GLContext &gl, MessageList &messages,
 
     if (mIndirectBuffer)
         mIndirectBuffer->unbind(gl, GL_DISPATCH_INDIRECT_BUFFER);
-}
-
-void GLCall::executeClearTexture(GLContext &gl, MessageList &messages)
-{
-    if (!mTexture) {
-        messages.insert(mCall.id, MessageType::TextureNotAssigned);
-        return;
-    }
-
-    auto color = std::array<double, 4>{ mCall.clearColor.redF(),
-        mCall.clearColor.greenF(), mCall.clearColor.blueF(),
-        mCall.clearColor.alphaF() };
-
-    const auto sampleType = getTextureSampleType(mTexture->format());
-    if (sampleType == TextureSampleType::Float) {
-        const auto srgbToLinear = [](double s) {
-            if (s > 0.0031308)
-                return 1.055 * (std::pow(s, (1.0 / 2.4))) - 0.055;
-            return 12.92 * s;
-        };
-        color[0] = srgbToLinear(color[0]);
-        color[1] = srgbToLinear(color[1]);
-        color[2] = srgbToLinear(color[2]);
-    }
-
-    if (!mTexture->clear(gl, color, mCall.clearDepth, mCall.clearStencil))
-        messages.insert(mCall.id, MessageType::ClearingTextureFailed);
-
-    mUsedItems += mTexture->usedItems();
-}
-
-void GLCall::executeCopyTexture(GLContext &gl, MessageList &messages)
-{
-    if (!mTexture || !mFromTexture) {
-        messages.insert(mCall.id, MessageType::TextureNotAssigned);
-        return;
-    }
-    if (!mTexture->copy(gl, *mFromTexture))
-        messages.insert(mCall.id, MessageType::CopyingTextureFailed);
-
-    mUsedItems += mTexture->usedItems();
-    mUsedItems += mFromTexture->usedItems();
-}
-
-void GLCall::executeClearBuffer(GLContext &gl, MessageList &messages)
-{
-    if (!mBuffer) {
-        messages.insert(mCall.id, MessageType::BufferNotAssigned);
-        return;
-    }
-    mBuffer->clear(gl);
-    mUsedItems += mBuffer->usedItems();
-}
-
-void GLCall::executeCopyBuffer(GLContext &gl, MessageList &messages)
-{
-    if (!mBuffer || !mFromBuffer) {
-        messages.insert(mCall.id, MessageType::BufferNotAssigned);
-        return;
-    }
-    mBuffer->copy(gl, *mFromBuffer);
-    mUsedItems += mBuffer->usedItems();
-    mUsedItems += mFromBuffer->usedItems();
-}
-
-void GLCall::executeSwapTextures(GLContext &gl, MessageList &messages)
-{
-    if (!mTexture || !mFromTexture) {
-        messages.insert(mCall.id, MessageType::TextureNotAssigned);
-        return;
-    }
-    if (!mTexture->swap(gl, *mFromTexture))
-        messages.insert(mCall.id, MessageType::SwappingTexturesFailed);
-
-    mUsedItems += mTexture->itemId();
-    mUsedItems += mFromTexture->itemId();
-}
-
-void GLCall::executeSwapBuffers(MessageList &messages)
-{
-    if (!mBuffer || !mFromBuffer) {
-        messages.insert(mCall.id, MessageType::BufferNotAssigned);
-        return;
-    }
-    if (!mBuffer->swap(*mFromBuffer))
-        messages.insert(mCall.id, MessageType::SwappingBuffersFailed);
-
-    mUsedItems += mBuffer->itemId();
-    mUsedItems += mFromBuffer->itemId();
 }
 
 bool GLCall::validateShaderTypes()

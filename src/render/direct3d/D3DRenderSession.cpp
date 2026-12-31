@@ -32,6 +32,8 @@ struct D3DRenderSession::CommandQueue
     std::map<ItemId, D3DAccelerationStructure> accelerationStructures;
     std::map<SoundBufferKey, D3DBuffer> soundBuffers;
     std::map<AudioTextureKey, D3DTexture> audioTextures;
+    std::map<ItemId, std::deque<D3DTexture>> textureHistory;
+    std::map<ItemId, std::deque<D3DBuffer>> bufferHistory;
     Commands commands;
     std::vector<D3DProgram> failedPrograms;
 

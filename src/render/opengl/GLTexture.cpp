@@ -406,8 +406,13 @@ void GLTexture::reload(GLContext &gl, bool forWriting)
 
 void GLTexture::createTexture(GLContext &gl)
 {
-    if (mTextureObject)
+    if (mTextureObject) {
+        // A buffer swap can change the storage behind the same view.
+        if (mTextureBuffer)
+            gl.glTextureBuffer(mTextureObject, mFormat,
+                mTextureBuffer->getReadWriteBufferId(gl));
         return;
+    }
 
     const auto createTexture = [&]() {
         auto texture = GLuint{ };

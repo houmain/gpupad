@@ -89,6 +89,7 @@ void AppScriptObject::beginBackgroundUpdate(IScriptRenderSession *renderSession,
 {
     Q_ASSERT(!onMainThread());
     // Expressions still read the snapshot after script updates have finished.
+    mEvaluatedProperties = &renderSession->evaluatedProperties();
     mSessionModel = &renderSession->sessionModelCopy();
     mRenderSession = renderSession;
 

@@ -149,6 +149,11 @@ CallKind getKind(const Call &call)
     auto kind = CallKind{ };
 
     switch (call.callType) {
+    case Call::CallType::Copy:
+    case Call::CallType::Swap: kind.resource = kind.fromResource = true; break;
+    case Call::CallType::Clear:
+    case Call::CallType::GenerateMipmaps:
+    case Call::CallType::AdvanceHistory: kind.resource = true; break;
     case Call::CallType::Invoke:       kind.invoke = true; break;
     case Call::CallType::Draw:         kind.draw = true; break;
     case Call::CallType::DrawIndexed:  kind.draw = kind.indexed = true; break;

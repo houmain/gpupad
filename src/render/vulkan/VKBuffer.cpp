@@ -25,6 +25,7 @@ KDGpu::BufferUsageFlags VKBuffer::defaultUsage() const
         | KDGpu::BufferUsageFlagBits::TransferDstBit
         | KDGpu::BufferUsageFlagBits::UniformBufferBit
         | KDGpu::BufferUsageFlagBits::StorageBufferBit
+        | KDGpu::BufferUsageFlagBits::StorageTexelBufferBit
         | KDGpu::BufferUsageFlagBits::VertexBufferBit
         | KDGpu::BufferUsageFlagBits::IndexBufferBit
         | KDGpu::BufferUsageFlagBits::IndirectBufferBit };
@@ -40,7 +41,7 @@ void VKBuffer::addUsage(KDGpu::BufferUsageFlags usage)
     mUsage |= usage;
 }
 
-void VKBuffer::clear(VKContext &context)
+bool VKBuffer::clear(VKContext &context)
 {
     updateReadWriteBuffer(context);
 
@@ -53,6 +54,7 @@ void VKBuffer::clear(VKContext &context)
         .byteSize = static_cast<uint64_t>(mSize),
     });
     markDeviceWrite();
+    return true;
 }
 
 void VKBuffer::copy(VKContext &context, VKBuffer &source)
@@ -77,8 +79,10 @@ void VKBuffer::copy(VKContext &context, VKBuffer &source)
     markDeviceWrite();
 }
 
-bool VKBuffer::swap(VKBuffer &other)
+bool VKBuffer::swap(VKContext &context, VKBuffer &other)
 {
+    updateReadOnlyBuffer(context);
+    other.updateReadOnlyBuffer(context);
     if (!BufferBase::swap(other))
         return false;
     std::swap(mBuffer, other.mBuffer);
@@ -106,7 +110,7 @@ void VKBuffer::updateReadWriteBuffer(VKContext &context)
 void VKBuffer::reload()
 {
     auto prevData = mData;
-    if (!mFileName.isEmpty())
+    if (!historyIndex && !mFileName.isEmpty())
         if (!Singletons::fileCache().getBinary(mFileName, &mData))
             if (!FileDialog::isEmptyOrUntitled(mFileName))
                 mMessages.insert(mItemId,
@@ -290,7 +294,6 @@ void VKBuffer::prepareShaderStorageBuffer(VKContext &context, bool readable,
 void VKBuffer::prepareStorageTexelBuffer(VKContext &context, bool readable,
     bool writeable)
 {
-    addUsage(KDGpu::BufferUsageFlagBits::StorageTexelBufferBit);
     prepareShaderStorageBuffer(context, readable, writeable);
 }
 

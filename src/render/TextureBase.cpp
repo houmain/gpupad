@@ -206,7 +206,8 @@ void TextureBase::setDataOverride(TextureData fileData)
 
 void TextureBase::reload(bool forWriting)
 {
-    if (mDataOverride)
+    // Editor readbacks update the current version only.
+    if (mDataOverride || (historyIndex && !mData.isNull()))
         return;
 
     auto fileData = TextureData{ };

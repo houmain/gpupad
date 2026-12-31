@@ -8,12 +8,14 @@ check(inspector.duration === undefined, "Duration before evaluation")
 
 const texture = app.session.insert({ type: "Texture", width: "64", height: "64" })
 function clear(checked = true) {
-  return { type: "Call", callType: "ClearTexture", textureId: texture.id, checked }
+  return { type: "Call", callType: "Clear", resourceId: texture.id, checked }
 }
 function invoke(group) {
   return { type: "Call", callType: "Invoke", callGroupId: group.id }
 }
 
+const unused = app.session.insert({ type: "Texture", width: "1", height: "1" })
+app.session.insert({ type: "Binding", name: "Unused", bindingType: "Texture", textureId: unused.id })
 const child = app.session.insert({ type: "CallGroup", items: [clear(), clear(false)] })
 const parent = app.session.insert({
   type: "CallGroup", items: [invoke(child), { callType: "Evaluate", code: "this.pass = iteration" }, clear()],
@@ -29,6 +31,14 @@ inspector.updated.connect(() => {
     const calls = inspector.calls
     const iterations = evaluations === 1 ? 1 : 257
     check(calls.length === iterations * 6 + 1, "Invocation count " + calls.length)
+    const resources = inspector.resources
+    check(resources.length === 1 && resources[0].itemId === texture.id, "Unexpected resource binding")
+    const clears = calls.filter(c => c.callType === "Clear" && c.status === "Executed")
+    const accesses = resources[0].accesses
+    check(clears.length === iterations * 2 + 1 && accesses.length === clears.length &&
+      accesses.every((a, i) => a.invocationId === clears[i].id && a.usage === "Clear"),
+      "Only executed clears should record accesses, in invocation order")
+    check(!clears[0].bindings.length && !clears[0].properties.programId, "Shader state on Clear")
     let total = 0
     for (const call of calls) {
       if (call.status === "Skipped" || call.callType === "Evaluate") {

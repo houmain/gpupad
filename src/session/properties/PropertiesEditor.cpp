@@ -774,16 +774,12 @@ IEditor *PropertiesEditor::openItemEditor(const QModelIndex &index)
             return openItemEditor(
                 mModel.getIndex(mModel.findItem(call->shaderTableId)));
         case Call::CallType::GenerateMipmaps:
-        case Call::CallType::ClearTexture:
-        case Call::CallType::CopyTexture:
-        case Call::CallType::SwapTextures:
+        case Call::CallType::Clear:
+        case Call::CallType::Copy:
+        case Call::CallType::Swap:
+        case Call::CallType::AdvanceHistory:
             return openItemEditor(
-                mModel.getIndex(mModel.findItem(call->textureId)));
-        case Call::CallType::ClearBuffer:
-        case Call::CallType::CopyBuffer:
-        case Call::CallType::SwapBuffers:
-            return openItemEditor(
-                mModel.getIndex(mModel.findItem(call->bufferId)));
+                mModel.getIndex(mModel.findItem(call->resourceId)));
         }
     }
 

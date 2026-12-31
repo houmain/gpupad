@@ -3,10 +3,14 @@ const inspector = app.inspector
 const history = app.session.insert({
   type: "Texture", name: "History", format: "R32F", width: "9", height: "5",
 })
-const next = app.session.insert({
-  type: "Texture", name: "Next", format: "R32F",
-  width: '$("History").width', height: '$("History").height',
-})
+function texture(name) {
+  return app.session.insert({
+    type: "Texture", name, format: "R32F",
+    width: '$("History").width', height: '$("History").height',
+  })
+}
+const next = texture("Next")
+const scratch = texture("Scratch")
 const result = app.session.insert({
   type: "Buffer", items: [{ type: "Block", items: [{ type: "Field" }] }],
 })
@@ -29,12 +33,16 @@ void main() {
 }
 `)
 app.session.insert({
-  type: "Call", callType: "ClearTexture", textureId: history.id,
+  type: "Call", callType: "Clear", resourceId: history.id,
   executeOn: "ResetEvaluation", clearColor: "#ff000000",
 })
 const pass = app.session.insert({
   type: "Group", name: "Accumulate", iterations: "app.frame === 2 ? 0 : 1",
 })
+// A recycled Scratch slot is written as Next, then sampled as History.
+// Vulkan must propagate both usages through the swap chain before allocation.
+pass.insert({ type: "Call", callType: "AdvanceHistory", resourceId: scratch.id, historyLength: 2 })
+pass.insert({ type: "Call", callType: "Swap", resourceId: next.id, fromResourceId: scratch.id })
 pass.insert({
   type: "Call", callType: "Compute", programId: program.id,
   workGroups: 'divLocalSize($("dest").size)',
@@ -45,7 +53,7 @@ pass.insert({
   ],
 })
 pass.insert({
-  type: "Call", callType: "SwapTextures", textureId: history.id, fromTextureId: next.id,
+  type: "Call", callType: "Swap", resourceId: history.id, fromResourceId: next.id,
 })
 
 const expected = [1, 2, 2, 3, 1, 2]
@@ -59,8 +67,9 @@ inspector.updated.connect(() => {
   const uses = previous ? previous.accesses.map(a => a.usage).join() : ""
   if (uses !== expectedUses || (index === 2 && current) || (index !== 2 && (
       previous.accesses[previous.accesses.length - 1].otherResourceId !== next.id ||
-      current.accesses.length !== 2 || current.accesses[1].access !== "Swap" ||
-      current.accesses[1].otherResourceId !== history.id))) {
+      current.accesses.map(a => a.usage).join() !== "Swap,Image,Swap" ||
+      current.accesses[0].access !== "Swap" || current.accesses[0].otherResourceId !== scratch.id ||
+      current.accesses[2].access !== "Swap" || current.accesses[2].otherResourceId !== history.id))) {
     console.error("Unexpected swap history on evaluation " + index)
     return
   }

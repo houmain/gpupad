@@ -69,20 +69,15 @@ void D3DBuffer::copy(D3DContext &context, D3DBuffer &source)
     markDeviceWrite();
 }
 
-bool D3DBuffer::swap(D3DBuffer &other)
+bool D3DBuffer::swap(D3DContext &context, D3DBuffer &other)
 {
+    updateReadOnlyBuffer(context);
+    other.updateReadOnlyBuffer(context);
     if (!BufferBase::swap(other))
         return false;
     std::swap(mResource, other.mResource);
     std::swap(mCurrentState, other.mCurrentState);
     return true;
-}
-
-void D3DBuffer::initialize(D3DContext &context)
-{
-    reload();
-    createBuffer(context);
-    upload(context);
 }
 
 void D3DBuffer::updateReadOnlyBuffer(D3DContext &context)
@@ -103,7 +98,7 @@ void D3DBuffer::updateReadWriteBuffer(D3DContext &context)
 void D3DBuffer::reload()
 {
     auto prevData = mData;
-    if (!mFileName.isEmpty())
+    if (!historyIndex && !mFileName.isEmpty())
         if (!Singletons::fileCache().getBinary(mFileName, &mData))
             if (!FileDialog::isEmptyOrUntitled(mFileName))
                 mMessages.insert(mItemId, MessageType::LoadingFileFailed,

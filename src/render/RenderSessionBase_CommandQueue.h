@@ -7,6 +7,8 @@
 #include "Singletons.h"
 #include "SynchronizeLogic.h"
 #include "media/MediaFrameWriter.h"
+#include <cmath>
+#include <deque>
 
 class VKTexture;
 
@@ -245,6 +247,26 @@ void RenderSessionBase::buildCommandQueue(CommandQueue &commandQueue) noexcept
                     scope.invalidBindings.remove(id);
             });
         };
+        const auto version = [this, &commandQueue, id = b.id, index = b.historyIndex](
+                                 auto *resource) -> decltype(resource) {
+            if (!resource || index == "0")
+                return resource;
+            const auto i = mScriptSession->engine().evaluateInt(index, id);
+            if (!i)
+                return resource;
+            auto &history = [&]() -> auto & {
+                if constexpr (std::is_base_of_v<TextureBase, std::remove_pointer_t<decltype(resource)>>)
+                    return commandQueue.textureHistory;
+                else
+                    return commandQueue.bufferHistory;
+            }();
+            auto versions = find(history, resource->itemId());
+            if (!versions || i < 0 || i > static_cast<int>(versions->size())) {
+                mMessages.insert(id, MessageType::InvalidHistoryIndex);
+                return static_cast<decltype(resource)>(nullptr);
+            }
+            return &(*versions)[i - 1];
+        };
         switch (b.bindingType) {
         case Binding::BindingType::BindingSet:
             Q_UNREACHABLE();
@@ -267,11 +289,11 @@ void RenderSessionBase::buildCommandQueue(CommandQueue &commandQueue) noexcept
                 auto texture = addTextureOnce(b.textureId);
                 if (texture)
                     texture->boundAsSampler();
-                bind([this, id = b.id, name = b.name, texture, sampler,
+                bind([this, id = b.id, name = b.name, texture, sampler, version,
                          level = b.baseLevel, levels = b.levelCount,
                          layer = b.baseLayer, layers = b.layerCount](Bindings &scope) {
                     auto &engine = mScriptSession->engine();
-                    scope.textures[name] = { id, texture, sampler, {
+                    scope.textures[name] = { id, version(texture), sampler, {
                         engine.evaluateInt(level, id), engine.evaluateInt(levels, id),
                         engine.evaluateInt(layer, id), engine.evaluateInt(layers, id) } };
                 });
@@ -282,10 +304,10 @@ void RenderSessionBase::buildCommandQueue(CommandQueue &commandQueue) noexcept
             auto texture = addTextureOnce(b.textureId);
             if (texture)
                 texture->boundAsImage();
-            bind([this, id = b.id, name = b.name, texture,
+            bind([this, id = b.id, name = b.name, texture, version,
                      level = b.level, layer = b.layer, format = b.imageFormat](Bindings &scope) {
                 auto &engine = mScriptSession->engine();
-                scope.images[name] = { id, name, texture,
+                scope.images[name] = { id, name, version(texture),
                     engine.evaluateInt(level, id), engine.evaluateInt(layer, id), format };
             });
             break;
@@ -293,21 +315,23 @@ void RenderSessionBase::buildCommandQueue(CommandQueue &commandQueue) noexcept
 
         case Binding::BindingType::TextureBuffer: {
             bind(
-                [binding = ImageBinding{ b.id, b.name,
+                [version, binding = ImageBinding{ b.id, b.name,
                      addTextureBufferOnce(b.bufferId,
                          addBufferOnce(b.bufferId),
                          static_cast<Texture::Format>(b.imageFormat)),
                      0, -1,
                      b.imageFormat }](Bindings &scope) {
-                    scope.images[binding.name] = binding;
+                    auto &image = scope.images[binding.name] = binding;
+                    image.texture = version(binding.texture);
                 });
             break;
         }
 
         case Binding::BindingType::Buffer:
-            bind([binding = BufferBinding{ b.id, b.name,
+            bind([version, binding = BufferBinding{ b.id, b.name,
                             addBufferOnce(b.bufferId), 0 }](Bindings &scope) {
-                scope.buffers[binding.name] = binding;
+                auto &entry = scope.buffers[binding.name] = binding;
+                entry.buffer = version(binding.buffer);
             });
             break;
 
@@ -318,8 +342,9 @@ void RenderSessionBase::buildCommandQueue(CommandQueue &commandQueue) noexcept
                 const auto binding = BufferBinding{ b.id, b.name, buffer,
                     block->id, static_cast<uint32_t>(std::max(0, offset)),
                     static_cast<uint32_t>(std::max(0, rows)) * getBlockStride(*block) };
-                bind([binding](Bindings &scope) {
-                    scope.buffers[binding.name] = binding;
+                bind([version, binding](Bindings &scope) {
+                    auto &entry = scope.buffers[binding.name] = binding;
+                    entry.buffer = version(binding.buffer);
                 });
             } else if (sourceId)
                 bind([](Bindings &) { });
@@ -343,12 +368,32 @@ void RenderSessionBase::buildCommandQueue(CommandQueue &commandQueue) noexcept
         }
     };
 
-    const auto makeLeafCall = [&](Call call, const Invocation &invocation) {
-        static_cast<CallResources &>(call) = invocation.resources.values;
+    const auto makeLeafCall = [&](const Call &item, const Invocation &invocation) -> LeafCall {
         const auto path = MessageList::scopedCallPath(invocation.path);
+        const auto kind = getKind(item);
+        if (kind.resource) {
+            const auto id = item.resourceId;
+            const auto buffer = addBufferOnce(id);
+            const auto texture = buffer ? nullptr : addTextureOnce(id);
+            if (kind.fromResource) {
+                if (buffer)
+                    addBufferOnce(item.fromResourceId);
+                else if (texture) {
+                    const auto from = addTextureOnce(item.fromResourceId);
+                    if (item.callType == Call::CallType::Swap && texture != from)
+                        commandQueue.addTextureSwap(texture, from);
+                }
+            }
+            return [this, &commandQueue](const Call &call, const BindingState &state,
+                       InspectedCall *inspected) {
+                executeLeafCall<RenderSession>(commandQueue, call, nullptr, state, inspected);
+            };
+        }
+
+        auto call = item;
+        static_cast<CallResources &>(call) = invocation.resources.values;
         auto queueCall = std::make_shared<typename CommandQueue::Call>(
             call, sessionModel.sessionItem());
-        const auto &kind = queueCall->kind();
         if (kind.draw || kind.compute)
             queueCall->setProgram(addProgramOnce(call.programId));
         if (kind.draw) {
@@ -370,36 +415,36 @@ void RenderSessionBase::buildCommandQueue(CommandQueue &commandQueue) noexcept
                 queueCall->setIndirectBuffer(addBufferOnce(block->parent->id),
                     *block, blockLayout(*block).offset);
 
-        switch (call.callType) {
-        case Call::CallType::GenerateMipmaps:
-        case Call::CallType::ClearTexture:
-        case Call::CallType::CopyTexture:
-        case Call::CallType::SwapTextures: {
-            auto texture = addTextureOnce(call.textureId);
-            auto fromTexture = addTextureOnce(call.fromTextureId);
-            queueCall->setTextures(texture, fromTexture);
-            if (call.callType == Call::CallType::SwapTextures)
-                commandQueue.addTextureSwap(texture, fromTexture);
-            break;
-        }
-        case Call::CallType::ClearBuffer:
-        case Call::CallType::CopyBuffer:
-        case Call::CallType::SwapBuffers:
-            queueCall->setBuffers(addBufferOnce(call.bufferId),
-                addBufferOnce(call.fromBufferId));
-            break;
-        default: break;
-        }
-
-        return [this, &commandQueue, executeOn = call.executeOn,
-                   queueCall = std::move(queueCall)](const BindingState &state,
-                   InspectedCall *inspected) {
-            executeLeafCall<RenderSession>(commandQueue, *queueCall, executeOn, state, inspected);
+        return [this, &commandQueue, shader = std::move(queueCall)](
+                   const Call &item, const BindingState &state, InspectedCall *inspected) {
+            executeLeafCall<RenderSession>(commandQueue, item, shader.get(), state, inspected);
         };
     };
 
     const auto builder = CommandBuilder{ *this, addBinding, makeLeafCall };
+    builder.configureHistories(sessionModel.sessionItem());
     commandQueue.commands = builder.buildScope(sessionModel.sessionItem());
+    for (auto it = mProperties.histories.cbegin(); it != mProperties.histories.cend(); ++it) {
+        const auto id = it.key();
+        const auto count = it->length();
+        if (const auto texture = sessionModel.findItem<Texture>(id)) {
+            auto &versions = commandQueue.textureHistory[id];
+            for (auto i = 0; i < count; ++i) {
+                auto &slot = versions.emplace_back(*texture, self);
+                slot.historyIndex = i + 1;
+            }
+        } else if (const auto buffer = sessionModel.findItem<Buffer>(id)) {
+            auto &versions = commandQueue.bufferHistory[id];
+            const auto view = find(commandQueue.textures, id);
+            for (auto i = 0; i < count; ++i) {
+                auto &slot = versions.emplace_back(*buffer, self);
+                slot.historyIndex = i + 1;
+                if (view)
+                    commandQueue.textureHistory[id].emplace_back(*buffer, &slot,
+                        view->format(), self).historyIndex = i + 1;
+            }
+        }
+    }
     commandQueue.prepareTextureSwaps();
 
     if (mEvaluationType == EvaluationType::Reset) {
@@ -414,15 +459,122 @@ void RenderSessionBase::buildCommandQueue(CommandQueue &commandQueue) noexcept
     }
 }
 
+template <typename CommandQueue>
+void RenderSessionBase::executeResourceCall(CommandQueue &queue, const Call &call)
+{
+    using C = Call::CallType;
+    if (call.executeOn == Call::ExecuteOn::EveryEvaluation)
+        mUsedItems += session().id;
+    const auto id = call.resourceId;
+    const auto from = call.fromResourceId;
+    const auto buffer = find(queue.buffers, id);
+    const auto texture = buffer ? nullptr : find(queue.textures, id);
+    if (!texture && !buffer) {
+        mMessages.insert(call.id, MessageType::ResourceNotAssigned);
+        return;
+    }
+    const auto use = [&](const auto &resource) {
+        if (call.executeOn != Call::ExecuteOn::EveryEvaluation)
+            return;
+        if (call.callType == C::Swap)
+            mUsedItems += resource.itemId();
+        else
+            mUsedItems += resource.usedItems();
+    };
+    if ((call.callType == C::Copy || call.callType == C::Swap) && !from) {
+        mMessages.insert(call.id, buffer ? MessageType::BufferNotAssigned
+                                         : MessageType::TextureNotAssigned);
+        return;
+    }
+    auto &context = queue.context;
+    if (call.callType == C::AdvanceHistory)
+        return advanceHistory(queue, call);
+
+    if (buffer) {
+        if (call.callType == C::GenerateMipmaps) {
+            mMessages.insert(call.id, MessageType::TextureNotAssigned);
+            return;
+        }
+        use(*buffer);
+        if (call.callType == C::Clear) {
+            if (!buffer->clear(context))
+                mMessages.insert(call.id, MessageType::CallFailed, "Buffer clear");
+        } else if (auto source = find(queue.buffers, from); source && source != buffer) {
+            use(*source);
+            if (call.callType == C::Copy)
+                buffer->copy(context, *source);
+            else if (!buffer->swap(context, *source))
+                mMessages.insert(call.id, MessageType::SwappingBuffersFailed);
+        } else {
+            mMessages.insert(call.id, MessageType::IncompatibleResources);
+        }
+        return;
+    }
+
+    use(*texture);
+    if (call.callType == C::GenerateMipmaps) {
+        if (!texture->generateMipmaps(context))
+            mMessages.insert(call.id, MessageType::GeneratingMipmapsFailed);
+    } else if (call.callType == C::Clear) {
+        auto color = std::array<double, 4>{ call.clearColor.redF(),
+            call.clearColor.greenF(), call.clearColor.blueF(), call.clearColor.alphaF() };
+        if (getTextureSampleType(texture->format()) == TextureSampleType::Float)
+            for (auto i = 0; i < 3; ++i) {
+                const auto s = color[i];
+                color[i] = s > 0.0031308 ? 1.055 * std::pow(s, 1.0 / 2.4) - 0.055
+                                         : 12.92 * s;
+            }
+        if (!texture->clear(context, color, call.clearDepth, call.clearStencil))
+            mMessages.insert(call.id, MessageType::ClearingTextureFailed);
+    } else if (auto source = find(queue.textures, from);
+        source && source != texture && source->target() != Texture::Target::TargetBuffer) {
+        use(*source);
+        if (call.callType == C::Copy) {
+            if (!texture->copy(context, *source))
+                mMessages.insert(call.id, MessageType::CopyingTextureFailed);
+        } else if (!texture->swap(context, *source)) {
+            mMessages.insert(call.id, MessageType::SwappingTexturesFailed);
+        }
+    } else {
+        mMessages.insert(call.id, MessageType::IncompatibleResources);
+    }
+}
+
+template <typename CommandQueue>
+void RenderSessionBase::advanceHistory(CommandQueue &queue, const Call &call)
+{
+    const auto id = call.resourceId;
+    auto it = mProperties.histories.find(id);
+    Q_ASSERT(it != mProperties.histories.end());
+    mUsedItems += id;
+    if (!it->length()) {
+        mMessages.insert(call.id, MessageType::InvalidHistoryLength);
+        return;
+    }
+    // Keep resource addresses stable for previously bound views. Swapping
+    // current with each slot in order recycles the oldest backing store.
+    const auto rotate = [&](auto &current, auto &versions, MessageType error) {
+        for (auto &slot : versions)
+            if (!current.swap(queue.context, slot)) {
+                mMessages.insert(call.id, error);
+                return;
+            }
+        it->advance();
+    };
+    if (auto buffer = find(queue.buffers, id))
+        rotate(*buffer, queue.bufferHistory.at(id), MessageType::SwappingBuffersFailed);
+    else
+        rotate(queue.textures.at(id), queue.textureHistory.at(id),
+            MessageType::SwappingTexturesFailed);
+}
+
 template <typename RenderSession, typename CommandQueue>
 void RenderSessionBase::executeLeafCall(CommandQueue &queue,
-    typename CommandQueue::Call &call, Call::ExecuteOn executeOn,
+    const Call &call, typename CommandQueue::Call *shader,
     const BindingState &state, InspectedCall *inspected)
 {
-    const auto &kind = call.kind();
-
     const auto inspection = QScopedValueRollback(InspectedCall::current, inspected);
-    auto merged = kind.usesBindings() ? prepareBindings(state, inspected) : Bindings{ };
+    auto merged = shader ? prepareBindings(state, inspected) : Bindings{ };
 
     auto &self = *static_cast<RenderSession *>(this);
     const auto query = timeQueryCount();
@@ -430,33 +582,40 @@ void RenderSessionBase::executeLeafCall(CommandQueue &queue,
     if (timing)
         mInspector->queries.append(inspected->id);
 
-    if (kind.sound) {
+    if (!shader) {
+        executeResourceCall(queue, call);
+        if constexpr (requires { queue.context.finishCall(call.id, mMessages); })
+            queue.context.finishCall(call.id, mMessages);
+    } else if (call.callType == Call::CallType::ComputeSound) {
         const auto size = getSoundBufferSize();
         queue.context.soundWorkGroupCount = getSoundWorkGroupCount(size);
         for (auto i = 0; i < mAudioChunkCount; ++i)
-            call.execute(queue.context,
-                prepareSoundChunkBindings(queue, merged, call.itemId(), i, size),
+            shader->execute(queue.context,
+                prepareSoundChunkBindings(queue, merged, call.id, i, size),
                 mMessages, mScriptSession->engine());
     } else {
-        call.execute(queue.context, std::move(merged), mMessages,
+        shader->execute(queue.context, std::move(merged), mMessages,
             mScriptSession->engine());
     }
 
     if (timing)
         self.endTimeQuery(query);
-    if (inspected && !MessageCapture::currentFailed())
-        mInspector->captureAccesses(*inspected, mSessionModelCopy, call.bindings(),
-            mProperties, call.usedItems(), [&](InspectedResource &resource) {
+    if (inspected && !MessageCapture::currentFailed()) {
+        const QSet<ItemId> noItems;
+        mInspector->captureAccesses(*inspected, mSessionModelCopy,
+            shader ? shader->bindings() : nullptr, mProperties,
+            shader ? shader->usedItems() : noItems, [&](InspectedResource &resource) {
                 // Texture buffers share their ID with the underlying Buffer.
                 if (auto buffer = find(queue.buffers, resource.itemId))
                     resource.capture(*buffer);
                 else if (auto texture = find(queue.textures, resource.itemId))
                     resource.capture(*texture);
             });
+    }
     if (inspected && !inspected->programInterface.isEmpty())
         mInspector->interfaces.insert(inspected->programId(), inspected->programInterface);
-    if (executeOn == Call::ExecuteOn::EveryEvaluation)
-        mUsedItems += call.usedItems();
+    if (shader && call.executeOn == Call::ExecuteOn::EveryEvaluation)
+        mUsedItems += shader->usedItems();
 }
 
 template <typename CommandQueue>

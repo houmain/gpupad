@@ -22,8 +22,8 @@ check(field.id === mesh.items[0].items[0].id, "Nested ID writeback")
 check(color.id > 0 && binding.textureId === color.id && material.items[0].textureId === color.id,
       "Forward reference to a temporary ID")
 app.session.insert({ type: "Stream", name: "Stream", items: [{ fieldId: field.id }] })
-app.session.insert({ type: "Call", callType: "ClearTexture", textureId: color.id })
-app.session.insert({ type: "Call", callType: "ClearBuffer", bufferId: mesh.id })
+app.session.insert({ type: "Call", callType: "Clear", resourceId: color.id })
+app.session.insert({ type: "Call", callType: "Clear", resourceId: mesh.id })
 
 // Keep a live Item, reorder two siblings and remove a nested field.
 scene.replaceItems([
@@ -74,7 +74,7 @@ for (const apply of [() => scene.insert(invalidMesh), () => scene.replaceItems([
 
 // A script edits a snapshot first. The same IDs must reach the editor model.
 const output = app.session.insert({ type: "Texture", name: "Output" })
-app.session.insert({ type: "Call", callType: "ClearTexture", textureId: output.id })
+app.session.insert({ type: "Call", callType: "Clear", resourceId: output.id })
 check(app.writeTextFile("generate.js", `
   const output = app.session.getItem("Output")
   output.width = "13"
@@ -105,7 +105,7 @@ check(position.id === field.id && position.name === "Position" && position.type 
 
 const inspector = app.inspector
 inspector.updated.connect(() => {
-  check(inspector.calls.some(c => c.callType === "ClearTexture" && c.status === "Executed"),
+  check(inspector.calls.some(c => c.callType === "Clear" && c.status === "Executed"),
         "Clear generated texture")
   check(scene.getItem("Color").id === color.id && scene.getItem("Color").width === "16",
         "Editor texture")

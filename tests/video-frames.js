@@ -29,7 +29,7 @@ void main() {
     values = vec2(texelFetch(video, ivec2(0), 0).r, texelFetch(video, ivec2(0), 4).r);
 }
 `)
-app.session.insert({ type: "Call", callType: "GenerateMipmaps", textureId: video.id })
+app.session.insert({ type: "Call", callType: "GenerateMipmaps", resourceId: video.id })
 app.session.insert({
   type: "Call", callType: "Compute", programId: program.id, items: [
     { name: "video", bindingType: "Texture", textureId: video.id,

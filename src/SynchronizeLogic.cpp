@@ -71,8 +71,8 @@ SynchronizeLogic::SynchronizeLogic(QObject *parent)
         // Session scripts and output downloads are part of this evaluation.
         if (mApplyingEvaluation)
             return;
-        mEvaluatedProperties.blocks.remove(item->id);
-        mEvaluatedProperties.textures.remove(item->id);
+        mEvaluatedProperties.layouts.blocks.remove(item->id);
+        mEvaluatedProperties.layouts.textures.remove(item->id);
         mModifiedItems.insert(item->id);
         if (item->parent)
             mModifiedItems.insert(item->parent->id);
@@ -668,11 +668,11 @@ void SynchronizeLogic::handleEvaluated()
     // fresh preview until the next evaluation incorporates them.
     if (mRenderSession && !hasPendingChanges()) {
         const auto &properties = mRenderSession->evaluatedProperties();
-        for (const auto [id, layout] : properties.textures.asKeyValueRange())
-            if (layout != mEvaluatedProperties.textures.value(id))
+        for (const auto [id, layout] : properties.layouts.textures.asKeyValueRange())
+            if (layout != mEvaluatedProperties.layouts.textures.value(id))
                 mEditorItemsModified.insert(id);
-        for (const auto [id, layout] : properties.blocks.asKeyValueRange())
-            if (layout != mEvaluatedProperties.blocks.value(id))
+        for (const auto [id, layout] : properties.layouts.blocks.asKeyValueRange())
+            if (layout != mEvaluatedProperties.layouts.blocks.value(id))
                 if (auto block = mModel.findItem<Block>(id))
                     mEditorItemsModified.insert(block->parent->id);
         mEvaluatedProperties = properties;
@@ -913,7 +913,7 @@ void SynchronizeLogic::handleViewportSizeChanged(const QString &fileName)
 
 BlockLayout SynchronizeLogic::evaluateBlockProperties(const Block &block)
 {
-    const auto &blocks = mEvaluatedProperties.blocks;
+    const auto &blocks = mEvaluatedProperties.layouts.blocks;
     if (const auto it = blocks.constFind(block.id); it != blocks.cend())
         return it.value();
     return initializeRenderSession() ? mRenderSession->previewBlock(block)
@@ -922,7 +922,7 @@ BlockLayout SynchronizeLogic::evaluateBlockProperties(const Block &block)
 
 TextureLayout SynchronizeLogic::evaluateTextureProperties(const Texture &texture)
 {
-    const auto &textures = mEvaluatedProperties.textures;
+    const auto &textures = mEvaluatedProperties.layouts.textures;
     if (const auto it = textures.constFind(texture.id); it != textures.cend())
         return it.value();
     return initializeRenderSession() ? mRenderSession->previewTexture(texture)

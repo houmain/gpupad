@@ -20,7 +20,7 @@ const reset = app.session.insert(Object.assign(evaluate("this.onReset = true", "
   { executeOn: "ResetEvaluation" }))
 const step = app.session.insert({ type: "CallGroup", items: [
   evaluate("this.work += 1", "(++memberTests, iteration === 2)"),
-  { type: "Call", callType: "ClearTexture", textureId: texture.id, condition: "iteration === 2" }
+  { type: "Call", callType: "Clear", resourceId: texture.id, condition: "iteration === 2" }
 ] })
 const nested = app.session.insert({ type: "CallGroup", items: [invoke(step)] })
 const loop = app.session.insert({ type: "Group", iterations: "3", items: [

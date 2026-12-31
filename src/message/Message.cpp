@@ -96,6 +96,8 @@ static QString messageText(const Message &message)
         return tr("Subroutine '%1' not set").arg(message.text);
     case AttributeNotSet:           return tr("Attribute '%1' not set").arg(message.text);
     case CallFailed:                return tr("Call failed: %1").arg(message.text);
+    case InvalidHistoryIndex: return tr("History index outside the configured range");
+    case InvalidHistoryLength: return tr("History length must be 1 to 1000 and agree across all advances of this resource");
     case InvalidTextureView: return tr("Invalid mip level or array layer range");
     case OverlappingTextureViews: return tr("Texture view overlaps a writable view in this call");
     case InvalidMipLevels: return tr("Invalid mip level count (expected 0 to %1)").arg(message.text);
@@ -110,6 +112,8 @@ static QString messageText(const Message &message)
     case IndirectBufferNotAssigned: return tr("No indirect buffer set");
     case AccelerationStructureNotAssigned:
         return tr("No acceleration structure set");
+    case ResourceNotAssigned: return tr("Select a texture or buffer");
+    case IncompatibleResources: return tr("Select two different textures or two different buffers");
     case TextureNotAssigned: return tr("No texture set");
     case BufferNotAssigned:  return tr("No buffer set");
     case InvalidSubroutine:

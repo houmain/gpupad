@@ -34,6 +34,16 @@
      <property name="bottomMargin">
       <number>0</number>
      </property>
+     <item row="19" column="0">
+      <widget class="QLabel" name="labelHistoryIndex">
+       <property name="text">
+        <string>History Index</string>
+       </property>
+      </widget>
+     </item>
+     <item row="19" column="1">
+      <widget class="ExpressionLineEdit" name="historyIndex"/>
+     </item>
      <item row="1" column="0">
       <widget class="QLabel" name="labelType">
        <property name="text">

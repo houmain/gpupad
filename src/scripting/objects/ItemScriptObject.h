@@ -98,7 +98,23 @@ private:
     QJSValue depth() const { return imageSize(2); }
 };
 
-class TextureScriptObject final : public ItemScriptObject
+class ResourceScriptObject : public ItemScriptObject
+{
+    Q_OBJECT
+    Q_PROPERTY(int $historyLength READ historyLength)
+    Q_PROPERTY(qint64 $historyUpdates READ historyUpdates)
+
+public:
+    using ItemScriptObject::ItemScriptObject;
+    Q_INVOKABLE qint64 getHistoryAge(int index) const;
+
+private:
+    const class ResourceHistory *history() const;
+    int historyLength() const;
+    qint64 historyUpdates() const;
+};
+
+class TextureScriptObject final : public ResourceScriptObject
 {
     Q_OBJECT
     Q_PROPERTY(int $width READ width)
@@ -110,7 +126,7 @@ class TextureScriptObject final : public ItemScriptObject
 
 public:
     TextureScriptObject(AppScriptObject *app, ItemId id)
-        : ItemScriptObject(this, app, id)
+        : ResourceScriptObject(this, app, id)
     {
     }
 
@@ -127,14 +143,14 @@ private:
     std::array<int, 3> dimensions(int *levelCount = nullptr, int axis = -1) const;
 };
 
-class BufferScriptObject final : public ItemScriptObject
+class BufferScriptObject final : public ResourceScriptObject
 {
     Q_OBJECT
     Q_PROPERTY(qint64 $size READ size)
 
 public:
     BufferScriptObject(AppScriptObject *app, ItemId id)
-        : ItemScriptObject(this, app, id)
+        : ResourceScriptObject(this, app, id)
     {
     }
 

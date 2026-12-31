@@ -1119,6 +1119,8 @@ bool SessionModel::shouldSerializeColumn(const Item &item,
         result &= (column != BindingValues || uniform);
         result &= (column != BindingTextureId || image || texture);
         result &= (column != BindingSamplerId || texture || sampler);
+        result &= (column != BindingHistoryIndex
+            || texture || image || buffer || block || textureBuffer);
         result &= (column != BindingBaseLevel || texture);
         result &= (column != BindingLevelCount || texture);
         result &= (column != BindingBaseLayer || texture);
@@ -1203,27 +1205,14 @@ bool SessionModel::shouldSerializeColumn(const Item &item,
         result &= (column != CallLaunchSize || kind.usesLaunchSize());
         result &= (column != CallCondition || !call.condition.isEmpty());
         result &= (column != CallExecuteOn || !kind.sound);
-        result &= (column != CallTextureId
-            || callType == Call::CallType::ClearTexture
-            || callType == Call::CallType::GenerateMipmaps
-            || callType == Call::CallType::CopyTexture
-            || callType == Call::CallType::SwapTextures);
-        result &= (column != CallFromTextureId
-            || callType == Call::CallType::CopyTexture
-            || callType == Call::CallType::SwapTextures);
-        result &= (column != CallClearColor
-            || callType == Call::CallType::ClearTexture);
-        result &= (column != CallClearDepth
-            || callType == Call::CallType::ClearTexture);
-        result &= (column != CallClearStencil
-            || callType == Call::CallType::ClearTexture);
-        result &= (column != CallBufferId
-            || callType == Call::CallType::ClearBuffer
-            || callType == Call::CallType::CopyBuffer
-            || callType == Call::CallType::SwapBuffers);
-        result &= (column != CallFromBufferId
-            || callType == Call::CallType::CopyBuffer
-            || callType == Call::CallType::SwapBuffers);
+        result &= (column != CallResourceId || kind.resource);
+        result &= (column != CallFromResourceId || kind.fromResource);
+        result &= (column != CallHistoryLength
+            || callType == Call::CallType::AdvanceHistory);
+        if (column == CallClearColor || column == CallClearDepth
+            || column == CallClearStencil)
+            result &= callType == Call::CallType::Clear
+                && findItem<Texture>(call.resourceId);
         break;
     }
 

@@ -42,7 +42,7 @@ input.items[0].rowCount = "1"
 app.session.insert({
   type: "Binding", name: "Extra", bindingType: "BufferBlock", blockId: input.items[0].id,
 })
-app.session.insert({ type: "Call", callType: "ClearBuffer", bufferId: result.id })
+app.session.insert({ type: "Call", callType: "Clear", resourceId: result.id })
 app.session.insert({
   type: "Group", iterations: String(count), items: [0, clamp.id].map((samplerId, i) => ({
     type: "Call", callType: "Compute", programId: program.id, items: [

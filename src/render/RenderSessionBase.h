@@ -185,7 +185,7 @@ public:
     BlockLayout blockLayout(const Block &block);
     TextureLayout textureLayout(const Texture &texture);
     TargetLayout targetLayout(const Target &target);
-    const EvaluatedProperties &evaluatedProperties() const { return mProperties; }
+    const EvaluatedProperties &evaluatedProperties() const override { return mProperties; }
     BlockLayout previewBlock(const Block &block);
     TextureLayout previewTexture(const Texture &texture);
 
@@ -203,6 +203,10 @@ protected:
     template <typename RenderSession, typename CommandQueue>
     void buildCommandQueue(CommandQueue &commandQueue) noexcept;
 
+    template <typename CommandQueue>
+    void executeResourceCall(CommandQueue &queue, const Call &call);
+    template <typename CommandQueue>
+    void advanceHistory(CommandQueue &queue, const Call &call);
     void executeCommands(const Commands &commands) noexcept;
 
     template <typename CommandQueue>
@@ -212,7 +216,7 @@ protected:
     void finishCommandQueue(CommandQueue &commandQueue) noexcept;
 
 private:
-    using LeafCall = std::function<void(const BindingState &, InspectedCall *)>;
+    using LeafCall = std::function<void(const Call &, const BindingState &, InspectedCall *)>;
 
     struct Invocation
     {
@@ -229,8 +233,9 @@ private:
         struct CallContext;
         RenderSessionBase &session;
         std::function<void(Commands &, const Binding &, ItemId)> addBinding;
-        std::function<LeafCall(Call, const Invocation &)> makeLeafCall;
+        std::function<LeafCall(const Call &, const Invocation &)> makeLeafCall;
 
+        void configureHistories(const ScopeItem &scope) const;
         Commands buildScope(const ScopeItem &scope) const;
         void addBindingOrSet(Commands &commands, const Binding &binding) const;
         void addCall(Commands &commands, const Call &call,
@@ -244,8 +249,8 @@ private:
     void invokeCallGroup(const Invocation &invocation, BindingState &state,
         InspectedCall *inspected);
     template <typename RenderSession, typename CommandQueue>
-    void executeLeafCall(CommandQueue &queue, typename CommandQueue::Call &call,
-        Call::ExecuteOn executeOn, const BindingState &state, InspectedCall *inspected);
+    void executeLeafCall(CommandQueue &queue, const Call &call,
+        typename CommandQueue::Call *shader, const BindingState &state, InspectedCall *inspected);
     UniformBinding uniformBinding(ItemId id);
 
     Bindings prepareBindings(const BindingState &state,

@@ -215,6 +215,7 @@ void BindingProperties::addMappings(QDataWidgetMapper &mapper)
     mapper.addMapping(mUi->bindingSet, SessionModel::BindingBindingSetId);
     mapper.addMapping(mUi->accelerationStructure,
         SessionModel::BindingAccelerationStructureId);
+    mapper.addMapping(mUi->historyIndex, SessionModel::BindingHistoryIndex);
     mapper.addMapping(mUi->baseLevel, SessionModel::BindingBaseLevel);
     mapper.addMapping(mUi->levelCount, SessionModel::BindingLevelCount);
     mapper.addMapping(mUi->baseLayer, SessionModel::BindingBaseLayer);
@@ -490,6 +491,8 @@ void BindingProperties::updateWidgets()
         mUi->accelerationStructure, accelerationStructure);
 
     const auto array = currentTextureKind().array;
+    setFormVisibility(mUi->formLayout, mUi->labelHistoryIndex,
+        mUi->historyIndex, texture || image || buffer || block || textureBuffer);
     setFormVisibility(mUi->formLayout, mUi->labelBaseLevel, mUi->baseLevel, texture);
     setFormVisibility(mUi->formLayout, mUi->labelLevelCount, mUi->levelCount, texture);
     setFormVisibility(mUi->formLayout, mUi->labelBaseLayer, mUi->baseLayer, texture && array);

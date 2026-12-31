@@ -15,10 +15,9 @@ public:
     const ID3D12Resource &resource() const { return *mResource.Get(); }
 
     void reload();
-    void initialize(D3DContext &context);
     bool clear(D3DContext &context);
     void copy(D3DContext &context, D3DBuffer &source);
-    bool swap(D3DBuffer &other);
+    bool swap(D3DContext &context, D3DBuffer &other);
     void upload(D3DContext &context);
     void beginDownload(D3DContext &context, bool checkModification);
     bool finishDownload();

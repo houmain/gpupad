@@ -34,6 +34,7 @@ struct ResourceAccess
     TextureView view{};
     qint64 offset{};
     qint64 size{};
+    int historyIndex{};
 };
 
 struct InspectedResource
@@ -43,6 +44,7 @@ struct InspectedResource
     QString target, format;
     int width{}, height{}, depth{}, layers{}, levels{}, samples{};
     qint64 byteSize{};
+    int historyLength{};
     QList<ResourceAccess> accesses;
 
     void capture(const TextureBase &texture);
@@ -132,8 +134,8 @@ struct InspectedCall
     QString dispatchExpression;
     std::optional<std::array<uint32_t, 3>> dispatchSize;
     std::array<uint32_t, 3> localSize{};
-    ItemId textureId{}, fromTextureId{};
-    ItemId bufferId{}, fromBufferId{};
+    int historyLength{};
+    ItemId resourceId{}, fromResourceId{};
     QColor clearColor;
     double clearDepth{};
     int clearStencil{};
@@ -152,6 +154,7 @@ struct InspectedCall
     QSet<ItemId> usedBindings;
     QSet<ItemId> sampledBindings;
     QHash<ItemId, TextureView> textureViews;
+    QHash<ItemId, int> historyIndices;
     void finish(const MessageCapture &capture);
 
     ItemId programId() const { return resources.values.programId; }

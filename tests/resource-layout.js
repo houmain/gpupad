@@ -77,7 +77,10 @@ app.session.insert({
 })
 
 // Build the dependent texture first so its nested read resolves Base.width.
-app.session.insert({ type: "Call", callType: "ClearTexture", textureId: base.id })
+app.session.insert({ type: "Call", callType: "Clear", resourceId: base.id })
+
+const history = app.session.insert({ type: "Texture", width: "1", height: "1" })
+app.session.insert({ type: "Call", callType: "AdvanceHistory", resourceId: history.id })
 
 // The last two values include the first element so the shader also checks
 // that the range starts at the right byte offset.
@@ -89,6 +92,11 @@ const expected = [
 ]
 let index = 0
 inspector.updated.connect(() => {
+  // Only the second evaluation reuses the original layouts.
+  if (history.$historyUpdates !== (index === 1 ? 1 : 0)) {
+    console.error("Unexpected history after layout check on evaluation " + index)
+    return
+  }
   const actual = new Int32Array(result.getData())
   const groups = inspector.calls[1].properties.workGroups.value[0]
   const resources = inspector.resources

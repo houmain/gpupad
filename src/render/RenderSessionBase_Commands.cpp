@@ -137,17 +137,59 @@ void RenderSessionBase::CommandBuilder::addCall(Commands &commands,
     });
 }
 
+namespace {
+    bool omitGroup(const Group &group)
+    {
+        return group.iterations == QStringLiteral("0") && group.condition.isEmpty()
+            && group.cacheKey.isEmpty();
+    }
+} // namespace
+
+void RenderSessionBase::CommandBuilder::configureHistories(const ScopeItem &scope) const
+{
+    // Layout expressions can read historyLength before the first advance.
+    // Include skipped passes, but only visit invoked CallGroups.
+    auto lengths = std::map<ItemId, int>();
+    auto visited = QSet<ItemId>();
+    const auto collect = [&](auto &self, const Item &parent) -> void {
+        for (const auto *item : parent.items) {
+            if (const auto group = castItem<Group>(item)) {
+                if (!omitGroup(*group))
+                    self(self, *group);
+                continue;
+            }
+            const auto call = castItem<Call>(item);
+            if (!call || !call->checked)
+                continue;
+            if (call->callType == Call::CallType::AdvanceHistory) {
+                const auto [it, inserted] = lengths.emplace(call->resourceId, call->historyLength);
+                if (!inserted && it->second != call->historyLength)
+                    it->second = 0;
+            } else if (const auto group = session.mCallGroups.value(call->id);
+                group && !visited.contains(group->id)) {
+                visited.insert(group->id);
+                self(self, *group);
+            }
+        }
+    };
+    collect(collect, scope);
+
+    auto &histories = session.mProperties.histories;
+    histories.clear();
+    for (const auto &[id, length] : lengths)
+        histories.emplace(id, length);
+}
+
 Commands RenderSessionBase::CommandBuilder::buildScope(const ScopeItem &scope) const
 {
     auto commands = Commands{ };
     for (const auto *item : scope.items) {
         if (auto group = castItem<Group>(item)) {
-            const auto unconditional = group->condition.isEmpty() && group->cacheKey.isEmpty();
-            if (group->iterations == QStringLiteral("0") && unconditional)
+            if (omitGroup(*group))
                 continue;
             session.mUsedItems += group->id;
             auto body = buildScope(*group);
-            if (body.empty() && unconditional)
+            if (body.empty() && group->condition.isEmpty() && group->cacheKey.isEmpty())
                 continue;
             commands.emplace_back([&session = session, id = group->id,
                                       body = std::move(body),
@@ -309,7 +351,7 @@ void RenderSessionBase::executeCall(const Invocation &invocation, BindingState &
     else if (call.callType == Call::CallType::Evaluate)
         mScriptSession->engine().evaluateStatements(call.code, call.id);
     else
-        invocation.executeLeaf(state, inspected);
+        invocation.executeLeaf(call, state, inspected);
 
     if (!invocation.bindings.empty())
         state.scopes.pop();

@@ -13,9 +13,9 @@ public:
 
     void addUsage(KDGpu::BufferUsageFlags usage);
     void reload();
-    void clear(VKContext &context);
+    bool clear(VKContext &context);
     void copy(VKContext &context, VKBuffer &source);
-    bool swap(VKBuffer &other);
+    bool swap(VKContext &context, VKBuffer &other);
     void upload(VKContext &context);
     void beginDownload(VKContext &context, bool checkModification);
     bool finishDownload();

@@ -20,6 +20,9 @@ struct VKRenderSession::CommandQueue
         context.device.waitUntilIdle();
         for (auto &[itemId, texture] : textures)
             texture.release(context.device);
+        for (auto &[id, versions] : textureHistory)
+            for (auto &texture : versions)
+                texture.release(context.device);
         for (auto &[key, texture] : audioTextures)
             texture.release(context.device);
     }
@@ -36,6 +39,8 @@ struct VKRenderSession::CommandQueue
     std::map<ItemId, VKAccelerationStructure> accelerationStructures;
     std::map<SoundBufferKey, VKBuffer> soundBuffers;
     std::map<AudioTextureKey, VKTexture> audioTextures;
+    std::map<ItemId, std::deque<VKTexture>> textureHistory;
+    std::map<ItemId, std::deque<VKBuffer>> bufferHistory;
     Commands commands;
     std::vector<VKProgram> failedPrograms;
     std::vector<std::pair<VKTexture *, VKTexture *>> textureSwaps;
@@ -52,6 +57,14 @@ struct VKRenderSession::CommandQueue
         for (auto i = size_t{}; i < textureSwaps.size(); ++i)
             for (const auto &[texture, fromTexture] : textureSwaps)
                 texture->prepareForSwap(*fromTexture);
+
+        // History slots only swap with their current texture. Its usage is
+        // complete once ordinary swaps have been resolved.
+        for (auto &[id, versions] : textureHistory) {
+            auto &current = textures.at(id);
+            for (auto &slot : versions)
+                current.prepareForSwap(slot);
+        }
     }
 };
 

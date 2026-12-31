@@ -49,10 +49,49 @@ struct TargetLayout
     bool operator==(const TargetLayout &) const = default;
 };
 
-struct EvaluatedProperties
+struct ResourceLayouts
 {
     QHash<ItemId, BlockLayout> blocks;
     QHash<ItemId, TextureLayout> textures;
     QHash<ItemId, TargetLayout> targets;
-    bool operator==(const EvaluatedProperties &) const = default;
+    bool operator==(const ResourceLayouts &) const = default;
+};
+
+class ResourceHistory
+{
+public:
+    explicit ResourceHistory(int length = 0)
+        : mAges(length >= 1 && length <= 1000 ? length + 1 : 1, -1)
+    {
+    }
+
+    int length() const { return static_cast<int>(mAges.size()) - 1; }
+    qint64 age(int index) const { return mAges.value(index, -1); }
+    qint64 updates() const { return std::max<qint64>(mUpdates, 0); }
+
+    void beginEvaluation()
+    {
+        for (auto &age : mAges)
+            if (age >= 0)
+                ++age;
+    }
+
+    void advance()
+    {
+        mAges.removeLast();
+        mAges.prepend(0);
+        ++mUpdates;
+    }
+
+private:
+    // Slot zero is the version currently being produced. Until the first
+    // advance there is no producer, even if the resource has initial data.
+    QList<qint64> mAges;
+    qint64 mUpdates{ -1 };
+};
+
+struct EvaluatedProperties
+{
+    ResourceLayouts layouts;
+    QHash<ItemId, ResourceHistory> histories;
 };

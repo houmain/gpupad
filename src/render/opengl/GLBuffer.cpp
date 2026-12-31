@@ -24,13 +24,14 @@ QByteArray &GLBuffer::getWriteableData()
     return mData;
 }
 
-void GLBuffer::clear(GLContext &gl)
+bool GLBuffer::clear(GLContext &gl)
 {
     auto data = uint8_t();
     gl.glBindBuffer(GL_ARRAY_BUFFER, getReadWriteBufferId(gl));
     gl.glClearBufferData(GL_ARRAY_BUFFER, GL_R8, GL_RED, GL_UNSIGNED_BYTE,
         &data);
     gl.glBindBuffer(GL_ARRAY_BUFFER, GL_NONE);
+    return true;
 }
 
 void GLBuffer::copy(GLContext &gl, GLBuffer &source)
@@ -43,8 +44,10 @@ void GLBuffer::copy(GLContext &gl, GLBuffer &source)
     gl.glBindBuffer(GL_COPY_WRITE_BUFFER, GL_NONE);
 }
 
-bool GLBuffer::swap(GLBuffer &other)
+bool GLBuffer::swap(GLContext &gl, GLBuffer &other)
 {
+    getReadOnlyBufferId(gl);
+    other.getReadOnlyBufferId(gl);
     if (!BufferBase::swap(other))
         return false;
     std::swap(mBufferObject, other.mBufferObject);
@@ -93,7 +96,7 @@ void GLBuffer::unbind(GLContext &gl, GLenum target)
 void GLBuffer::reload()
 {
     auto prevData = mData;
-    if (!mFileName.isEmpty())
+    if (!historyIndex && !mFileName.isEmpty())
         if (!Singletons::fileCache().getBinary(mFileName, &mData))
             if (!FileDialog::isEmptyOrUntitled(mFileName))
                 mMessages.insert(mItemId, MessageType::LoadingFileFailed,

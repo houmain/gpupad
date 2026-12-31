@@ -25,6 +25,7 @@ public:
     uint32_t soundWorkGroupCount{ };
     QOpenGLVertexArrayObject::Binder bindVertexArrayObject();
     QString getLastGLError();
+    void finishCall(ItemId id, MessageList &messages);
     bool hasExtension(const char *name) { return mContext->hasExtension(name); }
 
     template <typename T>

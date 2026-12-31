@@ -53,7 +53,7 @@ const set = app.session.insert({
   type: "BindingSet", items: [{ name: "Params.passIndex", values: ["iteration"] }],
 })
 app.session.insert({
-  type: "Call", callType: "ClearTexture", textureId: pyramid.id, clearColor: "#ff000000",
+  type: "Call", callType: "Clear", resourceId: pyramid.id, clearColor: "#ff000000",
 })
 const group = app.session.insert({
   type: "Group", iterations: '$("Pyramid").levels - 1', items: [{
@@ -94,7 +94,7 @@ layout(location=0) out vec4 color;
 void main() { color = texelFetch(previous, ivec2(0), 0).gbra; }
 `)
 app.session.insert({
-  type: "Call", callType: "ClearTexture", textureId: color.id, clearColor: "#ffff0000",
+  type: "Call", callType: "Clear", resourceId: color.id, clearColor: "#ffff0000",
 })
 app.session.insert({
   type: "Group", iterations: "2", items: [{

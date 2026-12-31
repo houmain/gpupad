@@ -142,6 +142,7 @@ private:
     friend class ArchiveScriptObject;
     friend class EditorScriptObject;
     friend class ItemScriptObject;
+    friend class ResourceScriptObject;
     friend class TextureScriptObject;
     friend class BindingScriptObject;
     friend class InspectedCallScriptObject;
@@ -277,6 +278,7 @@ private:
     // session
     bool mHasQmlView{ };
     InspectorScriptObject *mInspector{ };
+    const struct EvaluatedProperties *mEvaluatedProperties{};
     SessionModel *mSessionModel{};
     IScriptRenderSession *mRenderSession{ };
     ItemId mCurrentItemId{ };

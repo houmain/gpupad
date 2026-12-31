@@ -33,6 +33,35 @@ int ItemScriptObject::evaluateInt(const QString &expression, ItemId id,
                   : mAppScriptObject.engine().evaluateInt(expression, id);
 }
 
+const ResourceHistory *ResourceScriptObject::history() const
+{
+    const auto properties = onMainThread()
+        ? &Singletons::synchronizeLogic().evaluatedProperties()
+        : mAppScriptObject.mEvaluatedProperties;
+    if (!properties)
+        return nullptr;
+    const auto it = properties->histories.constFind(mItemId);
+    return it == properties->histories.cend() ? nullptr : &it.value();
+}
+
+int ResourceScriptObject::historyLength() const
+{
+    const auto h = history();
+    return h ? h->length() : 0;
+}
+
+qint64 ResourceScriptObject::historyUpdates() const
+{
+    const auto h = history();
+    return h ? h->updates() : 0;
+}
+
+qint64 ResourceScriptObject::getHistoryAge(int index) const
+{
+    const auto h = history();
+    return h ? h->age(index) : -1;
+}
+
 qint64 BufferScriptObject::size() const
 {
     const auto buffer = model().findItem<Buffer>(mItemId);

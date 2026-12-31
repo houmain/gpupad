@@ -18,8 +18,6 @@ public:
     GLCall(const Call &call, const Session &session);
     ~GLCall();
 
-    ItemId itemId() const { return mCall.id; }
-    const CallKind& kind() const { return mKind; }
     const QSet<ItemId> &usedItems() const { return mUsedItems; }
     GLProgram *program() { return mProgram; }
 
@@ -31,8 +29,6 @@ public:
         BlockLayout layout);
     void setIndirectBuffer(GLBuffer *commands, const Block &block,
         int offset);
-    void setBuffers(GLBuffer *buffer, GLBuffer *fromBuffer);
-    void setTextures(GLTexture *texture, GLTexture *fromTexture);
     bool validateShaderTypes();
     void execute(GLContext &context, Bindings &&bindings,
         MessageList &messages, ScriptEngine &scriptEngine);
@@ -44,12 +40,6 @@ private:
         ScriptEngine &scriptEngine);
     void executeCompute(GLContext &gl, MessageList &messages,
         ScriptEngine &scriptEngine);
-    void executeClearTexture(GLContext &gl, MessageList &messages);
-    void executeCopyTexture(GLContext &gl, MessageList &messages);
-    void executeClearBuffer(GLContext &gl, MessageList &messages);
-    void executeCopyBuffer(GLContext &gl, MessageList &messages);
-    void executeSwapTextures(GLContext &gl, MessageList &messages);
-    void executeSwapBuffers(MessageList &messages);
     bool updateBindings(GLContext &gl, ScriptEngine &scriptEngine);
     MessageType applyBinding(const SpvReflectDescriptorBinding &desc,
         uint32_t arrayElement, bool isVariableLengthArray, GLContext &gl,
@@ -73,11 +63,7 @@ private:
     GLProgram *mProgram{ };
     GLTarget *mTarget{ };
     GLStream *mVertexStream{ };
-    GLBuffer *mBuffer{ };
-    GLBuffer *mFromBuffer{ };
     std::map<ItemId, GLObject> mSamplers;
-    GLTexture *mTexture{ };
-    GLTexture *mFromTexture{ };
 
     GLBuffer *mIndexBuffer{ };
     IndexLayout mIndices;

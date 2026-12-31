@@ -17,8 +17,6 @@ public:
     VKCall &operator=(const VKCall &) = delete;
     ~VKCall();
 
-    ItemId itemId() const { return mCall.id; }
-    const CallKind& kind() const { return mKind; }
     VKProgram *program() { return mProgram; }
     VKTarget *target() { return mTarget; }
     VKStream *vertexStream() { return mVertexStream; }
@@ -33,8 +31,6 @@ public:
         BlockLayout layout);
     void setIndirectBuffer(VKBuffer *commands, const Block &block,
         int offset);
-    void setBuffers(VKBuffer *buffer, VKBuffer *fromBuffer);
-    void setTextures(VKTexture *texture, VKTexture *fromTexture);
     void execute(VKContext &context, Bindings &&bindings,
         MessageList &messages, ScriptEngine &scriptEngine);
 
@@ -47,12 +43,6 @@ private:
         ScriptEngine &scriptEngine);
     void executeTraceRays(VKContext &context, MessageList &messages,
         ScriptEngine &scriptEngine);
-    void executeClearTexture(VKContext &context, MessageList &messages);
-    void executeCopyTexture(VKContext &context, MessageList &messages);
-    void executeClearBuffer(VKContext &context, MessageList &messages);
-    void executeCopyBuffer(VKContext &context, MessageList &messages);
-    void executeSwapTextures(VKContext &context, MessageList &messages);
-    void executeSwapBuffers(MessageList &messages);
 
     const Call mCall;
     const CallKind mKind;
@@ -62,10 +52,6 @@ private:
     const ShaderTable *mShaderTable{ };
     VKTarget *mTarget{ };
     VKStream *mVertexStream{ };
-    VKBuffer *mBuffer{ };
-    VKBuffer *mFromBuffer{ };
-    VKTexture *mTexture{ };
-    VKTexture *mFromTexture{ };
     VKBuffer *mIndexBuffer{ };
     IndexLayout mIndices;
     uint32_t mIndirectOffset{};

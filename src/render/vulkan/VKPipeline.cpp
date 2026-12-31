@@ -1018,6 +1018,10 @@ MessageType VKPipeline::updateBindings(VKContext &context,
             !(desc.decoration_flags & SPV_REFLECT_DECORATION_NON_READABLE);
         const auto writeable =
             !(desc.decoration_flags & SPV_REFLECT_DECORATION_NON_WRITABLE);
+        auto view = TextureView::image(0, 0);
+        if (!mBindings.useView(imageBinding->bindingItemId, *texture, view,
+                writeable, mMessages))
+            return MessageType::ImageNotSet;
         buffer->prepareStorageTexelBuffer(context, readable, writeable);
         if (writeable)
             addWritableBuffer(buffer);

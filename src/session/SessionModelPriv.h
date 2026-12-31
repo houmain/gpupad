@@ -71,6 +71,7 @@
     ADD(BindingBlockId, Binding, blockId)                                     \
     ADD(BindingAccelerationStructureId, Binding, accelerationStructureId)     \
     ADD(BindingBindingSetId, Binding, bindingSetId)                           \
+    ADD(BindingHistoryIndex, Binding, historyIndex)                          \
     ADD(BindingBaseLevel, Binding, baseLevel)                                 \
     ADD(BindingLevelCount, Binding, levelCount)                               \
     ADD(BindingBaseLayer, Binding, baseLayer)                                 \
@@ -148,10 +149,9 @@
     ADD(CallDrawCount, Call, drawCount)                                       \
     ADD(CallWorkGroups, Call, workGroups)                                     \
     ADD(CallLaunchSize, Call, launchSize)                                     \
-    ADD(CallBufferId, Call, bufferId)                                         \
-    ADD(CallFromBufferId, Call, fromBufferId)                                 \
-    ADD(CallTextureId, Call, textureId)                                       \
-    ADD(CallFromTextureId, Call, fromTextureId)                               \
+    ADD(CallResourceId, Call, resourceId)                                    \
+    ADD(CallFromResourceId, Call, fromResourceId)                            \
+    ADD(CallHistoryLength, Call, historyLength)                              \
     ADD(CallClearColor, Call, clearColor)                                     \
     ADD(CallClearDepth, Call, clearDepth)                                     \
     ADD(CallClearStencil, Call, clearStencil)                                 \

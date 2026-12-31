@@ -25,6 +25,8 @@ struct GLRenderSession::CommandQueue
     std::map<ItemId, GLAccelerationStructure> accelerationStructures;
     std::map<SoundBufferKey, GLBuffer> soundBuffers;
     std::map<AudioTextureKey, GLTexture> audioTextures;
+    std::map<ItemId, std::deque<GLTexture>> textureHistory;
+    std::map<ItemId, std::deque<GLBuffer>> bufferHistory;
     Commands commands;
     std::vector<GLProgram> failedPrograms;
 

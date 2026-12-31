@@ -69,9 +69,7 @@ bool BufferBase::swap(BufferBase &other)
     if (mSize != other.mSize)
         return false;
 
-    mDeviceCopyModified = true;
-    other.mDeviceCopyModified = true;
-    ++mContentRevision;
-    ++other.mContentRevision;
+    markDeviceWrite();
+    other.markDeviceWrite();
     return true;
 }

@@ -23,7 +23,7 @@ void main() {
     imageStore(destLevel, ivec3(0), texelFetch(sourceLevel, ivec3(0), 0) * scale);
 }
 `)
-app.session.insert({ type: "Call", callType: "ClearTexture", textureId: volume.id })
+app.session.insert({ type: "Call", callType: "Clear", resourceId: volume.id })
 app.session.insert({ type: "Binding", name: "sourceLevel", bindingType: "Texture", textureId: unused.id })
 app.session.insert({ type: "Binding", name: "additional", bindingType: "Texture", textureId: unused.id })
 // These point at real buffers, but one is shadowed and the other has no shader input.

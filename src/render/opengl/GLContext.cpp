@@ -41,6 +41,13 @@ QOpenGLVertexArrayObject::Binder GLContext::bindVertexArrayObject()
     return QOpenGLVertexArrayObject::Binder(mVertexArrayObject.get());
 }
 
+void GLContext::finishCall(ItemId id, MessageList &messages)
+{
+    glMemoryBarrier(GL_ALL_BARRIER_BITS);
+    if (auto error = getLastGLError(); !error.isEmpty())
+        messages.insert(id, MessageType::CallFailed, error);
+}
+
 QString GLContext::getLastGLError()
 {
     return std::exchange(mLastGLError, {});

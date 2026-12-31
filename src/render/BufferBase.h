@@ -23,6 +23,7 @@ public:
     bool operator==(const BufferBase &rhs) const;
     void updateUntitledFilename(const BufferBase &rhs);
 
+    int historyIndex{};
     ItemId itemId() const { return mItemId; }
     const QByteArray &data() const { return mData; }
     QByteArray &writableData();

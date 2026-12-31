@@ -17,8 +17,6 @@ public:
     D3DCall &operator=(const D3DCall &) = delete;
     ~D3DCall();
 
-    ItemId itemId() const { return mCall.id; }
-    const CallKind& kind() const { return mKind; }
     D3DProgram *program() { return mProgram; }
     D3DTarget *target() { return mTarget; }
     D3DStream *vertexStream() { return mVertexStream; }
@@ -33,8 +31,6 @@ public:
         BlockLayout layout);
     void setIndirectBuffer(D3DBuffer *commands, const Block &block,
         int offset);
-    void setBuffers(D3DBuffer *buffer, D3DBuffer *fromBuffer);
-    void setTextures(D3DTexture *texture, D3DTexture *fromTexture);
     void execute(D3DContext &context, Bindings &&bindings,
         MessageList &messages, ScriptEngine &scriptEngine);
 
@@ -48,12 +44,6 @@ private:
     void executeTraceRays(D3DContext &context, MessageList &messages,
         ScriptEngine &scriptEngine);
     void executeTraceRaysIndirect(D3DContext &context);
-    void executeClearTexture(D3DContext &context, MessageList &messages);
-    void executeCopyTexture(D3DContext &context, MessageList &messages);
-    void executeClearBuffer(D3DContext &context, MessageList &messages);
-    void executeCopyBuffer(D3DContext &context, MessageList &messages);
-    void executeSwapTextures(D3DContext &context, MessageList &messages);
-    void executeSwapBuffers(MessageList &messages);
     void bindIndexBuffer(D3DContext &context);
 
     const Call mCall;
@@ -64,10 +54,6 @@ private:
     const ShaderTable *mShaderTable{ };
     D3DTarget *mTarget{ };
     D3DStream *mVertexStream{ };
-    D3DBuffer *mBuffer{ };
-    D3DBuffer *mFromBuffer{ };
-    D3DTexture *mTexture{ };
-    D3DTexture *mFromTexture{ };
     D3DBuffer *mIndexBuffer{ };
     IndexLayout mIndices;
     uint32_t mIndirectOffset{};

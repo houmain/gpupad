@@ -11,9 +11,9 @@ public:
     GLBuffer(const Buffer &buffer, GLRenderSession &renderSession);
 
     QByteArray &getWriteableData();
-    void clear(GLContext &gl);
+    bool clear(GLContext &gl);
     void copy(GLContext &gl, GLBuffer &source);
-    bool swap(GLBuffer &other);
+    bool swap(GLContext &gl, GLBuffer &other);
     GLuint getReadOnlyBufferId(GLContext &gl);
     GLuint getReadWriteBufferId(GLContext &gl);
     void bindReadOnly(GLContext &gl, GLenum target);

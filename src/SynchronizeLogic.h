@@ -86,6 +86,7 @@ public:
     void handleBufferDataChanged(ItemId itemId, const QByteArray &data);
     void handleSessionFileNameChanged(const QString &fileName);
 
+    const EvaluatedProperties &evaluatedProperties() const { return mEvaluatedProperties; }
     BlockLayout evaluateBlockProperties(const Block &block);
     TextureLayout evaluateTextureProperties(const Texture &texture);
 

@@ -34,6 +34,7 @@ public:
     virtual ~TextureBase() = default;
     bool operator==(const TextureBase &rhs) const;
 
+    int historyIndex{};
     ItemId itemId() const { return mItemId; }
     const QString &fileName() const { return mFileName; }
     Texture::SourceType sourceType() const { return mSourceType; }

@@ -23,7 +23,7 @@ const depthStencil = app.session.insert({
   type: "Texture", format: "D24S8", width: "2", height: "1",
 })
 app.session.insert({
-  type: "Call", callType: "ClearTexture", textureId: depthStencil.id,
+  type: "Call", callType: "Clear", resourceId: depthStencil.id,
   clearDepth: 0.75, clearStencil: 0x2a,
 })
 const target = app.session.insert({ type: "Target", items: [
@@ -61,7 +61,7 @@ if (perFace) {
   })
 }
 app.session.insert({
-  type: "Call", callType: "ClearTexture", textureId: color.id, clearColor: "#ff000000",
+  type: "Call", callType: "Clear", resourceId: color.id, clearColor: "#ff000000",
 })
 const draws = [0, 3].map(first => app.session.insert({
   type: "Call", callType: "DrawIndexed", programId: draw.id, targetId: target.id,

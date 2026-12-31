@@ -11,7 +11,6 @@
 #include <QScopeGuard>
 #include <cstddef>
 #include <cstring>
-#include <cmath>
 
 D3DCall::D3DCall(const Call &call, const Session &session)
     : mCall(call)
@@ -80,18 +79,6 @@ void D3DCall::setIndirectBuffer(D3DBuffer *commands, const Block &block,
     mIndirectOffset = std::max(0, offset);
 }
 
-void D3DCall::setBuffers(D3DBuffer *buffer, D3DBuffer *fromBuffer)
-{
-    mBuffer = buffer;
-    mFromBuffer = fromBuffer;
-}
-
-void D3DCall::setTextures(D3DTexture *texture, D3DTexture *fromTexture)
-{
-    mTexture = texture;
-    mFromTexture = fromTexture;
-}
-
 bool D3DCall::validateShaderTypes()
 {
     if (!mProgram)
@@ -107,20 +94,18 @@ bool D3DCall::validateShaderTypes()
 void D3DCall::execute(D3DContext &context, Bindings &&bindings,
     MessageList &messages, ScriptEngine &scriptEngine)
 {
-    if (mKind.draw || mKind.compute || mKind.trace) {
-        if (mKind.trace && !mShaderTable) {
-            messages.insert(mCall.id, MessageType::ScriptError,
-                "No shader table set");
-            return;
-        }
-        if (!mProgram) {
-            messages.insert(mCall.id, MessageType::ProgramNotAssigned);
-            return;
-        }
-        mUsedItems += mProgram->usedItems();
+    if (mKind.trace && !mShaderTable) {
+        messages.insert(mCall.id, MessageType::ScriptError,
+            "No shader table set");
+        return;
     }
+    if (!mProgram) {
+        messages.insert(mCall.id, MessageType::ProgramNotAssigned);
+        return;
+    }
+    mUsedItems += mProgram->usedItems();
 
-    if (mProgram && !mPipeline) {
+    if (!mPipeline) {
         if (!validateShaderTypes() || !mProgram->link(context)) {
             MessageCapture::recordFailure();
             return;
@@ -131,7 +116,7 @@ void D3DCall::execute(D3DContext &context, Bindings &&bindings,
     }
 
     if (auto inspected = InspectedCall::current;
-        inspected && mProgram && inspected->programInterface.isEmpty())
+        inspected && inspected->programInterface.isEmpty())
         for (const auto &shader : mProgram->shaders())
             inspected->addReflection(shader.reflection());
 
@@ -155,53 +140,14 @@ void D3DCall::execute(D3DContext &context, Bindings &&bindings,
         return;
     }
 
-    if (mPipeline)
-        mPipeline->setBindings(std::move(bindings));
+    mPipeline->setBindings(std::move(bindings));
 
-    switch (mCall.callType) {
-    case Call::CallType::Invoke:
-    case Call::CallType::Evaluate: Q_UNREACHABLE();
-    case Call::CallType::Draw:
-    case Call::CallType::DrawIndexed:
-    case Call::CallType::DrawIndirect:
-    case Call::CallType::DrawIndexedIndirect:
-    case Call::CallType::DrawMeshTasks:
-    case Call::CallType::DrawMeshTasksIndirect:
+    if (mKind.draw)
         executeDraw(context, messages, scriptEngine);
-        break;
-    case Call::CallType::Compute:
-    case Call::CallType::ComputeIndirect:
-    case Call::CallType::ComputeSound:
+    else if (mKind.compute)
         executeCompute(context, messages, scriptEngine);
-        break;
-    case Call::CallType::TraceRays:
-    case Call::CallType::TraceRaysIndirect:
+    else
         executeTraceRays(context, messages, scriptEngine);
-        break;
-    case Call::CallType::GenerateMipmaps:
-        if (!mTexture) {
-            messages.insert(mCall.id, MessageType::TextureNotAssigned);
-        } else {
-            if (!mTexture->generateMipmaps(context))
-                messages.insert(mCall.id, MessageType::GeneratingMipmapsFailed);
-            mUsedItems += mTexture->usedItems();
-        }
-        break;
-    case Call::CallType::ClearTexture:
-        executeClearTexture(context, messages);
-        break;
-    case Call::CallType::CopyTexture:
-        executeCopyTexture(context, messages);
-        break;
-    case Call::CallType::ClearBuffer:
-        executeClearBuffer(context, messages);
-        break;
-    case Call::CallType::CopyBuffer:
-        executeCopyBuffer(context, messages);
-        break;
-    case Call::CallType::SwapTextures: executeSwapTextures(context, messages); break;
-    case Call::CallType::SwapBuffers:  executeSwapBuffers(messages); break;
-    }
 }
 
 int D3DCall::getMaxElementCount() const
@@ -451,94 +397,4 @@ void D3DCall::executeTraceRaysIndirect(D3DContext &context)
     context.graphicsCommandList->ExecuteIndirect(
         mIndirectCommandSignature.Get(), 1, mIndirectRayArguments.Get(), 0,
         nullptr, 0);
-}
-
-void D3DCall::executeClearTexture(D3DContext &context, MessageList &messages)
-{
-    if (!mTexture) {
-        messages.insert(mCall.id, MessageType::TextureNotAssigned);
-        return;
-    }
-
-    auto color = std::array<double, 4>{ mCall.clearColor.redF(),
-        mCall.clearColor.greenF(), mCall.clearColor.blueF(),
-        mCall.clearColor.alphaF() };
-
-    const auto sampleType = getTextureSampleType(mTexture->format());
-    if (sampleType == TextureSampleType::Float) {
-        const auto srgbToLinear = [](double s) {
-            if (s > 0.0031308)
-                return 1.055 * (std::pow(s, (1.0 / 2.4))) - 0.055;
-            return 12.92 * s;
-        };
-        color[0] = srgbToLinear(color[0]);
-        color[1] = srgbToLinear(color[1]);
-        color[2] = srgbToLinear(color[2]);
-    }
-
-    if (!mTexture->clear(context, color, mCall.clearDepth, mCall.clearStencil))
-        messages.insert(mCall.id, MessageType::ClearingTextureFailed);
-
-    mUsedItems += mTexture->usedItems();
-}
-
-void D3DCall::executeCopyTexture(D3DContext &context, MessageList &messages)
-{
-    if (!mTexture || !mFromTexture) {
-        messages.insert(mCall.id, MessageType::TextureNotAssigned);
-        return;
-    }
-    if (!mTexture->copy(context, *mFromTexture))
-        messages.insert(mCall.id, MessageType::CopyingTextureFailed);
-
-    mUsedItems += mTexture->usedItems();
-    mUsedItems += mFromTexture->usedItems();
-}
-
-void D3DCall::executeClearBuffer(D3DContext &context, MessageList &messages)
-{
-    if (!mBuffer) {
-        messages.insert(mCall.id, MessageType::BufferNotAssigned);
-        return;
-    }
-    if (!mBuffer->clear(context))
-        messages.insert(mCall.id, MessageType::CallFailed, "Buffer clear");
-    mUsedItems += mBuffer->usedItems();
-}
-
-void D3DCall::executeCopyBuffer(D3DContext &context, MessageList &messages)
-{
-    if (!mBuffer || !mFromBuffer) {
-        messages.insert(mCall.id, MessageType::BufferNotAssigned);
-        return;
-    }
-    mBuffer->copy(context, *mFromBuffer);
-    mUsedItems += mBuffer->usedItems();
-    mUsedItems += mFromBuffer->usedItems();
-}
-
-void D3DCall::executeSwapTextures(D3DContext &context, MessageList &messages)
-{
-    if (!mTexture || !mFromTexture) {
-        messages.insert(mCall.id, MessageType::TextureNotAssigned);
-        return;
-    }
-    if (!mTexture->swap(context, *mFromTexture))
-        messages.insert(mCall.id, MessageType::SwappingTexturesFailed);
-
-    mUsedItems += mTexture->itemId();
-    mUsedItems += mFromTexture->itemId();
-}
-
-void D3DCall::executeSwapBuffers(MessageList &messages)
-{
-    if (!mBuffer || !mFromBuffer) {
-        messages.insert(mCall.id, MessageType::BufferNotAssigned);
-        return;
-    }
-    if (!mBuffer->swap(*mFromBuffer))
-        messages.insert(mCall.id, MessageType::SwappingBuffersFailed);
-
-    mUsedItems += mBuffer->itemId();
-    mUsedItems += mFromBuffer->itemId();
 }

@@ -198,6 +198,7 @@ struct Binding : Item
     ItemId blockId{ };
     ItemId accelerationStructureId{ };
     ItemId bindingSetId{ };
+    QString historyIndex{ "0" };
     QString baseLevel{ "0" };
     QString levelCount{ "0" };
     QString baseLayer{ "0" };
@@ -331,14 +332,12 @@ struct Call : Item, CallResources
     QString workGroups{ "1" };
     QString launchSize{ "1" };
 
-    ItemId textureId{ };
-    ItemId fromTextureId{ };
+    ItemId resourceId{ };
+    ItemId fromResourceId{ };
+    int historyLength{ 1 };
     QColor clearColor{ Qt::black };
     double clearDepth{ 1.0 };
     int clearStencil{ };
-
-    ItemId bufferId{ };
-    ItemId fromBufferId{ };
 };
 
 struct Script : FileItem
@@ -406,6 +405,8 @@ struct CallKind
     bool sound;
     bool trace;
     bool invoke;
+    bool resource;
+    bool fromResource;
 
     bool usesWorkGroups() const { return (compute || mesh) && !indirect && !sound; }
     bool usesLaunchSize() const { return trace && !indirect; }

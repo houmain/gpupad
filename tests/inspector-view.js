@@ -13,7 +13,7 @@ Item {
 }`)
 const editor = app.openEditor("InspectorView.qml")
 const texture = app.session.insert({ type: "Texture", width: "2", height: "2" })
-const clear = app.session.insert({ type: "Call", callType: "ClearTexture", textureId: texture.id })
+const clear = app.session.insert({ type: "Call", callType: "Clear", resourceId: texture.id })
 inspector.updated.connect(() => {
   if (probe.id !== clear.id)
     throw new Error("Missing QML update")

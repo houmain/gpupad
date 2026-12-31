@@ -52,6 +52,7 @@ class InspectedResourceScriptObject final : public QObject
     Q_PROPERTY(QString name READ name CONSTANT)
     Q_PROPERTY(QString type READ type CONSTANT)
     Q_PROPERTY(qint64 byteSize READ byteSize CONSTANT)
+    Q_PROPERTY(int historyLength READ historyLength CONSTANT)
     Q_PROPERTY(QString target READ target CONSTANT)
     Q_PROPERTY(QString format READ format CONSTANT)
     Q_PROPERTY(int width READ width CONSTANT)
@@ -68,6 +69,7 @@ public:
     QJSValue item() const;
     QString name() const { return mResource->name; }
     QString type() const { return target().isEmpty() ? "Buffer" : "Texture"; }
+    int historyLength() const { return mResource->historyLength; }
     qint64 byteSize() const { return mResource->byteSize; }
     QString target() const { return mResource->target; }
     QString format() const { return mResource->format; }

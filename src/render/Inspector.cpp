@@ -193,14 +193,15 @@ void InspectedCall::captureProperties(const SessionModel &model,
         dispatchExpression = call.workGroups;
     if (kind.usesLaunchSize())
         dispatchExpression = call.launchSize;
-    if (!kind.usesBindings()) {
-        textureId = call.textureId;
-        fromTextureId = call.fromTextureId;
-        bufferId = call.bufferId;
-        fromBufferId = call.fromBufferId;
-        clearColor = call.clearColor;
-        clearDepth = call.clearDepth;
-        clearStencil = call.clearStencil;
+    if (kind.resource) {
+        resourceId = call.resourceId;
+        fromResourceId = call.fromResourceId;
+        historyLength = call.historyLength;
+        if (type == Call::CallType::Clear && model.findItem<Texture>(resourceId)) {
+            clearColor = call.clearColor;
+            clearDepth = call.clearDepth;
+            clearStencil = call.clearStencil;
+        }
     }
 }
 
@@ -265,24 +266,16 @@ QJsonObject InspectedCall::properties() const
         }
         result[kind.usesWorkGroups() ? "workGroups" : "launchSize"] = entry;
     }
-    if (!kind.usesBindings()) {
-        using C = Call::CallType;
-        if (type == C::GenerateMipmaps || type == C::ClearTexture
-            || type == C::CopyTexture
-            || type == C::SwapTextures) {
-            result["textureId"] = property(callId, textureId);
-            if (type == C::ClearTexture) {
-                result["clearColor"] =
-                    property(callId, clearColor.name(QColor::HexArgb));
-                result["clearDepth"] = property(callId, clearDepth);
-                result["clearStencil"] = property(callId, clearStencil);
-            } else if (type != C::GenerateMipmaps) {
-                result["fromTextureId"] = property(callId, fromTextureId);
-            }
-        } else {
-            result["bufferId"] = property(callId, bufferId);
-            if (type != C::ClearBuffer)
-                result["fromBufferId"] = property(callId, fromBufferId);
+    if (kind.resource) {
+        result["resourceId"] = property(callId, resourceId);
+        if (kind.fromResource)
+            result["fromResourceId"] = property(callId, fromResourceId);
+        if (type == Call::CallType::AdvanceHistory)
+            result["historyLength"] = property(callId, historyLength);
+        if (type == Call::CallType::Clear && clearColor.isValid()) {
+            result["clearColor"] = property(callId, clearColor.name(QColor::HexArgb));
+            result["clearDepth"] = property(callId, clearDepth);
+            result["clearStencil"] = property(callId, clearStencil);
         }
     }
     return result;
@@ -425,8 +418,16 @@ void InspectorSnapshot::captureBindings(InspectedCall &call,
 
     // Only the renderer knows which entries survived merging the scopes.
     const auto record = [&](const auto &bindings) {
-        for (const auto &[name, binding] : bindings)
+        for (const auto &[name, binding] : bindings) {
             call.effectiveBindings.append({ binding.bindingItemId });
+            if constexpr (requires { binding.texture; }) {
+                if (binding.texture && binding.texture->historyIndex)
+                    call.historyIndices.insert(binding.bindingItemId, binding.texture->historyIndex);
+            } else if constexpr (requires { binding.buffer; }) {
+                if (binding.buffer && binding.buffer->historyIndex)
+                    call.historyIndices.insert(binding.bindingItemId, binding.buffer->historyIndex);
+            }
+        }
     };
     for (const auto &binding : merged.uniforms)
         call.effectiveBindings.append({ binding.bindingItemId });
@@ -516,6 +517,8 @@ QJsonArray InspectedCall::bindings() const
             }
         const auto &winner = *entries.at(index);
         auto entry = winner.toJson();
+        if (const auto index = historyIndices.value(winner.id))
+            entry["historyIndex"] = index;
         attachVariables(entry, key);
         if (auto it = textureViews.constFind(winner.id); it != textureViews.cend()) {
             entry["baseLevel"] = it->baseLevel;
@@ -579,6 +582,8 @@ QJsonArray InspectedResource::accessList() const
     for (const auto &a : accesses) {
         auto entry = QJsonObject{ { "invocationId", a.invocationId },
             { "access", modes[a.access] }, { "usage", a.usage }, { "sourceId", a.sourceId } };
+        if (a.historyIndex)
+            entry["historyIndex"] = a.historyIndex;
         if (a.otherResourceId)
             entry["otherResourceId"] = a.otherResourceId;
         if (!target.isEmpty()) {
@@ -602,25 +607,27 @@ namespace {
     void captureTransfer(const InspectedCall &call, Resource resource)
     {
         using C = Call::CallType;
-        const auto texture = call.type == C::ClearTexture || call.type == C::GenerateMipmaps
-            || call.type == C::CopyTexture || call.type == C::SwapTextures;
-        const auto id = texture ? call.textureId : call.bufferId;
+        const auto id = call.resourceId;
         if (!id)
             return;
         auto &dest = resource(id);
         auto view = TextureView{ 0, 1, 0, dest.layers };
-        if (call.type == C::GenerateMipmaps) {
+        if (call.type == C::AdvanceHistory) {
+            view.levelCount = dest.levels;
+            dest.accesses.append({ call.id, Access::Swap, "AdvanceHistory", call.callId,
+                0, view, 0, dest.byteSize });
+        } else if (call.type == C::GenerateMipmaps) {
             if (dest.levels > 1) {
                 dest.accesses.append({ call.id, Access::Read, "GenerateMipmaps", call.callId, 0, view });
                 view.baseLevel = 1;
                 view.levelCount = dest.levels - 1;
                 dest.accesses.append({ call.id, Access::Write, "GenerateMipmaps", call.callId, 0, view });
             }
-        } else if (call.type == C::ClearTexture || call.type == C::ClearBuffer) {
+        } else if (call.type == C::Clear) {
             dest.accesses.append({ call.id, Access::Write, "Clear", call.callId, 0, view, 0, dest.byteSize });
-        } else if (const auto other = texture ? call.fromTextureId : call.fromBufferId) {
+        } else if (const auto other = call.fromResourceId) {
             auto &source = resource(other);
-            const auto swap = call.type == C::SwapTextures || call.type == C::SwapBuffers;
+            const auto swap = call.type == C::Swap;
             const auto usage = swap ? "Swap" : "Copy";
             view.levelCount = std::min(dest.levels, source.levels);
             const auto size = std::min(dest.byteSize, source.byteSize);
@@ -686,11 +693,13 @@ void InspectorSnapshot::captureAccesses(const InspectedCall &call, const Session
             if (auto item = model.findItem(id))
                 r.name = item->name;
             capture(r);
+            if (auto h = properties.histories.constFind(id); h != properties.histories.cend())
+                r.historyLength = h->length();
         }
         return r;
     };
 
-    if (!call.kind.usesBindings())
+    if (call.kind.resource)
         return captureTransfer(call, resource);
 
     if (!bindings)
@@ -700,7 +709,7 @@ void InspectorSnapshot::captureAccesses(const InspectedCall &call, const Session
     for (const auto &[name, b] : bindings->textures)
         if (auto view = call.textureViews.constFind(b.bindingItemId); view != call.textureViews.cend())
             resource(b.texture->itemId()).accesses.append(
-                { call.id, Access::Read, "Texture", b.bindingItemId, 0, *view });
+                { call.id, Access::Read, "Texture", b.bindingItemId, 0, *view, 0, 0, b.texture->historyIndex });
     for (const auto &[name, b] : bindings->images) {
         const auto view = call.textureViews.constFind(b.bindingItemId);
         if (view == call.textureViews.cend())
@@ -708,6 +717,7 @@ void InspectorSnapshot::captureAccesses(const InspectedCall &call, const Session
         auto &r = resource(b.texture->itemId());
         const auto mode = bindingAccess(call, Type::Image, name).first;
         auto access = Access{ call.id, mode, "Image", b.bindingItemId, 0, *view };
+        access.historyIndex = b.texture->historyIndex;
         if (b.texture->target() == Texture::Target::TargetBuffer)
             access.size = r.byteSize;
         r.accesses.append(access);
@@ -718,11 +728,11 @@ void InspectorSnapshot::captureAccesses(const InspectedCall &call, const Session
         const auto [mode, storage] = bindingAccess(call, Type::Buffer, name);
         const auto [offset, size] = b.range();
         resource(b.buffer->itemId()).accesses.append({ call.id, mode,
-            storage ? "StorageBuffer" : "UniformBuffer", b.bindingItemId, 0, {}, offset, size });
+            storage ? "StorageBuffer" : "UniformBuffer", b.bindingItemId, 0, {}, offset, size, b.buffer->historyIndex });
     }
 
     const auto blockAccess = [&](const Block &block, Access access) {
-        const auto layout = properties.blocks.value(block.id);
+        const auto layout = properties.layouts.blocks.value(block.id);
         access.offset = std::max(0, layout.offset);
         access.size = qint64(std::max(0, layout.rowCount)) * getBlockStride(block);
         resource(block.parent->id).accesses.append(access);
@@ -758,7 +768,7 @@ void InspectorSnapshot::captureAccesses(const InspectedCall &call, const Session
                 else {
                     // A row may hold several indices. Draw offsets count indices.
                     const auto indexSize = IndexLayout::elementSize(*block);
-                    access.offset = std::max(0, properties.blocks.value(block->id).offset)
+                    access.offset = std::max(0, properties.layouts.blocks.value(block->id).offset)
                         + parameterValue(call, CallParameter::First) * indexSize;
                     access.size = parameterValue(call, CallParameter::Count) * indexSize;
                     resource(block->parent->id).accesses.append(access);
@@ -768,7 +778,7 @@ void InspectorSnapshot::captureAccesses(const InspectedCall &call, const Session
     if (call.kind.indirect)
         if (auto block = model.findItem<Block>(call.indirectBufferBlockId)) {
             auto access = Access{ call.id, Access::Read, "IndirectBuffer", block->id };
-            access.offset = std::max(0, properties.blocks.value(block->id).offset);
+            access.offset = std::max(0, properties.layouts.blocks.value(block->id).offset);
             access.size = parameterValue(call, CallParameter::DrawCount, 1) * getIndirectCommandSize(call.type);
             resource(block->parent->id).accesses.append(access);
         }

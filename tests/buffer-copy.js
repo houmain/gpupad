@@ -10,7 +10,7 @@ function buffer(values) {
 
 function copy(source, destination) {
   app.session.insert({
-    type: "Call", callType: "CopyBuffer", fromBufferId: source.id, bufferId: destination.id,
+    type: "Call", callType: "Copy", fromResourceId: source.id, resourceId: destination.id,
   })
 }
 
@@ -29,14 +29,30 @@ copy(source, same)
 copy(same, smaller)
 copy(smaller, larger)
 const scratch = buffer([0, 0, 0])
-app.session.insert({ type: "Call", callType: "ClearBuffer", bufferId: scratch.id })
-app.session.insert({ type: "Call", callType: "SwapBuffers", bufferId: scratch.id, fromBufferId: source.id })
+app.session.insert({ type: "Call", callType: "Clear", resourceId: scratch.id })
+app.session.insert({ type: "Call", callType: "Swap", resourceId: scratch.id, fromResourceId: source.id })
+
+// Swap must upload both initial values even when it is their first GPU use.
+const a = buffer([11])
+const b = buffer([22])
+const outA = buffer([0])
+const outB = buffer([0])
+app.session.insert({ type: "Call", callType: "Swap", resourceId: a.id, fromResourceId: b.id })
+copy(a, outA)
+copy(b, outB)
 
 inspector.updated.connect(() => {
   try {
+    check(outA, [22])
+    check(outB, [11])
     check(same, [11, 22, 33])
     check(smaller, [11, 22])
     check(larger, [11, 22, 3, 4])
+    const clear = inspector.calls.find(c => c.callType === "Clear").properties
+    const swap = inspector.calls.find(c => c.callType === "Swap").properties
+    if (clear.resourceId.value !== scratch.id || clear.clearColor || clear.clearDepth || clear.clearStencil ||
+        swap.resourceId.value !== scratch.id || swap.fromResourceId.value !== source.id)
+      throw new Error("Unexpected buffer Call properties")
     const resources = inspector.resources
     const swapped = resources.find(r => r.itemId === scratch.id).accesses
     if (swapped.length !== 2 || swapped[0].usage !== "Clear" || swapped[0].size !== 12 ||

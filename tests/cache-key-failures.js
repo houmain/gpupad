@@ -10,7 +10,7 @@ void main() {}
 
 app.session.insert(evaluate("this.round = (this.round || 0) + 1; this.attempts = 0"))
 const group = app.session.insert({ type: "CallGroup", items: [
-  { callType: "ClearTexture", textureId: dest.id, condition: "round > 1 || missing()" },
+  { callType: "Clear", resourceId: dest.id, condition: "round > 1 || missing()" },
 ] })
 const retry = app.session.insert({ type: "Group", cacheKey: "1", items: [
   { type: "Call", callType: "Invoke", callGroupId: group.id },
