@@ -154,6 +154,7 @@ set(SOURCES
   src/scripting/objects/KeyboardScriptObject.cpp
   src/scripting/objects/InspectorScriptObject.cpp
   src/scripting/objects/ItemScriptObject.cpp
+  src/scripting/objects/ItemScriptObject_Data.cpp
   src/scripting/objects/MediaEncoderScriptObject.cpp
   src/scripting/objects/SessionRendererScriptObject.cpp
   src/scripting/objects/WebScriptObject.cpp

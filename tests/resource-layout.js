@@ -19,7 +19,8 @@ contents[64] = 7
 input.setData(contents)
 input.items[0].rowCount = "rows"
 app.session.insert({ type: "Texture", name: "Unused", width: "missingVariable" })
-app.session.insert({ type: "Script", executeOn: "EveryEvaluation" }).setSource(`
+const script = app.session.insert({ type: "Script", executeOn: "EveryEvaluation" })
+script.setSource(`
   globalThis.step = (globalThis.step || 0) + 1
   globalThis.reads = 0
   globalThis.readWidth = () => { ++reads; return w }
@@ -27,14 +28,34 @@ app.session.insert({ type: "Script", executeOn: "EveryEvaluation" }).setSource(`
   globalThis.mips = step >= 4 && step <= 6 ? 2 : 1
   globalThis.start = step === 6 || step === 8 ? 256 : 0
   globalThis.rows = (step === 5 || start ? 80 : 13) - start / 4
-  if (step === 8)
-    app.session.getItem("Input/Rows").setData(new Float32Array(16).fill(9))
+  if (step === 8) {
+    const input = app.session.getItem("Input")
+    input.getItem("Rows").setData(new Float32Array(16).fill(9))
+    const data = new Float32Array(input.getData())
+    if (data[0] !== 3 || data[64] !== 9)
+      throw new Error("Block write is not visible in the same Script")
+  }
 `)
 const result = app.session.insert({
   type: "Buffer", items: [{ type: "Block", items: [{ type: "Field", count: 4 }] }],
 })
 result.setData(new Int32Array(4))
 const program = app.session.insert({ type: "Program", items: [{ shaderType: "Compute" }] })
+// Only advertise methods supported by the item's file or data type.
+function checkMethods(item, expected) {
+  const methods = ["openEditor", "getData", "setData", "getDeviceHandle",
+                   "getSource", "setSource", "processShader"]
+  const actual = methods.filter(name => typeof item[name] === "function").join()
+  if (actual !== expected)
+    throw new Error(item.type + " exposes " + actual)
+}
+checkMethods(input, "openEditor,getData,setData,getDeviceHandle")
+checkMethods(pixels, "openEditor,getData,setData,getDeviceHandle")
+checkMethods(input.items[0], "setData")
+checkMethods(script, "openEditor,getSource,setSource")
+checkMethods(program, "")
+checkMethods(program.items[0], "openEditor,getSource,setSource,processShader")
+
 program.items[0].setSource(`#version 450
 layout(local_size_x=1) in;
 layout(binding=0) uniform sampler2D pixels;

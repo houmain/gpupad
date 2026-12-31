@@ -2,7 +2,6 @@
 #include "FileCache.h"
 #include "scripting/ScriptEngine.h"
 #include <QScopedValueRollback>
-#include "scripting/ScriptValue64.h"
 #include "AppScriptObject.h"
 #include "session/SessionModel.h"
 #include "render/RenderSessionBase.h"
@@ -389,114 +388,6 @@ void ItemScriptObject::activate()
     mAppScriptObject.dispatchToMainThread([id = mItemId]() {
         Singletons::synchronizeLogic().selectItem(id, true);
     });
-}
-
-QJSValue ItemScriptObject::openEditor()
-{
-    return mAppScriptObject.openItemEditor(QJSValue(mItemId));
-}
-
-QJSValue ItemScriptObject::getData()
-{
-    const auto item = mAppScriptObject.threadSessionModel().findItem(mItemId);
-    if (!item) {
-        mAppScriptObject.throwJsError("Invalid item");
-        return QJSValue::UndefinedValue;
-    }
-
-    switch (item->type) {
-    case Item::Type::Buffer:
-    case Item::Type::Texture:
-        return mAppScriptObject.getItemData(QJSValue(mItemId));
-    default:
-        mAppScriptObject.throwJsError(
-            "cannot get data of " + getItemTypeName(item->type));
-        return QJSValue::UndefinedValue;
-    }
-}
-
-void ItemScriptObject::setData(QJSValue data)
-{
-    const auto item = mAppScriptObject.threadSessionModel().findItem(mItemId);
-    if (!item)
-        return mAppScriptObject.throwJsError("Invalid item");
-
-    switch (item->type) {
-    case Item::Type::Buffer:
-        return mAppScriptObject.setBufferData(QJSValue(mItemId), data);
-    case Item::Type::Block:
-        return mAppScriptObject.setBlockData(QJSValue(mItemId), data);
-    case Item::Type::Texture:
-        return mAppScriptObject.setTextureData(QJSValue(mItemId), data);
-    default:
-        return mAppScriptObject.throwJsError(
-            "cannot set data of " + getItemTypeName(item->type));
-    }
-}
-
-void ItemScriptObject::setSource(QJSValue source)
-{
-    const auto item = mAppScriptObject.threadSessionModel().findItem(mItemId);
-    if (!item)
-        return mAppScriptObject.throwJsError("Invalid item");
-
-    switch (item->type) {
-    case Item::Type::Script:
-        return mAppScriptObject.setScriptSource(QJSValue(mItemId), source);
-    case Item::Type::Shader:
-        return mAppScriptObject.setShaderSource(QJSValue(mItemId), source);
-    default:
-        return mAppScriptObject.throwJsError(
-            "cannot set source of " + getItemTypeName(item->type));
-    }
-}
-
-QJSValue ItemScriptObject::getSource()
-{
-    const auto item = mAppScriptObject.threadSessionModel().findItem(mItemId);
-    if (!item) {
-        mAppScriptObject.throwJsError("Invalid item");
-        return QJSValue::UndefinedValue;
-    }
-
-    switch (item->type) {
-    case Item::Type::Script:
-    case Item::Type::Shader:
-        return mAppScriptObject.getItemSource(QJSValue(mItemId));
-    default:
-        mAppScriptObject.throwJsError(
-            "cannot get source of " + getItemTypeName(item->type));
-        return QJSValue::UndefinedValue;
-    }
-}
-
-QJSValue ItemScriptObject::getDeviceHandle()
-{
-    const auto item = mAppScriptObject.threadSessionModel().findItem(mItemId);
-    if (!item)
-        return makeScriptValue64(mAppScriptObject.jsEngine(), 0,
-            ScriptValue64Type::Uint64);
-
-    auto handle = quint64{};
-    switch (item->type) {
-    case Item::Type::Buffer:
-        handle = mAppScriptObject.getBufferHandle(QJSValue(mItemId));
-        break;
-    case Item::Type::Texture:
-        handle = mAppScriptObject.getTextureHandle(QJSValue(mItemId));
-        break;
-    default:
-        mAppScriptObject.throwJsError(
-            "cannot obtain device handle of " + getItemTypeName(item->type));
-        return QJSValue::UndefinedValue;
-    }
-    return makeScriptValue64(mAppScriptObject.jsEngine(), handle,
-        ScriptValue64Type::Uint64);
-}
-
-QJSValue ItemScriptObject::processShader(QString processType)
-{
-    return mAppScriptObject.processItemShader(QJSValue(mItemId), processType);
 }
 
 QVariant ItemScriptObject::updateValue(const QString &key,

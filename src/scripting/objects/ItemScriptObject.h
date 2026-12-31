@@ -40,13 +40,6 @@ public:
 
     Q_INVOKABLE void select();
     Q_INVOKABLE void activate();
-    Q_INVOKABLE QJSValue openEditor();
-    Q_INVOKABLE QJSValue getData();
-    Q_INVOKABLE void setData(QJSValue data);
-    Q_INVOKABLE QJSValue getSource();
-    Q_INVOKABLE void setSource(QJSValue source);
-    Q_INVOKABLE QJSValue getDeviceHandle();
-    Q_INVOKABLE QJSValue processShader(QString processType);
 
 protected:
     template <class T>
@@ -98,14 +91,51 @@ private:
     QJSValue depth() const { return imageSize(2); }
 };
 
-class ResourceScriptObject : public ItemScriptObject
+class FileItemScriptObject : public ItemScriptObject
+{
+    Q_OBJECT
+
+public:
+    using ItemScriptObject::ItemScriptObject;
+    Q_INVOKABLE QJSValue openEditor();
+};
+
+class SourceScriptObject : public FileItemScriptObject
+{
+    Q_OBJECT
+
+public:
+    using FileItemScriptObject::FileItemScriptObject;
+    SourceScriptObject(AppScriptObject *app, ItemId id)
+        : FileItemScriptObject(this, app, id)
+    {
+    }
+
+    Q_INVOKABLE QJSValue getSource();
+    Q_INVOKABLE void setSource(QString source);
+};
+
+class ShaderScriptObject final : public SourceScriptObject
+{
+    Q_OBJECT
+
+public:
+    ShaderScriptObject(AppScriptObject *app, ItemId id)
+        : SourceScriptObject(this, app, id)
+    {
+    }
+
+    Q_INVOKABLE QJSValue processShader(QString processType);
+};
+
+class ResourceScriptObject : public FileItemScriptObject
 {
     Q_OBJECT
     Q_PROPERTY(int $historyLength READ historyLength)
     Q_PROPERTY(qint64 $historyUpdates READ historyUpdates)
 
 public:
-    using ItemScriptObject::ItemScriptObject;
+    using FileItemScriptObject::FileItemScriptObject;
     Q_INVOKABLE qint64 getHistoryAge(int index) const;
 
 private:
@@ -129,6 +159,10 @@ public:
         : ResourceScriptObject(this, app, id)
     {
     }
+
+    Q_INVOKABLE QJSValue getData();
+    Q_INVOKABLE void setData(QJSValue data);
+    Q_INVOKABLE QJSValue getDeviceHandle();
 
     int layers() const;
     Q_INVOKABLE QJSValue getLevelSize(int level) const;
@@ -154,6 +188,10 @@ public:
     {
     }
 
+    Q_INVOKABLE QJSValue getData();
+    Q_INVOKABLE void setData(QJSValue data);
+    Q_INVOKABLE QJSValue getDeviceHandle();
+
 private:
     qint64 size() const;
 };
@@ -172,7 +210,10 @@ public:
     {
     }
 
+    Q_INVOKABLE void setData(QJSValue data);
+
 private:
+    void writeData(const QByteArray &bytes);
     int offset() const;
     int rowCount() const;
     int stride() const;

@@ -145,6 +145,11 @@ private:
     friend class ResourceScriptObject;
     friend class TextureScriptObject;
     friend class BindingScriptObject;
+    friend class BlockScriptObject;
+    friend class BufferScriptObject;
+    friend class FileItemScriptObject;
+    friend class SourceScriptObject;
+    friend class ShaderScriptObject;
     friend class InspectedCallScriptObject;
     friend class InspectedResourceScriptObject;
     friend class InspectorScriptObject;
@@ -204,16 +209,6 @@ private:
     void clearItems(QJSValue parentIdent);
     void deleteItem(QJSValue itemIdent);
     QJSValue openItemEditor(QJSValue itemIdent);
-    void setBufferData(QJSValue itemIdent, QJSValue data);
-    void setBlockData(QJSValue itemIdent, QJSValue data);
-    void setTextureData(QJSValue itemIdent, QJSValue data);
-    QJSValue getItemData(QJSValue itemIdent);
-    void setScriptSource(QJSValue itemIdent, QJSValue data);
-    void setShaderSource(QJSValue itemIdent, QJSValue data);
-    QJSValue getItemSource(QJSValue itemIdent);
-    quint64 getTextureHandle(QJSValue itemIdent);
-    quint64 getBufferHandle(QJSValue itemIdent);
-    QJSValue processItemShader(QJSValue itemIdent, QString processType);
     QModelIndex getOriginIndex(QJSValue originIdent);
     const Item *findSessionItem(QJSValue itemIdent,
         const QModelIndex &originIndex, bool searchSubItems);
